@@ -1,0 +1,12 @@
+parse ok, starting execution
+-2147483648
+-1234567
+-1232567
+-12.5
+-25
+pointer-sized string
+-1232567
+42
+1000000
+
+execution ended normally

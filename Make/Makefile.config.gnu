@@ -8,13 +8,9 @@
 ### Tools
 ###-----------------------------------------------------------------------------
 
-CC = gcc-4.8 -std=c99 -D_GNU_SOURCE -m32
-CXX = g++ -std = c++11
+CC = gcc -std=c99 -D_GNU_SOURCE
+CXX = g++ -std=c++11
 CPP = gcc -E
-
-#CC = clang -std = c99 -D_GNU_SOURCE -m32
-#CXX = clang++ -std = c++11
-#CPP = clang -E
 
 LD = $(CC)
 AR = ar

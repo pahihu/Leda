@@ -13,6 +13,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 #include "memory.h"
 
 // -----------------------------------------------------------------------------
@@ -47,7 +48,7 @@ static int inSpaceOne;
 static struct ledaValue* oldBase;
 static struct ledaValue* oldTop;
 
-void dbaddr(int addr, int offset)
+void dbaddr(uintptr_t addr, int offset)
 {
     struct ledaValue* t = (struct ledaValue*) addr;
     printf("DB offset %d in %p is %p\n", offset, t, t->data[offset]);
@@ -71,20 +72,17 @@ struct ledaValue* currentContext;
 
 void gcinit(int staticsz, int dynamicsz)
 {
-    // Should do something better than this, but  ...
-    if (sizeof(int) != sizeof(struct  ledaValue*))
+    if (staticsz <= 0 || dynamicsz <= 0 ||
+        (size_t)staticsz > SIZE_MAX / sizeof(struct ledaValue) ||
+        (size_t)dynamicsz > SIZE_MAX / sizeof(struct ledaValue))
     {
-        yyerror("pointers not same size as ints");
-    }
-    if (sizeof(float) != sizeof(struct ledaValue*))
-    {
-        yyerror("floats not same size as pointers");
+        yyerror("invalid memory space size");
     }
 
     // Allocate the memory areas
-    staticBase = (struct ledaValue*)malloc(staticsz*sizeof(struct ledaValue));
-    spaceOne = (struct ledaValue*)malloc(dynamicsz*sizeof(struct ledaValue));
-    spaceTwo = (struct ledaValue*)malloc(dynamicsz*sizeof(struct ledaValue));
+    staticBase = (struct ledaValue*)calloc(staticsz, sizeof(struct ledaValue));
+    spaceOne = (struct ledaValue*)calloc(dynamicsz, sizeof(struct ledaValue));
+    spaceTwo = (struct ledaValue*)calloc(dynamicsz, sizeof(struct ledaValue));
     if ((staticBase == 0) || (spaceOne == 0) || (spaceTwo == 0))
     {
         fprintf(stderr,"not enough memory for space allocations\n");
@@ -96,7 +94,7 @@ void gcinit(int staticsz, int dynamicsz)
 
     spaceSize = dynamicsz;
     memoryBase = spaceOne;
-    memoryPointer = memoryBase + spaceSize;
+    memoryPointer = memoryTop = memoryBase + spaceSize;
     if (displayOperators)
     {
         printf
@@ -137,12 +135,14 @@ static struct ledaValue* gc_move(struct ledaValue* ptr)
             // if we find a pointer in the current space
             // to the new space (other than indirections) then
             // something is very wrong
-            if ((old_address >= memoryBase) && (old_address <= memoryTop))
+            if (((uintptr_t)old_address >= (uintptr_t)memoryBase) &&
+                ((uintptr_t)old_address < (uintptr_t)memoryTop))
             {
                 yyerror("GC invariant failure -- address in new space");
             }
             // else see if not  in old space
-            if ((old_address < oldBase) || (old_address > oldTop))
+            if (((uintptr_t)old_address < (uintptr_t)oldBase) ||
+                ((uintptr_t)old_address >= (uintptr_t)oldTop))
             {
                 replacement = old_address;
                 old_address = previous_object;
@@ -169,10 +169,11 @@ static struct ledaValue* gc_move(struct ledaValue* ptr)
                 int sz = old_address->size >> 2;
                 memoryPointer -= (sz + 2);
                 new_address = memoryPointer;
-                new_address->size = (sz << 2) | 02;
+                new_address->size = ((intptr_t)sz << 2) | 02;
                 while (sz)
                 {
-                    new_address->data[sz] = old_address->data[sz];
+                    memcpy(&new_address->data[sz], &old_address->data[sz],
+                           sizeof(new_address->data[sz]));
                     sz--;
                 }
                 old_address->size |= 01;
@@ -188,7 +189,7 @@ static struct ledaValue* gc_move(struct ledaValue* ptr)
                 int sz = old_address->size >> 2;
                 memoryPointer -= (sz + 2);
                 new_address = memoryPointer;
-                new_address->size = (sz << 2);
+                new_address->size = ((intptr_t)sz << 2);
                 old_address->size |= 01;
                 new_address->data[sz] = previous_object;
                 previous_object = old_address;
@@ -227,7 +228,7 @@ static struct ledaValue* gc_move(struct ledaValue* ptr)
                 previous_object = new_address->data[sz];
                 new_address->data[sz] = replacement;
                 sz -= 1;
-                old_address->size = (sz << 2) | 01;
+                old_address->size = ((intptr_t)sz << 2) | 01;
                 new_address->data[sz] = previous_object;
                 previous_object = old_address;
                 old_address = old_address->data[sz];
@@ -288,12 +289,12 @@ struct ledaValue* gcollect(int sz)
     }
 
     // Then see if there is room for allocation
-    memoryPointer -= sz + 2;
-    if (memoryPointer < memoryBase)
+    if (sz < 0 || (size_t)sz + 2 > (size_t)(memoryPointer - memoryBase))
     {
         yyerror("insufficient memory after garbage collection");
     }
-    memoryPointer->size =  sz << 2;
+    memoryPointer -= (size_t)sz + 2;
+    memoryPointer->size =  (intptr_t)sz << 2;
 
     return memoryPointer;
 }
@@ -306,12 +307,13 @@ struct ledaValue* gcollect(int sz)
 
 struct ledaValue* staticAllocate(int sz)
 {
-    staticPointer -= sz + 2;
-    if (staticPointer < staticBase)
+    if (sz < 0 || sz > (INTPTR_MAX >> 2) ||
+        (size_t)sz + 2 > (size_t)(staticPointer - staticBase))
     {
         yyerror("insufficient static memory");
     }
-    staticPointer->size = sz << 2;
+    staticPointer -= (size_t)sz + 2;
+    staticPointer->size = (intptr_t)sz << 2;
 
     return staticPointer;
 }
@@ -320,21 +322,19 @@ struct ledaValue* staticAllocate(int sz)
 // -----------------------------------------------------------------------------
 ///  gcalloc
 // -----------------------------------------------------------------------------
-//- Allocates values not be subject to garbage collection
+//- Allocate a managed object, collecting if necessary.
 
-//- If definition is not in-lined, here is what it should be
-# ifndef gcalloc
 struct ledaValue* gcalloc(int sz)
 {
-    memoryPointer -= sz + 2;
-    if (memoryPointer < memoryBase)
+    if (sz < 0 || sz > (INTPTR_MAX >> 2))
+    {
+        yyerror("invalid object size");
+    }
+    if ((size_t)sz + 2 > (size_t)(memoryPointer - memoryBase))
     {
         return gcollect(sz);
     }
-    memoryPointer->size =  sz << 2;
+    memoryPointer -= (size_t)sz + 2;
+    memoryPointer->size = (intptr_t)sz << 2;
     return memoryPointer;
 }
-# endif
-
-
-// -----------------------------------------------------------------------------

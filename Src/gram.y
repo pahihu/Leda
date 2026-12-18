@@ -690,8 +690,6 @@ static int testInclude(char* name)
         return 1;
     }
 
-    fclose(fid);
-
     return 0;
 }
 

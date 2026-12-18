@@ -294,7 +294,7 @@ struct expressionRecord* newExpression(enum instructions opcode)
     }
 
     struct expressionRecord* e =
-        (struct expressionRecord*)malloc(sizeof(struct expressionRecord));
+        (struct expressionRecord*)calloc(1, sizeof(struct expressionRecord));
     if (e == 0)
     {
         yyerror("out of memory\n");

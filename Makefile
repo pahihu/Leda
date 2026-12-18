@@ -13,7 +13,7 @@ include $(P_DIR)/Make/Makefile.config
 ### Default build
 ###-----------------------------------------------------------------------------
 .PHONY: all
-all: lc doc
+all: lc
 
 .PHONY: lc
 lc:
@@ -23,7 +23,7 @@ lc:
 ### Test commands
 ###-----------------------------------------------------------------------------
 .PHONY: test
-test:
+test: lc
 	$M $(MAKE) -C Test
 
 ###-----------------------------------------------------------------------------
@@ -51,10 +51,10 @@ pack:
 	    Doc/cprog.sty Doc/refmanual.tex Doc/grammar.tex Doc/std.tex \
 	    Doc/trouble.tex \
 	    Test/README.org Test/Makefile Test/*.led Test/chap17input \
-	    Test/concordanceInput
+	    Test/concordanceInput Test/ref Test/amd64.ref
 
 .PHONY: clean
-clean: distclean
+clean:
 	$M $(MAKE) -C Src distclean
 	$H $(MAKE) -C Doc distclean
 	$H $(MAKE) -C Test distclean

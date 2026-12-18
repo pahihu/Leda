@@ -46,8 +46,17 @@
   + [[http://hdl.handle.net/1957/28710][CLEDA - LEDA with constraint logic programming]]
   + [[http://web.engr.oregonstate.edu/~budd/Books/leda/info/pldi95.ps][Multiparadigm Programming in Leda (slides)]]
 * Build and Test
-  The default build setup is to compile with =gcc= but =lc= has also been
-  tested with =clang= and any other standard C compiler should be suitable.
-  The particular compiler can be configured by editing =Src/Makefile=.
-  + To build the Leda interpreter and manual: =make=
-  + To run all the tests: =make test=
+  On Linux, the default compiler is the system GCC and the executable uses
+  the native architecture (including AMD64). No 32-bit libraries are needed
+  on a 64-bit host. Leda integers remain 32-bit and reals single precision.
+
+  On Debian or Ubuntu, install the build dependencies:
+  =sudo apt install build-essential bison flex=
+
+  + Build the Leda interpreter: =make= (or =make lc=).
+  + Run the regression suite, including a small-heap GC test: =make test=.
+  + Run a program: =cd Test && ../platforms/linux/opt/lc chap2a.led=.
+  + Build the documentation separately: =make doc= (requires the
+    documentation tools, including Emacs/Org and LaTeX).
+  + To override the compiler, use e.g. =make CC="clang -std=c99 -D_GNU_SOURCE"=.
+    Clean the previous build before changing compiler or architecture.

@@ -31,14 +31,17 @@
 #ifndef memory_h
 #define memory_h
 
+#include <stdint.h>
+
 // -----------------------------------------------------------------------------
 ///  ledaValue
 // -----------------------------------------------------------------------------
 
 struct ledaValue
 {
-    int size;
-    struct ledaValue* data[0];
+    // The header occupies one pointer-sized word, followed by sz+1 slots.
+    intptr_t size;
+    struct ledaValue* data[];
 };
 
 // memoryBase holds the pointer to the current space,
@@ -70,12 +73,7 @@ void gcinit(int, int);
 struct ledaValue* gcollect(int);
 struct ledaValue* staticAllocate(int);
 
-# define gcalloc(sz) (((memoryPointer-=((sz)+2))<memoryBase)?                  \
-    gcollect(sz):(memoryPointer->size=(sz)<<2,memoryPointer))
-
-# ifndef gcalloc
-    extern struct ledaValue* gcalloc(int);
-# endif
+struct ledaValue* gcalloc(int);
 
 int yyerror(char* s);
 

@@ -168,12 +168,29 @@ static struct ledaValue* binaryValue(int i)
         result = gcalloc(2);
     }
     result->size = 10; // 2 << 2 + 02
-    int *ip = (int*) &result->data[2];
-    *ip = i;
+    memset(&result->data[2], 0, sizeof(result->data[2]));
+    memcpy(&result->data[2], &i, sizeof(i));
 
     return result;
 }
 
+
+// Integers and reference offsets occupy the first bytes of a pointer slot.
+static int integerValue(const struct ledaValue* d)
+{
+    int i;
+    memcpy(&i, &d->data[2], sizeof(i));
+    return i;
+}
+
+// The original integer arithmetic wraps at 32 bits (the library's random
+// generator relies on this). Do the arithmetic unsigned, then interpret bits.
+static int wrappedInteger(uint32_t bits)
+{
+    int32_t value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
 
 // Keeping common integers in table reduces allocations,
 // but depends upon fact that integers are not relocated
@@ -198,24 +215,24 @@ static struct ledaValue* newIntegerConstant(int i)
 }
 
 
-// In order to avoid allignment problems on some machines,
-// only single precision floating point values are used
+// Leda real values retain their original single precision representation.
 static struct ledaValue* newRealConstant(float r)
 {
     struct ledaValue* result = gcalloc(2);
     result->size |= 02; // turn on binary flag
     result->data[0] = realClass;
     result->data[1] = globalContext;
-    float* dp = (float*) & result->data[2];
-    *dp = r;
+    memset(&result->data[2], 0, sizeof(result->data[2]));
+    memcpy(&result->data[2], &r, sizeof(r));
     return result;
 }
 
 
 static float realValue(struct ledaValue* d)
 {
-    float* pr = (float*) &d->data[2];
-    return *pr;
+    float r;
+    memcpy(&r, &d->data[2], sizeof(r));
+    return r;
 }
 
 
@@ -224,11 +241,11 @@ static struct ledaValue* newStringConstant(char* p)
     struct ledaValue* result;
     if (doingInitialization)
     {
-        result = staticAllocate(3);
+        result = staticAllocate(2);
     }
     else
     {
-        result = gcalloc(3);
+        result = gcalloc(2);
     }
     result->size = 10; // 2 << 2 + 02
     result->data[0] = stringClass;
@@ -314,7 +331,7 @@ static struct ledaValue* evaluateSpecial
             args = args->next;
             b = evaluateExpression((struct expressionRecord*) args->value);
             a = rootStack[--rootTop];
-            if (((int) a->data[2]) == ((int) b->data[2]))
+            if (integerValue(a) == integerValue(b))
             {
                 result = trueObject;
             }
@@ -332,7 +349,7 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                ((int) a->data[2]) + ((int) b->data[2])
+                wrappedInteger((uint32_t)integerValue(a) + (uint32_t)integerValue(b))
             );
             break;
 
@@ -344,7 +361,7 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                ((int) a->data[2]) - ((int) b->data[2])
+                wrappedInteger((uint32_t)integerValue(a) - (uint32_t)integerValue(b))
             );
             break;
 
@@ -356,7 +373,7 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                ((int) a->data[2]) * ((int) b->data[2])
+                wrappedInteger((uint32_t)integerValue(a) * (uint32_t)integerValue(b))
             );
             break;
 
@@ -368,7 +385,7 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                ((int) a->data[2])/((int) b->data[2])
+                integerValue(a) / integerValue(b)
             );
             break;
 
@@ -376,7 +393,7 @@ static struct ledaValue* evaluateSpecial
             { char buffer[40];
                 result = evaluateExpression(
                     (struct expressionRecord*) args->value);
-                sprintf(buffer,"%d", (int)result->data[2]);
+                sprintf(buffer,"%d", integerValue(result));
                 result = newStringConstant(newString(buffer));
             }
             break;
@@ -387,7 +404,7 @@ static struct ledaValue* evaluateSpecial
             args = args->next;
             b = evaluateExpression((struct expressionRecord*) args->value);
             a = rootStack[--rootTop];
-            if (((int) a->data[2]) < ((int) b->data[2]))
+            if (integerValue(a) < integerValue(b))
             {
                 result = trueObject;
             }
@@ -405,7 +422,7 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                ((int) a->data[2]) | ((int) b->data[2])
+                integerValue(a) | integerValue(b)
             );
             break;
 
@@ -417,35 +434,37 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                ((int) a->data[2]) & ((int) b->data[2])
+                integerValue(a) & integerValue(b)
             );
             break;
 
         case 13:    // integer invert
             a = evaluateExpression((struct expressionRecord*) args->value);
-            result = newIntegerConstant(~ (int) a->data[2]);
+            result = newIntegerConstant(~ integerValue(a));
             break;
 
         case 14:        // integer as real
             a = evaluateExpression((struct expressionRecord*) args->value);
-            result = newRealConstant((float) (int) a->data[2]);
+            result = newRealConstant((float) integerValue(a));
             break;
 
         case 15:        // allocate new object
             a = evaluateExpression((struct expressionRecord*) args->value);
             rootStack[rootTop++] = a;
             args = args->next;
-            result = gcalloc((int) a->data[2]);
+            result = gcalloc(integerValue(a));
             a = rootStack[--rootTop];
             // now fill in any argument values
             {
                 int i = 0;
                 while (args != 0)
                 {
+                    rootStack[rootTop++] = result;
                     a = evaluateExpression
                     (
                         (struct expressionRecord*) args->value
                     );
+                    result = rootStack[--rootTop];
                     result->data[i++] = a;
                     args = args->next;
                 }
@@ -460,7 +479,7 @@ static struct ledaValue* evaluateSpecial
             b = evaluateExpression((struct expressionRecord*) args->value);
             undefCheck(2, b, "subscript index");
             a = rootStack[--rootTop];
-            result = a->data[(int) b->data[2]];
+            result = a->data[integerValue(b)];
             break;
 
         case 17:    // index at put
@@ -478,7 +497,7 @@ static struct ledaValue* evaluateSpecial
                 c = evaluateExpression((struct expressionRecord*) args->value);
                 b = rootStack[--rootTop];
                 a = rootStack[--rootTop];
-                a->data[(int) b->data[2]] = c;
+                a->data[integerValue(b)] = c;
             }
             result = 0;
             break;
@@ -508,7 +527,7 @@ static struct ledaValue* evaluateSpecial
                     (struct expressionRecord*) args->value
                 );
                 undefCheck(8, c, "substring length");
-                char* buffer = (char*) malloc(1 + (int) c->data[2]);
+                char* buffer = (char*) malloc(1 + integerValue(c));
                 char* p = buffer;
                 if (buffer == 0)
                 {
@@ -518,7 +537,7 @@ static struct ledaValue* evaluateSpecial
                 a = rootStack[--rootTop];
                 char* q = (char*) a->data[2];
                 int i;
-                for (q = &q[(int) b->data[2]], i = (int) c->data[2]; i > 0; i--)
+                for (q = &q[integerValue(b)], i = integerValue(c); i > 0; i--)
                 {
                     *p++ = *q++;
                 }
@@ -729,7 +748,7 @@ static struct ledaValue* evaluateExpression
                 rootStack[rootTop++] = arg;
                 result = evaluateExpression(e->u.a.right);
                 arg = rootStack[--rootTop];
-                arg->data[0]->data[(int) arg->data[2]] = result;
+                arg->data[0]->data[integerValue(arg)] = result;
             }
             if (displayOperators)
             {
@@ -909,7 +928,7 @@ static struct ledaValue* evaluateExpression
             {
                 printf("evaluate reference\n");
             }
-            result = arg->data[0]->data[(int) arg->data[2]];
+            result = arg->data[0]->data[integerValue(arg)];
             break;
 
         case genIntegerConstant:
@@ -1024,7 +1043,7 @@ static struct ledaValue* evaluateExpression
                             );
                             b = rootStack[--rootTop];
                             a = rootStack[--rootTop];
-                            arg->data[0]->data[(int) arg->data[2]] =
+                            arg->data[0]->data[integerValue(arg)] =
                                 b->data[i++];
                             p = p->next;
                         }
@@ -1083,7 +1102,9 @@ static struct ledaValue* evaluateStatement
             case makeLocalsStatement:
                 if (s->u.k.size > 0)
                 {
-                    currentContext->data[3] = gcalloc(s->u.k.size);
+                    // Allocation can move currentContext. Reload it afterwards.
+                    struct ledaValue* locals = gcalloc(s->u.k.size);
+                    currentContext->data[3] = locals;
                 }
                 else
                 {

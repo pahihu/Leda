@@ -9,6 +9,8 @@
 ###-----------------------------------------------------------------------------
 
 .PHONY: all begin build depend end
+# Dependency recipes share temporary files.
+.NOTPARALLEL:
 
 all: begin build end
 
@@ -115,7 +117,7 @@ predepend:
 	$M cp $*.l $*.c
 	$M $(CC_DEPEND) $*.c \
 	    && sed -i -e 's@$*.c@$(OBJDIR)/$*.l.c@' \
-		-e 's@\([^ /]*\.y\.h\)@$(OBJDIR)/\1@' _tmp.depend \
+		-e 's@ \([^ /]*\.y\.h\)@ $(OBJDIR)/\1@g' _tmp.depend \
 	    && $(CAT_DEPEND)
 	$M rm -f $*.c
 

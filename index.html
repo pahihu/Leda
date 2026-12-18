@@ -233,15 +233,20 @@ Programming in Leda (out of print)</a>
 <h2 id="sec-5"><span class="section-number-2">5</span> Build and Test</h2>
 <div class="outline-text-2" id="text-5">
 <p>
-The default build setup is to compile with <code>gcc</code> but <code>lc</code> has also been
-tested with <code>clang</code> and any other standard C compiler should be suitable.
-The particular compiler can be configured by editing <code>Src/Makefile</code>.
+On Linux, the default compiler is the system GCC and the executable uses
+the native architecture (including AMD64). No 32-bit libraries are needed
+on a 64-bit host. Leda integers remain 32-bit and reals single precision.
 </p>
+<p>On Debian or Ubuntu, install the build dependencies:
+<code>sudo apt install build-essential bison flex</code>.</p>
 <ul class="org-ul">
-<li>To build the Leda interpreter and manual: <code>make</code>
-</li>
-<li>To run all the tests: <code>make test</code>
-</li>
+<li>Build the Leda interpreter: <code>make</code> (or <code>make lc</code>).</li>
+<li>Run the regression suite, including a small-heap GC test: <code>make test</code>.</li>
+<li>Run a program: <code>cd Test &amp;&amp; ../platforms/linux/opt/lc chap2a.led</code>.</li>
+<li>Build the documentation separately: <code>make doc</code> (requires Emacs/Org and LaTeX).</li>
+<li>To override the compiler, use e.g.
+<code>make CC="clang -std=c99 -D_GNU_SOURCE"</code>.
+Clean the previous build before changing compiler or architecture.</li>
 </ul>
 </div>
 </div>

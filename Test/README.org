@@ -3,3 +3,8 @@
 
   Tests correspond to chapters in the book
   ``Multiparadigm Programming in Leda''.
+
+  The =amd64.led= regression checks negative integers, 32-bit integer
+  wraparound, single-precision reals, strings, array access and by-reference
+  calls, with repeated garbage collections in a 1000-word dynamic heap.
+  Its output is compared with =amd64.ref=.

@@ -58,8 +58,10 @@ regression: $(LC)
 	@$(LC) -m 500000 chap20d.led >> log
 	@$(LC) chap21.led >> log
 	@diff ref log
+	@$(LC) -m 1000 amd64.led > amd64.log
+	@diff amd64.ref amd64.log
 
-TOCLEAN = log
+TOCLEAN = log amd64.log
 
 ###-----------------------------------------------------------------------------
 ### Include the build rules
