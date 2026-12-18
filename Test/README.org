@@ -8,3 +8,13 @@
   wraparound, single-precision reals, strings, array access and by-reference
   calls, with repeated garbage collections in a 1000-word dynamic heap.
   Its output is compared with =amd64.ref=.
+
+* Sanitizer checks
+  From the repository root, run =make test-sanitize= to build with ASan and
+  UBSan, compare all regression outputs, and run =amd64.led= with GC
+  diagnostics. The GC trace is in =Test/gc-sanitize.log=. The test fails
+  if no collection completes, the interpreter fails, or a sanitizer reports
+  an error (the default UBSan configuration halts on error).
+  =make test-gc TARGET=sanitize= repeats only the GC trace test.
+  The normal optimized executable is not replaced.
+  =ASAN_OPTIONS= and =UBSAN_OPTIONS= may be overridden in the environment.

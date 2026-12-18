@@ -242,6 +242,12 @@ on a 64-bit host. Leda integers remain 32-bit and reals single precision.
 <ul class="org-ul">
 <li>Build the Leda interpreter: <code>make</code> (or <code>make lc</code>).</li>
 <li>Run the regression suite, including a small-heap GC test: <code>make test</code>.</li>
+<li>Run AddressSanitizer and UndefinedBehaviorSanitizer checks (Linux GCC or
+macOS Clang): <code>make test-sanitize</code>. This builds in
+<code>platforms/&lt;os&gt;/sanitize</code> and runs the regression suite and GC trace test.
+Leak detection is disabled by default; sanitizer errors fail the test.</li>
+<li>Repeat just the instrumented GC trace test: <code>make test-gc TARGET=sanitize</code>.
+See <code>Test/gc-sanitize.log</code> for the trace.</li>
 <li>Run a program: <code>cd Test &amp;&amp; ../platforms/linux/opt/lc chap2a.led</code>.</li>
 <li>Build the documentation separately: <code>make doc</code> (requires Emacs/Org and LaTeX).</li>
 <li>To override the compiler, use e.g.

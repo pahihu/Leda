@@ -26,6 +26,14 @@ lc:
 test: lc
 	$M $(MAKE) -C Test
 
+.PHONY: test-sanitize test-gc
+test-sanitize:
+	$M $(MAKE) test TARGET=sanitize
+	$M $(MAKE) test-gc TARGET=sanitize
+
+test-gc: lc
+	$M $(MAKE) -C Test gc-stress
+
 ###-----------------------------------------------------------------------------
 ### Miscellaneous commands
 ###-----------------------------------------------------------------------------

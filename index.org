@@ -55,6 +55,12 @@
 
   + Build the Leda interpreter: =make= (or =make lc=).
   + Run the regression suite, including a small-heap GC test: =make test=.
+  + Run AddressSanitizer and UndefinedBehaviorSanitizer checks (Linux GCC or
+    macOS Clang): =make test-sanitize=. This builds in
+    =platforms/<os>/sanitize= and runs the regression suite and GC trace test.
+    Leak detection is disabled by default; sanitizer errors fail the test.
+  + Repeat just the instrumented GC trace test: =make test-gc TARGET=sanitize=.
+    See =Test/gc-sanitize.log= for the trace.
   + Run a program: =cd Test && ../platforms/linux/opt/lc chap2a.led=.
   + Build the documentation separately: =make doc= (requires the
     documentation tools, including Emacs/Org and LaTeX).

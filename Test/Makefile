@@ -61,7 +61,16 @@ regression: $(LC)
 	@$(LC) -m 1000 amd64.led > amd64.log
 	@diff amd64.ref amd64.log
 
-TOCLEAN = log amd64.log
+# Verify that the diagnostic run really collected and finished normally.
+GC_LOG = gc-$(TARGET).log
+.PHONY: gc-stress
+gc-stress: $(LC)
+	@$(LC) -do -m 1000 amd64.led > $(GC_LOG) 2>&1 || { tail -60 $(GC_LOG); exit 1; }
+	@grep -q '^execution ended normally$$' $(GC_LOG)
+	@grep -q '^finished gc$$' $(GC_LOG)
+	@echo "GC stress: `grep -c '^finished gc$$' $(GC_LOG)` completed collections; PASS ($(GC_LOG))"
+
+TOCLEAN = log amd64.log gc-opt.log gc-debug.log gc-sanitize.log
 
 ###-----------------------------------------------------------------------------
 ### Include the build rules
