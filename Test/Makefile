@@ -15,7 +15,7 @@ include $(P_DIR)/Make/Makefile.config
 TARGET = opt
 
 ###-----------------------------------------------------------------------------
-LC = $(OBJDIR)/lc
+LC = $(OBJDIR)/lc$(EXE)
 
 regression: $(LC)
 	@$(LC) chap2a.led > log
@@ -57,9 +57,9 @@ regression: $(LC)
 	@$(LC) chap20c.led >> log
 	@$(LC) -m 500000 chap20d.led >> log
 	@$(LC) chap21.led >> log
-	@diff ref log
+	@diff -Z ref log
 	@$(LC) -m 1000 amd64.led > amd64.log
-	@diff amd64.ref amd64.log
+	@diff -Z amd64.ref amd64.log
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log

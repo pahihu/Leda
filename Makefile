@@ -13,17 +13,17 @@ include $(P_DIR)/Make/Makefile.config
 ### Default build
 ###-----------------------------------------------------------------------------
 .PHONY: all
-all: lc
+all: lc$(EXE)
 
 .PHONY: lc
-lc:
+lc$(EXE):
 	$M $(MAKE) -C Src
 
 ###-----------------------------------------------------------------------------
 ### Test commands
 ###-----------------------------------------------------------------------------
 .PHONY: test
-test: lc
+test: lc$(EXE)
 	$M $(MAKE) -C Test
 
 .PHONY: test-sanitize test-gc
@@ -31,7 +31,7 @@ test-sanitize:
 	$M $(MAKE) test TARGET=sanitize
 	$M $(MAKE) test-gc TARGET=sanitize
 
-test-gc: lc
+test-gc: lc$(EXE)
 	$M $(MAKE) -C Test gc-stress
 
 ###-----------------------------------------------------------------------------
