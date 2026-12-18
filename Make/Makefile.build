@@ -116,15 +116,19 @@ predepend:
 %.l.mkdepend:
 	$M cp $*.l $*.c
 	$M $(CC_DEPEND) $*.c \
-	    && sed -i -e 's@$*.c@$(OBJDIR)/$*.l.c@' \
-		-e 's@ \([^ /]*\.y\.h\)@ $(OBJDIR)/\1@g' _tmp.depend \
+	    && sed -e 's@$*.c@$(OBJDIR)/$*.l.c@' \
+		-e 's@ \([^ /]*\.y\.h\)@ $(OBJDIR)/\1@g' \
+		_tmp.depend > _tmp.depend.new \
+	    && mv _tmp.depend.new _tmp.depend \
 	    && $(CAT_DEPEND)
 	$M rm -f $*.c
 
 %.y.mkdepend:
 	$M cp $*.y $*.c
 	$M $(CC_DEPEND) $*.c \
-	    && sed -i 's@$*.c@$(OBJDIR)/$*.y.c@' _tmp.depend \
+	    && sed -e 's@$*.c@$(OBJDIR)/$*.y.c@' \
+		_tmp.depend > _tmp.depend.new \
+	    && mv _tmp.depend.new _tmp.depend \
 	    && $(CAT_DEPEND)
 	$M rm -f $*.c
 
