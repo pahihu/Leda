@@ -26,6 +26,15 @@ lc$(EXE):
 test: lc$(EXE)
 	$M $(MAKE) -C Test
 
+.PHONY: native-runtime test-native test-native-sanitize
+native-runtime: lc$(EXE)
+
+test-native: lc$(EXE)
+	$M $(MAKE) -C Test native-regression
+
+test-native-sanitize:
+	$M $(MAKE) test-native TARGET=sanitize
+
 .PHONY: test-sanitize test-gc
 test-sanitize:
 	$M $(MAKE) test TARGET=sanitize
@@ -59,7 +68,8 @@ pack:
 	    Doc/cprog.sty Doc/refmanual.tex Doc/grammar.tex Doc/std.tex \
 	    Doc/trouble.tex \
 	    Test/README.org Test/Makefile Test/*.led Test/chap17input \
-	    Test/concordanceInput Test/ref Test/amd64.ref
+	    Test/concordanceInput Test/ref Test/amd64.ref \
+	    Test/native-run.sh Test/native-semantics.ref AGENTS.md
 
 .PHONY: clean
 clean:

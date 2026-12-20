@@ -19,6 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "memory.h"
+#ifdef LEDA_NATIVE_RUNTIME
+#include "native_runtime.h"
+#endif
 
 // -----------------------------------------------------------------------------
 ///  Globals used within the interpreter
@@ -45,6 +48,7 @@ static int doingInitialization = 1;
 ///  Building initial table
 // -----------------------------------------------------------------------------
 
+#ifndef LEDA_NATIVE_RUNTIME
 void buildClassTable(struct symbolRecord* sym)
 {
     if (sym->styp != classDefSymbol)
@@ -134,6 +138,8 @@ char* specialFunctionNames[] =
     "Leda_real_equals",     // 30
     0
 };
+
+#endif
 
 static void undefCheck(int x, struct ledaValue* arg, char* s)
 {
@@ -255,13 +261,24 @@ static struct ledaValue* newStringConstant(char* p)
     return result;
 }
 
+#ifdef LEDA_NATIVE_RUNTIME
+#define ARG_LIST NativeExpr const*
+#define EVAL_ARG() ((*args)())
+#define NEXT_ARG() (++args)
+#define HAS_ARG() (*args != NULL)
+#else
 static struct ledaValue* evaluateStatement(struct statementRecord* s);
 static struct ledaValue* evaluateExpression(struct expressionRecord* e);
+#define ARG_LIST struct list*
+#define EVAL_ARG() evaluateExpression((struct expressionRecord*) args->value)
+#define NEXT_ARG() (args = args->next)
+#define HAS_ARG() (args != NULL)
+#endif
 
 static struct ledaValue* evaluateSpecial
 (
     int index,
-    struct list* args
+    ARG_LIST args
 )
 {
     struct ledaValue* result = 0;
@@ -271,10 +288,10 @@ static struct ledaValue* evaluateSpecial
 
     switch(index) {
         case 0:     // object equality
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             if (a == b)
                 result = trueObject;
@@ -283,10 +300,10 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 1:     // string compare
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
@@ -296,16 +313,16 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 2:     // string print
-            result = evaluateExpression((struct expressionRecord*) args->value);
+            result = EVAL_ARG();
             printf("%s", (char*)result->data[2]);
             result = 0;
             break;
 
         case 3:     // string concat
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             {
                 char* buffer =
@@ -326,10 +343,10 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 4:     // integer equals
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             if (integerValue(a) == integerValue(b))
             {
@@ -342,10 +359,10 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 5:     // integer add
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
@@ -354,10 +371,10 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 6:     // integer minus
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
@@ -366,10 +383,10 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 7:     // integer times
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
@@ -378,10 +395,10 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 8:     // integer division
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
@@ -391,18 +408,17 @@ static struct ledaValue* evaluateSpecial
 
         case 9:     // integer as string
             { char buffer[40];
-                result = evaluateExpression(
-                    (struct expressionRecord*) args->value);
+                result = EVAL_ARG();
                 sprintf(buffer,"%d", integerValue(result));
                 result = newStringConstant(newString(buffer));
             }
             break;
 
         case 10:    // integer less
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             if (integerValue(a) < integerValue(b))
             {
@@ -415,10 +431,10 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 11:    // integer or
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
@@ -427,10 +443,10 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 12:    // integer and
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
@@ -439,62 +455,58 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 13:    // integer invert
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             result = newIntegerConstant(~ integerValue(a));
             break;
 
         case 14:        // integer as real
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             result = newRealConstant((float) integerValue(a));
             break;
 
         case 15:        // allocate new object
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            args = args->next;
+            NEXT_ARG();
             result = gcalloc(integerValue(a));
             a = rootStack[--rootTop];
             // now fill in any argument values
             {
                 int i = 0;
-                while (args != 0)
+                while (HAS_ARG())
                 {
                     rootStack[rootTop++] = result;
-                    a = evaluateExpression
-                    (
-                        (struct expressionRecord*) args->value
-                    );
+                    a = EVAL_ARG();
                     result = rootStack[--rootTop];
                     result->data[i++] = a;
-                    args = args->next;
+                    NEXT_ARG();
                 }
             }
             break;
 
         case 16:        // index at
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
             undefCheck(1, a, "subscript base");
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             undefCheck(2, b, "subscript index");
             a = rootStack[--rootTop];
             result = a->data[integerValue(b)];
             break;
 
-        case 17:    // index at put
-            a = evaluateExpression((struct expressionRecord*) args->value);
+        case 17:    // index at put (evaluate base exactly once)
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
-            a = evaluateExpression((struct expressionRecord*) args->value);
             undefCheck(3, a, "subscript base");
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             undefCheck(4, b, "subscript index");
             rootStack[rootTop++] = b;
             {
                 struct ledaValue* c;
-                args = args->next;
-                c = evaluateExpression((struct expressionRecord*) args->value);
+                NEXT_ARG();
+                c = EVAL_ARG();
                 b = rootStack[--rootTop];
                 a = rootStack[--rootTop];
                 a->data[integerValue(b)] = c;
@@ -503,29 +515,26 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 18:    // just evaluate value
-            result = evaluateExpression((struct expressionRecord*) args->value);
+            result = EVAL_ARG();
             break;
 
         case 19:    // string length
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             undefCheck(5, a, "string length");
             result = newIntegerConstant(strlen((char*) a->data[2]));
             break;
 
         case 20:    // string substring
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             rootStack[rootTop++] = a;
             undefCheck(6, a, "substring base");
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             rootStack[rootTop++] = b;
             undefCheck(7, b, "substring start");
             {
-                args = args->next;
-                struct ledaValue* c = evaluateExpression
-                (
-                    (struct expressionRecord*) args->value
-                );
+                NEXT_ARG();
+                struct ledaValue* c = EVAL_ARG();
                 undefCheck(8, c, "substring length");
                 char* buffer = (char*) malloc(1 + integerValue(c));
                 char* p = buffer;
@@ -561,7 +570,7 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 22:    // is defined
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             if (a)
                 result = trueObject;
             else
@@ -572,53 +581,50 @@ static struct ledaValue* evaluateSpecial
         case 23:    // real as string
             {
                 char buffer[40];
-                result = evaluateExpression
-                (
-                    (struct expressionRecord*) args->value
-                );
+                result = EVAL_ARG();
                 sprintf(buffer,"%g",realValue(result));
                 result = newStringConstant(newString(buffer));
             }
             break;
 
         case 24:    // real addition
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             r1 = realValue(a);
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             result = newRealConstant(r1 + realValue(b));
             break;
 
         case 25:    // real subtraction
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             r1 = realValue(a);
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             result = newRealConstant(r1 - realValue(b));
             break;
 
         case 26:    // real multiplication
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             r1 = realValue(a);
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             result = newRealConstant(r1 * realValue(b));
             break;
 
 
         case 27:    // real division
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             r1 = realValue(a);
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             result = newRealConstant(r1 / realValue(b));
             break;
 
         case 28:    // real comparison
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             r1 = realValue(a);
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             if (r1 < realValue(b))
             {
                 result = trueObject;
@@ -630,15 +636,15 @@ static struct ledaValue* evaluateSpecial
             break;
 
         case 29:    // real as integer
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             result = newIntegerConstant((int) realValue(a));
             break;
 
         case 30:    // real equality
-            a = evaluateExpression((struct expressionRecord*) args->value);
+            a = EVAL_ARG();
             r1 = realValue(a);
-            args = args->next;
-            b = evaluateExpression((struct expressionRecord*) args->value);
+            NEXT_ARG();
+            b = EVAL_ARG();
             if (r1 == realValue(b))
             {
                 result = trueObject;
@@ -659,6 +665,7 @@ static struct ledaValue* evaluateSpecial
 }
 
 
+#ifndef LEDA_NATIVE_RUNTIME
 static struct ledaValue* evaluateExpression
 (
     struct expressionRecord* e
@@ -1472,3 +1479,250 @@ void beginInterpreter
 
 
 // -----------------------------------------------------------------------------
+
+#endif // LEDA_NATIVE_RUNTIME
+
+#ifdef LEDA_NATIVE_RUNTIME
+/* The native runtime shares the boxed values and primitive operations above,
+ * but contains no parser, expression tree or statement interpreter. Code slots
+ * hold pointers to static descriptors, not casts of C function pointers. */
+char* fileName = "<native>";
+int linenumber;
+static const NativeCode* pending;
+int yyerror(char* message)
+{
+    fprintf(stderr, "%s:%d: %s\n", fileName, linenumber, message);
+    exit(1);
+}
+char* newString(char* s)
+{
+    static char* table[1000];
+    static int used;
+    for (int i = 0; i < used; ++i)
+        if (!strcmp(s, table[i])) return table[i];
+    char* copy = malloc(strlen(s) + 1);
+    if (!copy) yyerror("out of memory");
+    strcpy(copy, s);
+    if (used < 1000) table[used++] = copy;
+    return copy;
+}
+/* newString is declared by lc.h and used by shared primitives. */
+void native_init(int statics, int heap, int globals)
+{
+    const char* trace = getenv("LEDA_GC_TRACE");
+    displayOperators = trace && strcmp(trace, "1") == 0;
+    gcinit(statics, heap);
+    globalContext = staticAllocate(globals);
+}
+void native_class(int slot, int size)
+{
+    globalContext->data[slot] = staticAllocate(size);
+}
+void native_method(int slot, int index, const NativeCode* code)
+{
+    globalContext->data[slot]->data[index] = (Value*)code;
+}
+void native_builtins(int i, int r, int s, int tc, int fc, int t, int f)
+{
+    integerClass = globalContext->data[i];
+    realClass = globalContext->data[r];
+    stringClass = globalContext->data[s];
+    trueClass = globalContext->data[tc];
+    falseClass = globalContext->data[fc];
+    trueObject = staticAllocate(1);
+    trueObject->data[0] = trueClass;
+    trueObject->data[1] = globalContext;
+    globalContext->data[t] = trueObject;
+    falseObject = staticAllocate(1);
+    falseObject->data[0] = falseClass;
+    falseObject->data[1] = globalContext;
+    globalContext->data[f] = falseObject;
+    for (int n = 0; n < 20; n++) integerTable[n] = newIntegerConstant(n);
+}
+void native_finish_class(int slot, int parent, int metaclass, const char* name)
+{
+    Value* table = globalContext->data[slot];
+    table->data[0] = globalContext->data[metaclass];
+    table->data[1] = globalContext;
+    table->data[2] = newStringConstant((char*)name);
+    table->data[3] = newIntegerConstant((int)(table->size >> 2));
+    table->data[4] = globalContext->data[parent];
+}
+void native_check_roots(void)
+{
+    if (rootTop >= ROOTSTACKLIMIT) yyerror("root stack overflow");
+}
+static void push(Value* v)
+{
+    native_check_roots();
+    rootStack[rootTop++] = v;
+}
+static Value* pop(void) { return rootStack[--rootTop]; }
+static Value* run(const NativeCode* code)
+{
+    Value* value;
+    do {
+        if (!code) yyerror("empty native function");
+        pending = NULL;
+        value = code->run();
+        code = pending;
+    } while (code);
+    return value;
+}
+void native_start(const NativeCode* entry)
+{
+    doingInitialization = 0;
+    currentContext = globalContext;
+    printf("parse ok, starting execution\n");
+    run(entry);
+    printf("\nexecution ended normally\n");
+}
+Value* native_int(int n) { return newIntegerConstant(n); }
+Value* native_real(float n) { return newRealConstant(n); }
+Value* native_string(char* s) { return newStringConstant(s); }
+Value* native_offset(Value* base, int slot, char* symbol)
+{
+    undefCheck(9, base, symbol);
+    return base->data[slot];
+}
+Value* native_reference(Value* base, int slot, char* symbol)
+{
+    undefCheck(10, base, symbol);
+    push(base);
+    Value* ref = binaryValue(slot);
+    ref->data[0] = pop();
+    return ref;
+}
+Value* native_assign(NativeExpr base, int slot, NativeExpr rhs, char* symbol)
+{
+    Value* obj = base();
+    undefCheck(11, obj, symbol);
+    push(obj);
+    Value* value = rhs();
+    obj = pop();
+    if (slot < 0) obj->data[0]->data[integerValue(obj)] = value;
+    else obj->data[slot] = value;
+    return NULL;
+}
+Value* native_closure(Value* context, const NativeCode* code)
+{
+    undefCheck(14, context, "context");
+    push(context);
+    Value* value = gcalloc(2);
+    value->data[1] = pop();
+    value->data[2] = (Value*)code;
+    return value;
+}
+Value* native_method_context(Value* base, int slot, char* symbol)
+{
+    undefCheck(12, base, symbol);
+    undefCheck(13, base->data[0], "method table");
+    return native_closure(base, (const NativeCode*)base->data[0]->data[slot]);
+}
+Value* native_call(NativeExpr fun, int count, NativeExpr const* args, int tail)
+{
+    Value* closure = fun();
+    undefCheck(18, closure, "function");
+    return native_direct_call(closure->data[1], (const NativeCode*)closure->data[2],
+                              count, args, tail);
+}
+Value* native_method_call(Value* context, int slot, int count,
+                          NativeExpr const* args, int tail)
+{
+    undefCheck(16, context, "context");
+    undefCheck(17, context->data[0], "method table");
+    return native_direct_call(context, (const NativeCode*)context->data[0]->data[slot],
+                              count, args, tail);
+}
+Value* native_direct_call(Value* context, const NativeCode* code, int count,
+                          NativeExpr const* args, int tail)
+{
+    undefCheck(15, context, "context");
+    if (!code) yyerror("empty native function");
+    push(context);
+    Value* frame = gcalloc(count + 4);
+    frame->data[1] = pop();
+    frame->data[2] = tail ? currentContext->data[2] : currentContext;
+    for (int i = 0; i < count; ++i) {
+        push(frame);
+        Value* v = args[i]();
+        frame = pop();
+        frame->data[i + 4] = v;
+    }
+    currentContext = frame;
+    if (tail) { pending = code; return NULL; }
+    Value* result = run(code);
+    currentContext = currentContext->data[2];
+    return result;
+}
+Value* native_thunk(Value* closure)
+{
+    undefCheck(19, closure, "thunk");
+    const NativeCode* code = (const NativeCode*)closure->data[2];
+    push(currentContext);
+    currentContext = closure->data[1];
+    Value* result = run(code);
+    currentContext = pop();
+    return result;
+}
+Value* native_deref(Value* ref)
+{
+    undefCheck(10, ref, "reference");
+    return ref->data[0]->data[integerValue(ref)];
+}
+Value* native_special(int index, NativeExpr const* args)
+{
+    // Shared primitive code has at most two live roots before a nested call.
+    if (rootTop > ROOTSTACKLIMIT - 3) yyerror("root stack overflow");
+    return evaluateSpecial(index, args);
+}
+Value* native_instance(NativeExpr table, int size, NativeExpr const* args)
+{
+    Value* cls = table();
+    undefCheck(20, cls, "build instance table");
+    push(cls);
+    Value* obj = gcalloc(size);
+    obj->data[0] = pop();
+    obj->data[1] = globalContext;
+    for (int i = 2; *args; ++args, ++i) {
+        if (i > size) yyerror("filling instance too big");
+        push(obj);
+        Value* value = (*args)();
+        obj = pop();
+        obj->data[i] = value;
+    }
+    return obj;
+}
+Value* native_pattern(NativeExpr base, NativeExpr cls, NativeExpr const* args)
+{
+    Value* b = base();
+    undefCheck(30, b, "pattern base");
+    push(b);
+    Value* a = cls();
+    undefCheck(30, a, "pattern class");
+    b = pop();
+    for (Value* p = b->data[0]; p; p = p->data[4]) {
+        if (p == a) {
+            for (int i = 2; *args; ++args, ++i) {
+                push(b);
+                Value* ref = (*args)();
+                b = pop();
+                ref->data[0]->data[integerValue(ref)] = b->data[i];
+            }
+            return trueObject;
+        }
+        if (p == p->data[4]) break;
+    }
+    return falseObject;
+}
+int native_true(Value* v) { return v == trueObject; }
+void native_locals(int size)
+{
+    Value* locals = size > 0 ? gcalloc(size) : NULL;
+    currentContext->data[3] = locals;
+}
+void native_check_statement(Value* value)
+{
+    if (value) yyerror("expression statement is non-empty");
+}
+#endif

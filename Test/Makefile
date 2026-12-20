@@ -17,7 +17,7 @@ TARGET = opt
 ###-----------------------------------------------------------------------------
 LC = $(OBJDIR)/lc$(EXE)
 
-regression: $(LC)
+regression: $(OBJDIR)/lc$(EXE)
 	@$(LC) chap2a.led > log
 	@$(LC) chap2b.led >> log
 	@$(LC) chap2c.led >> log
@@ -78,3 +78,17 @@ TOCLEAN = log amd64.log gc-opt.log gc-debug.log gc-sanitize.log
 include $(P_DIR)/Make/Makefile.build
 
 ###-----------------------------------------------------------------------------
+
+# Reuse the interpreter suite and reference outputs, including input redirection.
+NATIVE_ENV = LEDA_LC="$(LC)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
+.PHONY: native-regression
+native-regression:
+	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
+	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-semantics.led > native-semantics.log
+	diff -Z native-semantics.ref native-semantics.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 amd64.led > native-gc.log
+	grep -q '^finished gc$$' native-gc.log
+	grep -q '^execution ended normally$$' native-gc.log
+	@echo "Native C regression and GC stress: PASS"
+
+TOCLEAN += native-semantics.log native-gc.log

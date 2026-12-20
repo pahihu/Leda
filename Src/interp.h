@@ -324,6 +324,8 @@ struct expressionRecord* genPatternMatch
 
 void buildClassTable(struct symbolRecord*);
 
+void emitNative(struct symbolTableRecord*, struct statementRecord*, const char*, int, int);
+
 void beginInterpreter(struct symbolTableRecord*, struct statementRecord*);
 
 

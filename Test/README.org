@@ -18,3 +18,11 @@
   =make test-gc TARGET=sanitize= repeats only the GC trace test.
   The normal optimized executable is not replaced.
   =ASAN_OPTIONS= and =UBSAN_OPTIONS= may be overridden in the environment.
+
+* Native C checks
+  From the repository root, =make test-native= runs the same regression
+  suite through generated C99 executables. It also checks
+  =native-semantics.led= against =native-semantics.ref= and verifies that
+  the 1000-word heap forces collection in the generated executable.
+  =make test-native-sanitize= instruments the compiler, generated code and
+  runtime with ASan and UBSan.

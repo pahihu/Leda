@@ -1,0 +1,54 @@
+{ Native C regression: captured mutable locals, by-name arguments,
+  side effects in primitive arguments, and repeated collections. }
+include "std.led";
+
+function counter(start : integer)->function()->integer;
+var n : integer;
+begin
+    n := start;
+    return function()->integer;
+    begin
+        n := n + 1;
+        return n;
+    end;
+end;
+
+function twice(byName n : integer)->integer;
+begin
+    return n + n;
+end;
+
+{ The frontend lowers this call to tailCall: one unchanged byRef arg. }
+function countdown(byRef n : integer)->integer;
+begin
+    if n = 0 then return n;
+    n := n - 1;
+    return countdown(n);
+end;
+
+var
+    next : function()->integer;
+    a : array[integer];
+    i, calls : integer;
+
+function getArray()->array[integer];
+begin
+    calls := calls + 1;
+    return a;
+end;
+
+begin
+    next := counter(10);
+    print(twice(next())); print("\n");
+    a := [0, 0];
+    calls := 0;
+    { Primitive arguments must be evaluated once and in the original order. }
+    cfunction Leda_object_atPut(getArray().data, 0, next());
+    print(calls); print("\n");
+    print(a.at(1)); print("\n");
+    for i := 1 to 2000 do
+        a.atPut(2, next());
+    print(a.at(2)); print("\n");
+    i := 10000;
+    print(countdown(i)); print("\n");
+end;

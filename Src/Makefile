@@ -22,6 +22,7 @@ SOURCES =	\
     lc.c        \
     gen.c       \
     interp.c	\
+    native.c    \
     types.c	\
     memory.c
 
@@ -39,3 +40,16 @@ clean:
 	$M rm -rf $(OBJDIR)
 
 ###-----------------------------------------------------------------------------
+
+# A parser-free runtime for C99 executables emitted by lc -C.
+NATIVE_LIBRARY = $(OBJDIR)/libleda.a
+.PHONY: native-runtime
+native-runtime: $(NATIVE_LIBRARY)
+postbuild: native-runtime
+
+$(OBJDIR)/native-runtime.o: interp.c interp.h lc.h memory.h native_runtime.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -DLEDA_NATIVE_RUNTIME -c interp.c -o $@
+
+$(NATIVE_LIBRARY): $(OBJDIR)/native-runtime.o $(OBJDIR)/memory.c.o
+	$(AR) rcs $@ $^
+	$(RANLIB) $@

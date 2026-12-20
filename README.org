@@ -66,3 +66,35 @@
     documentation tools, including Emacs/Org and LaTeX).
   + To override the compiler, use e.g. =make CC="clang -std=c99 -D_GNU_SOURCE"=.
     Clean the previous build before changing compiler or architecture.
+
+* Native C backend
+  The same Leda frontend can also translate programs to portable C99.
+  The generated code implements Leda functions and control flow directly,
+  using a small runtime for boxed values, method dispatch, closures,
+  primitive operations and garbage collection. It does not contain an
+  interpreter for Leda syntax or intermediate code.
+
+  Build with =make=. For example, from the repository root on Linux:
+
+  #+BEGIN_SRC sh
+  cd Test
+  ../platforms/linux/opt/lc -C hello.c chap2a.led
+  cc -std=c99 -O2 -I../Src hello.c ../platforms/linux/opt/libleda.a -o hello
+  ./hello
+  #+END_SRC
+
+  On macOS, substitute =darwin= for =linux=; on MSYS, use
+  =make BUILDENV=msys=, substitute =msys=, and use =lc.exe= and =hello.exe=.
+  =-I directory=, =-m heap-words= and =-s static-words= retain their normal
+  meanings; the memory sizes are embedded in generated C.
+  The executable needs neither lc nor the source/includes at runtime.
+  It retains the interpreter's execution banners for output compatibility.
+  Set =LEDA_GC_TRACE=1= to diagnose collections in a native executable.
+
+  Run =make test-native= to compile, link and execute the existing
+  regression programs and a native-specific closure/argument test; it
+  also checks collection under a small heap. Run
+  =make test-native-sanitize= for the instrumented build.
+  This first backend retains boxed arithmetic and dynamic method dispatch;
+  it does not yet optimize representations or provide an FFI to arbitrary C
+  functions beyond the existing Leda primitives.

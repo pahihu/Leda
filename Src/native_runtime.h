@@ -1,0 +1,40 @@
+/* Native Leda runtime interface. Generated C99 uses only this interface. */
+#ifndef LEDA_NATIVE_RUNTIME_H
+#define LEDA_NATIVE_RUNTIME_H
+#include "memory.h"
+typedef struct ledaValue Value;
+typedef Value* (*NativeExpr)(void);
+typedef struct { NativeExpr run; } NativeCode;
+extern char* fileName;
+extern int linenumber;
+extern int displayOperators;
+void native_init(int statics, int heap, int globals);
+void native_class(int slot, int size);
+void native_method(int slot, int index, const NativeCode* code);
+void native_finish_class(int slot, int parent, int metaclass, const char* name);
+void native_builtins(int integer, int real, int string, int trueClassSlot,
+                     int falseClassSlot, int trueSlot, int falseSlot);
+void native_start(const NativeCode* entry);
+Value* native_int(int n);
+Value* native_real(float n);
+Value* native_string(char* s);
+Value* native_offset(Value* base, int slot, char* symbol);
+Value* native_reference(Value* base, int slot, char* symbol);
+Value* native_assign(NativeExpr base, int slot, NativeExpr rhs, char* symbol);
+Value* native_method_context(Value* base, int slot, char* symbol);
+Value* native_closure(Value* context, const NativeCode* code);
+Value* native_call(NativeExpr fun, int count, NativeExpr const* args, int tail);
+Value* native_direct_call(Value* context, const NativeCode* code, int count,
+                          NativeExpr const* args, int tail);
+Value* native_method_call(Value* context, int slot, int count,
+                          NativeExpr const* args, int tail);
+Value* native_thunk(Value* closure);
+Value* native_deref(Value* ref);
+Value* native_special(int index, NativeExpr const* args);
+Value* native_instance(NativeExpr table, int size, NativeExpr const* args);
+Value* native_pattern(NativeExpr base, NativeExpr cls, NativeExpr const* args);
+int native_true(Value* value);
+void native_locals(int size);
+void native_check_statement(Value* value);
+void native_check_roots(void);
+#endif
