@@ -31,6 +31,13 @@
   Emit exact real literal bit patterns (native_real_bits), not C floating
   literals or printf %a output; this avoids CRT and target compiler
   differences, including TDM-GCC on Windows.
+- Numeric fast paths in `Src/native.c` recognize the exact primitive
+  wrapper graph and guard the receiver class and method descriptor before
+  evaluating arguments. Keep left-to-right evaluation and use the boxed
+  fallback on guard failure. NativeNumber is a transient expression
+  representation, not a heap layout or function ABI. Root and reload any
+  boxed operand across allocating evaluations; preserve cached integer
+  identity, modular integer arithmetic and per-operation real rounding.
 - `Src/interp.c` shares value constructors and C primitives between the
   interpreter and the parser-free runtime (compiled with
   `LEDA_NATIVE_RUNTIME`). `Src/memory.c` is the common moving collector.

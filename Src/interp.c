@@ -199,6 +199,22 @@ static LedaInt wrappedInteger(LedaUInt bits)
     return value;
 }
 
+/* Keep checked arithmetic identical in both execution modes. */
+static LedaInt integerDivide(LedaInt x, LedaInt y)
+{
+    if (!y) yyerror("integer division by zero");
+    return x == INTPTR_MIN && y == -1 ? INTPTR_MIN : x / y;
+}
+
+static LedaInt realToInteger(LedaReal value)
+{
+    // INT_MAX rounds up in float/double, so the upper bound is exclusive.
+    LedaReal limit = -(LedaReal)INTPTR_MIN;
+    if (!(value >= -limit && value < limit))
+        yyerror("real to integer conversion out of range");
+    return (LedaInt)value;
+}
+
 // Keeping common integers in table reduces allocations,
 // but depends upon fact that integers are not relocated
 // during GC
@@ -401,13 +417,7 @@ static struct ledaValue* evaluateSpecial
             NEXT_ARG();
             b = EVAL_ARG();
             a = rootStack[--rootTop];
-            {
-                LedaInt x = integerValue(a), y = integerValue(b);
-                if (!y) yyerror("integer division by zero");
-                // The only signed division overflow wraps just like +, -, *.
-                result = newIntegerConstant(x == INTPTR_MIN && y == -1 ?
-                                            INTPTR_MIN : x / y);
-            }
+            result = newIntegerConstant(integerDivide(integerValue(a), integerValue(b)));
             break;
 
         case 9:     // integer as string
@@ -661,14 +671,7 @@ static struct ledaValue* evaluateSpecial
 
         case 29:    // real as integer
             a = EVAL_ARG();
-            {
-                LedaReal value = realValue(a);
-                // The upper bound is exclusive: INT_MAX rounds up in float/double.
-                LedaReal limit = -(LedaReal)INTPTR_MIN;
-                if (!(value >= -limit && value < limit))
-                    yyerror("real to integer conversion out of range");
-                result = newIntegerConstant((LedaInt)value);
-            }
+            result = newIntegerConstant(realToInteger(realValue(a)));
             break;
 
         case 30:    // real equality
@@ -1616,6 +1619,90 @@ Value* native_real_bits(LedaUInt bits)
     memcpy(&value, &bits, sizeof(value));
     return newRealConstant(value);
 }
+NativeNumber native_number_boxed(Value* v)
+{
+    NativeNumber n;
+    n.kind = NATIVE_BOXED;
+    n.u.box = v;
+    return n;
+}
+NativeNumber native_number_int(LedaInt i)
+{
+    // Preserve the identity (and payload) of the shared small integers.
+    if (i >= 0 && i < 20 && integerTable[i])
+        return native_number_boxed(integerTable[i]);
+    NativeNumber n;
+    n.kind = NATIVE_INTEGER;
+    n.u.i = i;
+    return n;
+}
+NativeNumber native_number_real(LedaReal r)
+{
+    NativeNumber n;
+    // Force the same rounding boundary as storing a boxed payload.
+    volatile LedaReal rounded = r;
+    n.kind = NATIVE_REAL;
+    n.u.r = rounded;
+    return n;
+}
+NativeNumber native_number_real_bits(LedaUInt bits)
+{
+    LedaReal r;
+    memcpy(&r, &bits, sizeof(r));
+    return native_number_real(r);
+}
+Value* native_box_number(NativeNumber n)
+{
+    if (n.kind == NATIVE_INTEGER) return newIntegerConstant(n.u.i);
+    if (n.kind == NATIVE_REAL) return newRealConstant(n.u.r);
+    return n.u.box;
+}
+LedaInt native_number_as_int(NativeNumber n)
+{
+    if (n.kind == NATIVE_INTEGER) return n.u.i;
+    if (n.kind == NATIVE_REAL) {
+        LedaInt i;
+        memcpy(&i, &n.u.r, sizeof(i));
+        return i;
+    }
+    undefCheck(9, n.u.box, "numeric operand");
+    return integerValue(n.u.box);
+}
+LedaReal native_number_as_real(NativeNumber n)
+{
+    if (n.kind == NATIVE_REAL) return n.u.r;
+    if (n.kind == NATIVE_INTEGER) {
+        LedaReal r;
+        memcpy(&r, &n.u.i, sizeof(r));
+        return r;
+    }
+    undefCheck(9, n.u.box, "numeric operand");
+    return realValue(n.u.box);
+}
+void native_number_push(NativeNumber n)
+{
+    if (n.kind == NATIVE_BOXED) push(n.u.box);
+}
+void native_number_pop(NativeNumber* n)
+{
+    if (n->kind == NATIVE_BOXED) n->u.box = pop();
+}
+int native_number_method(NativeNumber n, NativeNumberKind kind, int slot,
+                         const NativeCode* expected)
+{
+    Value* cls = n.kind == NATIVE_INTEGER ? integerClass :
+                 n.kind == NATIVE_REAL ? realClass :
+                 n.u.box ? n.u.box->data[0] : NULL;
+    Value* canonical = kind == NATIVE_INTEGER ? integerClass : realClass;
+    return cls == canonical && cls->data[slot] == (Value*)expected;
+}
+NativeNumber native_number_bool(int b)
+{
+    return native_number_boxed(b ? trueObject : falseObject);
+}
+LedaInt native_wrap_integer(LedaUInt bits) { return wrappedInteger(bits); }
+LedaInt native_integer_divide(LedaInt x, LedaInt y) { return integerDivide(x, y); }
+LedaInt native_real_to_int(LedaReal value) { return realToInteger(value); }
 Value* native_string(char* s) { return newStringConstant(s); }
 Value* native_offset(Value* base, int slot, char* symbol)
 {

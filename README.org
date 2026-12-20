@@ -101,9 +101,16 @@
   Set =LEDA_GC_TRACE=1= to diagnose collections in a native executable.
 
   Run =make test-native= to compile, link and execute the existing
-  regression programs and a native-specific closure/argument test; it
+  regression programs, closure/argument tests and numeric unboxing tests; it
   also checks collection under a small heap. Run
   =make test-native-sanitize= for the instrumented build.
-  This first backend retains boxed arithmetic and dynamic method dispatch;
-  it does not yet optimize representations or provide an FFI to arbitrary C
-  functions beyond the existing Leda primitives.
+  Numeric expression trees use native-width scalar temporaries for integer
+  and real literals, arithmetic, comparisons, bit operations and conversions.
+  The backend recognizes primitive method bodies and guards the receiver class
+  and method entry before bypassing a call frame. Other methods (including
+  overrides in subclasses) retain normal dynamic dispatch. Intermediate
+  numeric results can remain unboxed until a general object, argument or
+  return boundary; small cached integers retain their object identity.
+  Objects, variables, arrays, closures, ordinary calls and references still
+  use the boxed ABI and moving collector. The backend does not provide an
+  FFI beyond the existing Leda primitives.

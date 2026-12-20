@@ -122,10 +122,177 @@ static void call(const struct expressionRecord* e, int tail)
     args(e->u.f.args);
     fprintf(out, ",%d)", tail);
 }
+/* Only lower actual primitive wrappers, never infer semantics from an
+ * operator name. Calls on subclasses or replaced method entries use the
+ * normal boxed dispatch path. */
+typedef struct {
+    int index, arity;
+    const struct statementRecord* method;
+    const struct statementRecord* ret;
+    const struct expressionRecord* left;
+    const struct expressionRecord* right;
+} NumericOp;
+
+static int numeric_arity(int index)
+{
+    switch (index) {
+    case 13: case 14: case 29: return 1;
+    case 4: case 5: case 6: case 7: case 8: case 10: case 11: case 12:
+    case 24: case 25: case 26: case 27: case 28: case 30: return 2;
+    default: return 0;
+    }
+}
+
+static int frame_offset(const struct expressionRecord* e, int offset)
+{
+    return e->operator == getOffset && e->u.o.location == offset &&
+           e->u.o.base->operator == getCurrentContext;
+}
+
+static NumericOp numeric_op(const struct expressionRecord* e)
+{
+    NumericOp n = {0};
+    struct list* p;
+    if (e->operator == doSpecialCall) {
+        n.index = e->u.c.index;
+        n.arity = numeric_arity(n.index);
+        p = e->u.c.args;
+        if (!n.arity || length(p) != n.arity) return (NumericOp){0};
+        n.left = (struct expressionRecord*)p->value;
+        if (n.arity == 2) n.right = (struct expressionRecord*)p->next->value;
+        return n;
+    }
+    if (e->operator != doFunctionCall ||
+        e->u.f.fun->operator != makeMethodContext) return n;
+    const struct expressionRecord* fun = e->u.f.fun;
+    struct typeRecord* t = fun->u.o.base->resultType;
+    if (t && t->ttyp == constantType) t = t->u.u.baseType;
+    if (t != integerType && t != realType) return n;
+    struct ledaValue* table = t->u.c.staticTable;
+    int slot = fun->u.o.location;
+    if (!table || slot < 5 || slot > (table->size >> 2)) return n;
+    const struct statementRecord* entry = (struct statementRecord*)table->data[slot];
+    const struct statementRecord* start = entry;
+    while (start && start->statementType == nullStatement) start = start->next;
+    if (!start || start->statementType != makeLocalsStatement ||
+        start->u.k.size || !start->next) return n;
+    const struct statementRecord* ret = start->next;
+    while (ret && ret->statementType == nullStatement) ret = ret->next;
+    if (!ret || ret->statementType != returnStatement) return n;
+    const struct expressionRecord* body = ret->u.r.e;
+    if (!body || body->operator != doSpecialCall) return n;
+    n.index = body->u.c.index;
+    n.arity = numeric_arity(n.index);
+    p = body->u.c.args;
+    if (!n.arity || (n.index >= 24) != (t == realType) ||
+        length(p) != n.arity || length(e->u.f.args) != n.arity - 1 ||
+        !frame_offset((struct expressionRecord*)p->value, 1) ||
+        (n.arity == 2 && !frame_offset((struct expressionRecord*)p->next->value, 4)))
+        return (NumericOp){0};
+    n.method = entry;
+    n.ret = ret;
+    n.left = fun->u.o.base;
+    if (n.arity == 2) n.right = (struct expressionRecord*)e->u.f.args->value;
+    return n;
+}
+
+static int has_number(const struct expressionRecord* e)
+{
+    return e->operator == genIntegerConstant || e->operator == genRealConstant ||
+           numeric_op(e).arity;
+}
+
+static void number(const struct expressionRecord* e)
+{
+    if (has_number(e)) fprintf(out, "n%d()", expr(e));
+    else fprintf(out, "native_number_boxed(e%d())", expr(e));
+}
+
+static void real_bits(const struct expressionRecord* e, const char* constructor)
+{
+    if (!isfinite(e->u.r.value)) yyerror("nonfinite real literal in C backend");
+    LedaUInt bits;
+    memcpy(&bits, &e->u.r.value, sizeof(bits));
+    fprintf(out, "%s((LedaUInt)0x", constructor);
+    for (int shift = LEDA_WORD_BYTES * 8 - 4; shift >= 0; shift -= 4)
+        fputc("0123456789abcdef"[(bits >> shift) & 15], out);
+    fputs("ULL)", out);
+}
+
+static void int_literal(const struct expressionRecord* e, const char* constructor)
+{
+    if (e->u.i.value == INTPTR_MIN) fprintf(out, "%s(INTPTR_MIN)", constructor);
+    else fprintf(out, "%s((LedaInt)%" PRIdPTR ")", constructor, e->u.i.value);
+}
+
+static void emit_number(int id)
+{
+    const struct expressionRecord* e = expressions.items[id];
+    fprintf(out, "static inline NativeNumber n%d(void) {\n", id);
+    if (e->operator == genIntegerConstant || e->operator == genRealConstant) {
+        fputs(" return ", out);
+        if (e->operator == genIntegerConstant) int_literal(e, "native_number_int");
+        else real_bits(e, "native_number_real_bits");
+        fputs("; }\n", out);
+        return;
+    }
+    NumericOp n = numeric_op(e);
+    int real = n.index >= 24;
+    const char* type = real ? "LedaReal" : "LedaInt";
+    const char* read = real ? "native_number_as_real" : "native_number_as_int";
+    fputs(" NativeNumber a = ", out); number(n.left); fputs(";\n", out);
+    if (n.method) {
+        int slot = e->u.f.fun->u.o.location;
+        fprintf(out, " if (!native_number_method(a,%s,%d,&c%d))\n"
+                     "  return native_number_boxed(native_method_call(native_box_number(a),%d,%d,",
+                real ? "NATIVE_REAL" : "NATIVE_INTEGER", slot, code(n.method),
+                slot, n.arity - 1);
+        args(e->u.f.args);
+        fputs(",0));\n", out);
+    }
+    // A real primitive reads its first payload before evaluating the second.
+    // A method receives both already-evaluated arguments, just like integers.
+    int early = real && !n.method && n.arity == 2;
+    if (early) fprintf(out, " %s x = %s(a);\n", type, read);
+    if (n.arity == 2) {
+        if (!early) fputs(" native_number_push(a);\n", out);
+        fputs(" NativeNumber b = ", out); number(n.right); fputs(";\n", out);
+        if (!early) fputs(" native_number_pop(&a);\n", out);
+    }
+    if (n.method) {
+        fputs(" fileName = ", out); quote(n.ret->fileName);
+        fprintf(out, "; linenumber = %d;\n", n.ret->lineNumber);
+    }
+    if (!early) fprintf(out, " %s x = %s(a);\n", type, read);
+    if (n.arity == 2) fprintf(out, " %s y = %s(b);\n", type, read);
+    fputs(" return ", out);
+    switch (n.index) {
+    case 4: case 30: fputs("native_number_bool(x == y)", out); break;
+    case 10: case 28: fputs("native_number_bool(x < y)", out); break;
+    case 5: case 6: case 7:
+        fprintf(out, "native_number_int(native_wrap_integer((LedaUInt)x %c (LedaUInt)y))",
+                n.index == 5 ? '+' : n.index == 6 ? '-' : '*'); break;
+    case 8: fputs("native_number_int(native_integer_divide(x,y))", out); break;
+    case 11: fputs("native_number_int(x | y)", out); break;
+    case 12: fputs("native_number_int(x & y)", out); break;
+    case 13: fputs("native_number_int(~x)", out); break;
+    case 14: fputs("native_number_real((LedaReal)x)", out); break;
+    case 24: case 25: case 26: case 27:
+        fprintf(out, "native_number_real(x %c y)", "+-*/"[n.index - 24]); break;
+    case 29: fputs("native_number_int(native_real_to_int(x))", out); break;
+    default: yyerror("unsupported numeric operation");
+    }
+    fputs("; }\n", out);
+}
+
 static void emit_expr(int id)
 {
     const struct expressionRecord* e = expressions.items[id];
-    fprintf(out, "static Value* e%d(void) { return ", id);
+    fprintf(out, "static inline Value* e%d(void) { return ", id);
+    if (numeric_op(e).arity) {
+        fprintf(out, "native_box_number(n%d()); }\n", id);
+        return;
+    }
     switch (e->operator) {
     case getCurrentContext: fputs("currentContext", out); break;
     case getGlobalOffset: fprintf(out, "globalContext->data[%d]", e->u.o.location); break;
@@ -134,24 +301,8 @@ static void emit_expr(int id)
             e->operator == makeReference ? "native_reference" : "native_method_context",
             expr(e->u.o.base), e->u.o.location);
         quote(e->u.o.symbol); fputc(')', out); break;
-    case genIntegerConstant:
-        if (e->u.i.value == INTPTR_MIN) fputs("native_int(INTPTR_MIN)", out);
-        else fprintf(out, "native_int((LedaInt)%" PRIdPTR ")", e->u.i.value);
-        break;
-    case genRealConstant: {
-        if (!isfinite(e->u.r.value)) yyerror("nonfinite real literal in C backend");
-        // Preserve the parsed bits instead of asking the host printf to
-        // format a C floating literal or the target compiler to round it.
-        // In particular, legacy MSVCRT %a and single-precision-constant
-        // compiler modes must not narrow a 64-bit Leda real.
-        LedaUInt bits;
-        memcpy(&bits, &e->u.r.value, sizeof(bits));
-        fputs("native_real_bits((LedaUInt)0x", out);
-        for (int shift = LEDA_WORD_BYTES * 8 - 4; shift >= 0; shift -= 4)
-            fputc("0123456789abcdef"[(bits >> shift) & 15], out);
-        fputs("ULL)", out);
-        break;
-    }
+    case genIntegerConstant: int_literal(e, "native_int"); break;
+    case genRealConstant: real_bits(e, "native_real_bits"); break;
     case genStringConstant:
         fputs("native_string(", out); quote(e->u.s.value); fputc(')', out); break;
     case assignment: {
@@ -263,10 +414,16 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     if (!out) { perror(path); exit(1); }
     fputs("/* Generated by lc -C; compile as C99. */\n#include <stddef.h>\n#include \"native_runtime.h\"\n", out);
     fprintf(out, "#if LEDA_WORD_BYTES != %d\n#error \"Leda C source and runtime numeric widths differ\"\n#endif\n", LEDA_WORD_BYTES);
-    for (int i = 0; i < expressions.count; ++i) fprintf(out, "static Value* e%d(void);\n", i);
+    for (int i = 0; i < expressions.count; ++i) {
+        fprintf(out, "static inline Value* e%d(void);\n", i);
+        if (has_number(expressions.items[i])) fprintf(out, "static inline NativeNumber n%d(void);\n", i);
+    }
     for (int i = 0; i < functions.count; ++i)
         fprintf(out, "static Value* f%d(void);\nstatic const NativeCode c%d = {f%d};\n", i, i, i);
-    for (int i = 0; i < expressions.count; ++i) emit_expr(i);
+    for (int i = 0; i < expressions.count; ++i) {
+        if (has_number(expressions.items[i])) emit_number(i);
+        emit_expr(i);
+    }
     for (int i = 0; i < functions.count; ++i) emit_function(i);
     fprintf(out, "int main(void) {\n native_init(%d,%d,%d);\n", statics, heap, syms->size);
     for (struct list* p = syms->firstSymbol; p; p = p->next) {

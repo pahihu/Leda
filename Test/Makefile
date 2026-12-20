@@ -66,6 +66,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@$(LC) -m 1000 numeric$(WORD_BYTES).led > numeric.log
 	@diff -Z numeric$(WORD_BYTES).ref numeric.log
 	@sh ./numeric-errors.sh $(WORD_BYTES) $(LC)
+	@$(LC) -m 1000 native-unbox.led > native-unbox.log
+	@diff -Z native-unbox.ref native-unbox.log
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
@@ -90,6 +92,7 @@ NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)
 .PHONY: native-regression
 native-regression:
 	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
 	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-semantics.led > native-semantics.log
 	diff -Z native-semantics.ref native-semantics.log
@@ -98,4 +101,4 @@ native-regression:
 	grep -q '^execution ended normally$$' native-gc.log
 	@echo "Native C regression and GC stress: PASS"
 
-TOCLEAN += native-semantics.log native-gc.log numeric.log
+TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log

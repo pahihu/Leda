@@ -1,0 +1,53 @@
+{ Numeric temporaries, guarded dispatch, evaluation order and identity. }
+include "std.led";
+
+class specialInteger of integer;
+    function plus(arg : integer)->integer;
+    begin return 999 + arg; end;
+end;
+class specialReal of real;
+    function times(arg : real)->real;
+    begin return 10.0 + arg; end;
+end;
+
+var
+    i, j, count, sum : integer;
+    r, total : real;
+    x, y : integer;
+    a, b : real;
+
+function tick(n : integer)->integer;
+begin
+    count := count * 10 + n;
+    return n;
+end;
+
+begin
+    count := 0;
+    print((tick(1) + tick(2)) * tick(3)); print("\n");
+    print(count); print("\n");
+    i := specialInteger();
+    print((i + tick(4)) * 2); print("\n");
+    print(count); print("\n");
+    r := specialReal();
+    print((r * 2.5) + 1.5); print("\n");
+    x := 21 + 1;
+    y := 21 + 1;
+    print(cfunction Leda_object_equals(x,y)->boolean); print("\n");
+    x := 1 + 1;
+    y := 1 + 1;
+    print(cfunction Leda_object_equals(x,y)->boolean); print("\n");
+    a := 1.0 + 2.0;
+    b := 1.0 + 2.0;
+    print(cfunction Leda_object_equals(a,b)->boolean); print("\n");
+    print(((21 + 3).asReal() / 4.0).asInteger()); print("\n");
+    sum := 0;
+    total := 0.0;
+    for j := 1 to 2000 do
+    begin
+        sum := sum + (j + 20) * 2 - j;
+        total := total + (j.asReal() + 1.0) * 0.5;
+    end;
+    print(sum); print("\n");
+    print(total.asInteger()); print("\n");
+end;

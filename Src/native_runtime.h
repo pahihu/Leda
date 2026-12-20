@@ -6,6 +6,27 @@
 typedef struct ledaValue Value;
 typedef Value* (*NativeExpr)(void);
 typedef struct { NativeExpr run; } NativeCode;
+/* Transient expression values only: never stored in the Leda heap or ABI. */
+typedef enum { NATIVE_BOXED, NATIVE_INTEGER, NATIVE_REAL } NativeNumberKind;
+typedef struct {
+    NativeNumberKind kind;
+    union { Value* box; LedaInt i; LedaReal r; } u;
+} NativeNumber;
+NativeNumber native_number_boxed(Value* v);
+NativeNumber native_number_int(LedaInt i);
+NativeNumber native_number_real(LedaReal r);
+NativeNumber native_number_real_bits(LedaUInt bits);
+Value* native_box_number(NativeNumber n);
+LedaInt native_number_as_int(NativeNumber n);
+LedaReal native_number_as_real(NativeNumber n);
+void native_number_push(NativeNumber n);
+void native_number_pop(NativeNumber* n);
+int native_number_method(NativeNumber n, NativeNumberKind kind, int slot,
+                         const NativeCode* expected);
+NativeNumber native_number_bool(int b);
+LedaInt native_wrap_integer(LedaUInt bits);
+LedaInt native_integer_divide(LedaInt x, LedaInt y);
+LedaInt native_real_to_int(LedaReal value);
 extern char* fileName;
 extern int linenumber;
 extern int displayOperators;
