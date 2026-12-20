@@ -1,0 +1,21 @@
+{ Allocation benchmark: repeated updates to private numeric payloads. }
+include "std.led";
+class Counter;
+var n : integer; r : real;
+    function run(limit : integer)->integer;
+    var i : integer;
+    begin
+        for i := 1 to limit do
+        begin
+            n := n + 1;
+            r := r + 0.5;
+        end;
+        return n;
+    end;
+end;
+var c : Counter;
+begin
+    c := Counter(100+1, 0.25);
+    print(c.run(20000)); print("\n");
+    print(c.r); print("\n");
+end;

@@ -13,7 +13,8 @@ typedef struct {
     const void** items;
     int count, capacity;
 } Nodes;
-static Nodes expressions, functions;
+static Nodes expressions, functions, field_classes;
+static int* field_allocs;
 static FILE* out;
 static struct typeRecord* array_class;
 static int array_put_id = -1, array_put_slot = -1;
@@ -305,6 +306,41 @@ static struct typeRecord* base_class(struct typeRecord* t)
     }
     return NULL;
 }
+/* The frontend's member table already contains inherited fields at their
+ * original offsets. Do not infer numeric storage from resolved type
+ * parameters: only explicitly declared integer and real fields qualify. */
+static int field_count(struct symbolTableRecord* members)
+{
+    int count = 0;
+    for (struct list* p = members->firstSymbol; p; p = p->next) {
+        struct symbolRecord* s = (struct symbolRecord*)p->value;
+        if (s->styp == varSymbol && numeric_type(s->u.v.typ) &&
+            s->u.v.location >= 2 && s->u.v.location <= members->size)
+            ++count;
+    }
+    return count;
+}
+static void emit_field_layouts(void)
+{
+    for (int id = 0; id < field_classes.count; ++id) {
+        const struct symbolTableRecord* members = field_classes.items[id];
+        int* indices = malloc(((size_t)members->size + 1) * sizeof(int));
+        if (!indices) yyerror("out of memory in C backend");
+        for (int i = 0; i <= members->size; ++i) indices[i] = -1;
+        int count = 0;
+        for (struct list* p = members->firstSymbol; p; p = p->next) {
+            struct symbolRecord* s = (struct symbolRecord*)p->value;
+            if (s->styp == varSymbol && numeric_type(s->u.v.typ) &&
+                s->u.v.location >= 2 && s->u.v.location <= members->size)
+                indices[s->u.v.location] = count++;
+        }
+        fprintf(out, "static const int field_indices%d[] = {", id);
+        for (int i = 0; i <= members->size; ++i) fprintf(out, "%d,", indices[i]);
+        fprintf(out, "};\nstatic const NativeFieldLayout field_layout%d = {%d,%d,field_indices%d};\n",
+                id, members->size, count, id);
+        free(indices);
+    }
+}
 static const struct statementRecord* skip_null(const struct statementRecord* s)
 {
     while (s && s->statementType == nullStatement) s = s->next;
@@ -580,6 +616,14 @@ static void read_guard(int real, int slot, const struct statementRecord* method)
     if (method) fprintf(out, ",%s,%d,&c%d", real ? "NATIVE_REAL" : "NATIVE_INTEGER", slot, code(method));
     else fputs(",NATIVE_BOXED,0,NULL", out);
 }
+/* Implicit method receivers (including lexical context chains) may have
+ * no result type on their IR base. The runtime verifies the marker.
+ * Do not route ordinary current-frame/global slots through field helpers. */
+static int field_candidate(const struct expressionRecord* base)
+{
+    return base_class(base->resultType) ||
+           (base->operator == getOffset && base->u.o.location == 1);
+}
 static void numeric_operand(const struct expressionRecord* e, int peek, int real,
                             int slot, const struct statementRecord* method)
 {
@@ -593,6 +637,13 @@ static void numeric_operand(const struct expressionRecord* e, int peek, int real
                length(e->u.c.args) == 2) {
         fprintf(out, "native_vector_peek(e%d,e%d", expr((struct expressionRecord*)e->u.c.args->value),
                 expr((struct expressionRecord*)e->u.c.args->next->value));
+        read_guard(real, slot, method);
+        fputc(')', out);
+    } else if (peek && e->operator == getOffset && !has_number(e) &&
+               e->u.o.location >= 2 && field_candidate(e->u.o.base) &&
+               (base_class(e->resultType) == integerType || base_class(e->resultType) == realType)) {
+        fprintf(out, "native_field_peek(e%d,%d,", expr(e->u.o.base), e->u.o.location);
+        quote(e->u.o.symbol);
         read_guard(real, slot, method);
         fputc(')', out);
     } else number(e);
@@ -718,6 +769,16 @@ static void emit_number(int id)
     fputs("; }\n", out);
 }
 
+/* Runtime marker checks also cover implicit receivers and generic calls.
+ * Only direct offset stores of fresh numeric expressions use this path;
+ * address-taken writes and alias transfers retain ordinary boxed semantics. */
+static int field_assignment(const struct expressionRecord* e)
+{
+    return e->operator == assignment && !promoted(e) &&
+           e->u.a.left->operator == makeReference && e->u.a.left->u.o.location >= 2 &&
+           field_candidate(e->u.a.left->u.o.base) && has_number(e->u.a.right);
+}
+
 static void emit_expr(int id)
 {
     const struct expressionRecord* e = expressions.items[id];
@@ -757,6 +818,11 @@ static void emit_expr(int id)
             break;
         }
         const struct expressionRecord* l = e->u.a.left;
+        if (field_assignment(e)) {
+            fprintf(out, "native_field_assign(e%d,%d,a%d,", expr(l->u.o.base),
+                    l->u.o.location, expr(e->u.a.right));
+            quote(e->u.a.symbol); fputc(')', out); break;
+        }
         fprintf(out, "native_assign(e%d,%d,e%d,",
             expr(l->operator == makeReference ? l->u.o.base : l),
             l->operator == makeReference ? l->u.o.location : -1,
@@ -788,8 +854,17 @@ static void emit_expr(int id)
         fprintf(out, "%s(e%d())", e->operator == evalThunk ? "native_thunk" : "native_deref",
             expr(e->u.o.base)); break;
     case buildInstance:
-        fprintf(out, "native_instance(e%d,%d,", expr(e->u.n.table), e->u.n.size);
-        args(e->u.n.args); fputc(')', out); break;
+        if (field_allocs[id] >= 0) {
+            fprintf(out, "native_field_instance(e%d,&field_layout%d,(NativeNumberExpr const[]){",
+                    expr(e->u.n.table), field_allocs[id]);
+            for (struct list* p = e->u.n.args; p; p = p->next)
+                fprintf(out, "a%d,", expr((struct expressionRecord*)p->value));
+            fputs("NULL})", out);
+        } else {
+            fprintf(out, "native_instance(e%d,%d,", expr(e->u.n.table), e->u.n.size);
+            args(e->u.n.args); fputc(')', out);
+        }
+        break;
     case commaOp:
         fprintf(out, "(e%d(),e%d())", expr(e->u.a.left), expr(e->u.a.right)); break;
     case patternMatch:
@@ -933,9 +1008,17 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     /* Only emit argument adapters actually referenced by a numeric call. */
     unsigned char* number_args = calloc(expressions.count, 1);
     array_allocs = calloc(expressions.count, 1);
-    if (!number_args || !array_allocs) yyerror("out of memory in C backend");
+    field_allocs = malloc((size_t)expressions.count * sizeof(int));
+    if (!number_args || !array_allocs || !field_allocs) yyerror("out of memory in C backend");
     for (int i = 0; i < expressions.count; ++i) {
         const struct expressionRecord* e = expressions.items[i];
+        field_allocs[i] = -1;
+        if (e->operator == buildInstance) {
+            struct typeRecord* t = base_class(e->resultType);
+            if (t && t != array_class && t->u.c.symbols && t->u.c.symbols->size == e->u.n.size &&
+                field_count(t->u.c.symbols))
+                field_allocs[i] = node(&field_classes, t->u.c.symbols);
+        }
         if (array_class && e->operator == buildInstance && base_class(e->resultType) == array_class &&
             length(e->u.n.args) == 3) {
             const struct expressionRecord* data = (struct expressionRecord*)e->u.n.args->next->next->value;
@@ -945,6 +1028,10 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     }
     for (int i = 0; i < expressions.count; ++i) {
         const struct expressionRecord* e = expressions.items[i];
+        if (field_allocs[i] >= 0)
+            for (struct list* p = e->u.n.args; p; p = p->next)
+                number_args[expr((struct expressionRecord*)p->value)] = 1;
+        if (field_assignment(e)) number_args[expr(e->u.a.right)] = 1;
         if (numeric_call(e) >= 0)
             for (struct list* p = e->u.f.args; p; p = p->next)
                 number_args[expr((struct expressionRecord*)p->value)] = 1;
@@ -959,6 +1046,7 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     if (!out) { perror(path); exit(1); }
     fputs("/* Generated by lc -C; compile as C99. */\n#include <stddef.h>\n#include \"native_runtime.h\"\n", out);
     fprintf(out, "#if LEDA_WORD_BYTES != %d\n#error \"Leda C source and runtime numeric widths differ\"\n#endif\n", LEDA_WORD_BYTES);
+    emit_field_layouts();
     for (int i = 0; i < expressions.count; ++i) {
         fprintf(out, "static inline Value* e%d(void);\n", i);
         if (number_args[i]) fprintf(out, "static inline NativeNumber a%d(void);\n", i);
@@ -1014,5 +1102,6 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     if (fclose(out) || failed) { perror(path); exit(1); }
     for (int i = 0; i < functions.count; ++i) free(local_plans[i].slots);
     free(local_plans); free(owners); free(number_args); free(array_allocs);
+    free(field_allocs); free(field_classes.items);
     free(expressions.items); free(functions.items);
 }

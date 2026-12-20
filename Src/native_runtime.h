@@ -17,6 +17,14 @@ typedef struct {
 typedef NativeNumber (*NativeNumberExpr)(void);
 typedef NativeNumber (*NativeNumberCode)(NativeNumber*);
 typedef NativeNumber (*NativeReadCode)(NativeNumberKind, int, const NativeCode*);
+/* Static descriptor: logical last slot and dense shadow indices (-1 for
+ * nonnumeric slots). The descriptor outlives all instances. */
+typedef struct { int size, count; const int* indices; } NativeFieldLayout;
+Value* native_field_instance(NativeExpr table, const NativeFieldLayout* layout,
+                             NativeNumberExpr const* args);
+Value* native_field_assign(NativeExpr base, int slot, NativeNumberExpr rhs, char* symbol);
+NativeNumber native_field_peek(NativeExpr base, int index, char* symbol,
+                               NativeNumberKind kind, int slot, const NativeCode* expected);
 Value* native_vector_allocate(NativeExpr size, NativeNumberExpr const* values);
 Value* native_vector_put(NativeExpr base, NativeExpr index, NativeNumberExpr value);
 NativeNumber native_vector_peek(NativeExpr base, NativeExpr index,

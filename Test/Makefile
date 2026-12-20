@@ -74,6 +74,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff -Z native-calls.ref native-calls.log
 	@$(LC) -m 1000 native-arrays.led > native-arrays.log
 	@diff -Z native-arrays.ref native-arrays.log
+	@$(LC) -m 1000 native-fields.led > native-fields.log
+	@diff -Z native-fields.ref native-fields.log
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
@@ -102,8 +104,11 @@ native-regression:
 	@sh ./native-locals.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-calls.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-arrays.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-fields.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) -o $(OBJDIR)/native-array-storage$(EXE)
 	$(RUNNER) $(OBJDIR)/native-array-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) -o $(OBJDIR)/native-field-storage$(EXE)
+	$(RUNNER) $(OBJDIR)/native-field-storage$(EXE)
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
 	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-semantics.led > native-semantics.log
 	diff -Z native-semantics.ref native-semantics.log
@@ -116,6 +121,11 @@ native-regression:
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 native-arrays.led > native-arrays-gc.log
 	grep -q '^finished gc$$' native-arrays-gc.log
 	grep -q '^execution ended normally$$' native-arrays-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 native-fields.led > native-fields-gc.log
+	grep -q '^finished gc$$' native-fields-gc.log
+	grep -q '^execution ended normally$$' native-fields-gc.log
 	@echo "Native C regression and GC stress: PASS"
 
 TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log native-calls.log native-calls-gc.log native-arrays.log native-arrays-gc.log
+
+TOCLEAN += native-fields.log native-fields-gc.log

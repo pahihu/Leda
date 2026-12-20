@@ -34,12 +34,19 @@
   bitwise operations, conversion, real precision and persistence across
   garbage collection, including native-width array payloads.
   =numeric-errors.sh= checks diagnostic paths and the array backing's
-  logical primitive bounds. =native-arrays.led= covers scalar and boxed
+  logical primitive bounds, including private field trailers. =native-arrays.led= covers scalar and boxed
   elements, aliases, lazy materialization, overrides, indirect calls,
   argument ordering, arithmetic reads, lower bounds and repeated collections;
   =native-arrays.sh= checks that the generated C uses the specialized paths,
   and =native-array-storage.c= directly verifies scalar tags, full-width
   payloads, materialization, object identity, and collector relocation.
+  =native-fields.led= covers inherited and generic fields, guarded
+  arithmetic, direct and reference writes, ordinary alias identity,
+  pattern binding, raw primitive access and repeated collections.
+  =native-fields.sh= checks the emitted layout and scalar operations;
+  =native-field-storage.c= directly checks native-width payloads,
+  lazy materialization, reference aliases, GC relocation and the
+  heap-pressure fallback.
   Both interpreter and C tests select the suite using =lc --word-size=.
   For an emulator, set =RUNNER=qemu-i386= when running the tests for
   an actual 32-bit build.
@@ -60,3 +67,9 @@
   boxes; a sparse workload can incur additional live heap overhead from
   allocating the contiguous payload sidecar. Collection counts depend on
   program behavior and heap size, and are not timing measurements.
+
+* Numeric field allocation benchmark
+  =native-field-loop.led= repeatedly updates two numeric fields, without
+  observing their boxed identities in the loop. Compile and run it with
+  the same small-heap and =LEDA_GC_TRACE=1= commands as the array
+  benchmarks to compare collection counts against the prior backend.

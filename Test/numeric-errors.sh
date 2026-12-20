@@ -33,6 +33,15 @@ check 'object size out of range' 'print(cfunction Leda_object_allocate(-1)->obje
 check 'object subscript out of range' 'print(cfunction Leda_object_at([100, 200].data, 3)->integer)' "$@"
 check 'object subscript out of range' 'cfunction Leda_object_atPut([100, 200].data, 4, 300)' "$@"
 
+# An eligible numeric instance still has its original logical index range.
+for access in 'print(cfunction Leda_object_at(x,4)->integer)' 'cfunction Leda_object_atPut(x,5,300)'; do
+    printf 'include "std.led";\nclass Field; var n : integer; end;\nvar x : Field;\nbegin\nx := Field(100+1);\n%s;\nend;\n' "$access" > "$dir/error.led"
+    if "$@" "$dir/error.led" > "$dir/output" 2>&1; then
+        echo "unexpected success: $access" >&2; exit 1
+    fi
+    grep -q 'object subscript out of range' "$dir/output" || { cat "$dir/output" >&2; exit 1; }
+done
+
 check 'real to integer conversion out of range' "print(($real_below).asInteger())" "$@"
 if [ "$width" = 8 ]; then
     check 'object size out of range' 'print(cfunction Leda_object_allocate(4294967296)->object)' "$@"

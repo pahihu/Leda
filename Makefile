@@ -74,6 +74,7 @@ pack:
 	    Test/native-locals.sh Test/native-locals.ref \
 	    Test/native-calls.sh Test/native-calls.ref \
 	    Test/native-arrays.sh Test/native-arrays.ref Test/native-array-storage.c \
+	    Test/native-fields.sh Test/native-fields.ref Test/native-field-storage.c \
 	    Test/numeric-errors.sh Test/native-real-bits.sh Test/numeric4.ref Test/numeric8.ref \
 	    Test/ref64 Test/amd64-64.ref
 

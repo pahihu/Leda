@@ -65,6 +65,16 @@
   with the receiver-method guard checked before exposing a scalar; box
   the original slot on failure. Root the backing during materialization,
   and let the existing collector trace boxes and relocate the binary sidecar.
+- Explicitly declared integer/real fields (including inherited offsets)
+  may use a dense GC-managed binary sidecar and a static layout descriptor.
+  Preserve normal class/context and logical field offsets; hide the three
+  trailer slots from primitive bounds. Generic parameters and other
+  fields stay boxed, as do reference writes. Direct fresh stores and
+  arithmetic-only reads may use the sidecar; guard receiver methods
+  and preserve evaluation order. General reads and pattern bindings
+  materialize the original slot, rooting the receiver and any live
+  reference across allocation. Do not retain moving pointers in the
+  binary payload or expose static metadata as Leda objects.
 - `Src/interp.c` shares value constructors and C primitives between the
   interpreter and the parser-free runtime (compiled with
   `LEDA_NATIVE_RUNTIME`). `Src/memory.c` is the common moving collector.

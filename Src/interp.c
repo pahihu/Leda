@@ -1678,7 +1678,16 @@ Value* native_box_number(NativeNumber n)
  * The existing collector traces boxed elements and relocates the binary
  * payload without treating its bits as pointers. The marker is static and
  * cannot be returned by a bounds-checked primitive. */
-static Value vector_marker;
+static Value vector_marker, field_marker;
+static int is_field_instance(Value* v)
+{
+    return v && !(v->size & 2) && (v->size >> 2) >= 5 &&
+           v->data[v->size >> 2] == &field_marker;
+}
+static const NativeFieldLayout* field_layout(Value* v)
+{
+    return (const NativeFieldLayout*)v->data[(v->size >> 2) - 2];
+}
 static int is_vector(Value* v)
 {
     return v && !(v->size & 2) && (v->size >> 2) >= 2 &&
@@ -1686,11 +1695,26 @@ static int is_vector(Value* v)
 }
 static int native_vector_size(Value* v)
 {
-    return (int)(v->size >> 2) - (is_vector(v) ? 2 : 0);
+    return (int)(v->size >> 2) - (is_vector(v) ? 2 : is_field_instance(v) ? 3 : 0);
 }
 static Value* vector_payload(Value* v)
 {
-    return is_vector(v) ? v->data[(v->size >> 2) - 1] : NULL;
+    return is_vector(v) || is_field_instance(v) ? v->data[(v->size >> 2) - 1] : NULL;
+}
+/* Only the declared numeric fields have entries in a field sidecar.
+ * The object header and all other slots remain ordinary traced values. */
+static int shadow_index(Value* v, int index)
+{
+    if (is_vector(v) || is_field_instance(v)) {
+        if (index < 0 || index > native_vector_size(v))
+            yyerror("object subscript out of range");
+        return is_vector(v) ? index : field_layout(v)->indices[index];
+    }
+    return -1;
+}
+static int shadow_count(Value* v)
+{
+    return is_vector(v) ? native_vector_size(v) + 1 : field_layout(v)->count;
 }
 static unsigned char* vector_tags(Value* payload, int count)
 {
@@ -1698,23 +1722,21 @@ static unsigned char* vector_tags(Value* payload, int count)
 }
 static NativeNumber vector_load(Value* v, int index)
 {
-    if (is_vector(v) && (index < 0 || index > native_vector_size(v)))
-        yyerror("object subscript out of range");
+    int dense = shadow_index(v, index);
     Value* payload = vector_payload(v);
     NativeNumber n;
-    if (payload && (n.kind = vector_tags(payload, native_vector_size(v) + 1)[index]) != NATIVE_BOXED) {
-        if (n.kind == NATIVE_INTEGER) memcpy(&n.u.i, &payload->data[index + 1], sizeof(n.u.i));
-        else memcpy(&n.u.r, &payload->data[index + 1], sizeof(n.u.r));
+    if (dense >= 0 && payload && (n.kind = vector_tags(payload, shadow_count(v))[dense]) != NATIVE_BOXED) {
+        if (n.kind == NATIVE_INTEGER) memcpy(&n.u.i, &payload->data[dense + 1], sizeof(n.u.i));
+        else memcpy(&n.u.r, &payload->data[dense + 1], sizeof(n.u.r));
         return n;
     }
     return native_number_boxed(v->data[index]);
 }
 static void native_vector_write_boxed(Value* v, int index, Value* value)
 {
-    if (is_vector(v) && (index < 0 || index > native_vector_size(v)))
-        yyerror("object subscript out of range");
+    int dense = shadow_index(v, index);
     Value* payload = vector_payload(v);
-    if (payload) vector_tags(payload, native_vector_size(v) + 1)[index] = NATIVE_BOXED;
+    if (dense >= 0 && payload) vector_tags(payload, shadow_count(v))[dense] = NATIVE_BOXED;
     v->data[index] = value;
 }
 static Value* native_vector_read_slot(Value* v, int index)
@@ -1733,9 +1755,10 @@ static void vector_store(Value* v, int index, NativeNumber n)
         native_vector_write_boxed(v, index, n.u.box);
         return;
     }
-    Value* payload = vector_payload(v);
-    if (!payload && is_vector(v)) {
-        size_t count = (size_t)native_vector_size(v) + 1;
+    int dense = shadow_index(v, index);
+    Value* payload = dense >= 0 ? vector_payload(v) : NULL;
+    if (!payload && dense >= 0) {
+        size_t count = (size_t)shadow_count(v);
         size_t words = count + (count + sizeof(Value*) - 1) / sizeof(Value*);
         /* Do not introduce a collection or an out-of-memory failure solely
          * to create a shadow on an already crowded heap. Box in that case. */
@@ -1747,9 +1770,9 @@ static void vector_store(Value* v, int index, NativeNumber n)
         }
     }
     if (payload) {
-        vector_tags(payload, native_vector_size(v) + 1)[index] = n.kind;
-        if (n.kind == NATIVE_INTEGER) memcpy(&payload->data[index + 1], &n.u.i, sizeof(n.u.i));
-        else memcpy(&payload->data[index + 1], &n.u.r, sizeof(n.u.r));
+        vector_tags(payload, shadow_count(v))[dense] = n.kind;
+        if (n.kind == NATIVE_INTEGER) memcpy(&payload->data[dense + 1], &n.u.i, sizeof(n.u.i));
+        else memcpy(&payload->data[dense + 1], &n.u.r, sizeof(n.u.r));
         v->data[index] = NULL;
     } else {
         push(v);
@@ -1908,6 +1931,34 @@ Value* native_offset(Value* base, int slot, char* symbol)
 {
     undefCheck(9, base, symbol);
     return native_vector_read_slot(base, slot);
+}
+NativeNumber native_field_peek(NativeExpr base, int index, char* symbol,
+                               NativeNumberKind kind, int slot, const NativeCode* expected)
+{
+    Value* v = base();
+    undefCheck(9, v, symbol);
+    if (is_field_instance(v)) {
+        NativeNumber n = vector_load(v, index);
+        if (!expected || n.kind == NATIVE_BOXED || native_number_method(n, kind, slot, expected))
+            return n;
+    }
+    return native_number_boxed(native_vector_read_slot(v, index));
+}
+Value* native_field_assign(NativeExpr base, int slot, NativeNumberExpr rhs, char* symbol)
+{
+    Value* obj = base();
+    undefCheck(11, obj, symbol);
+    push(obj);
+    NativeNumber n = rhs();
+    obj = pop();
+    if (is_field_instance(obj)) vector_store(obj, slot, n);
+    else {
+        push(obj);
+        Value* v = native_box_number(n);
+        obj = pop();
+        native_vector_write_boxed(obj, slot, v);
+    }
+    return NULL;
 }
 Value* native_reference(Value* base, int slot, char* symbol)
 {
@@ -2091,6 +2142,33 @@ Value* native_instance(NativeExpr table, int size, NativeExpr const* args)
     }
     return obj;
 }
+Value* native_field_instance(NativeExpr table, const NativeFieldLayout* layout,
+                             NativeNumberExpr const* args)
+{
+    Value* cls = table();
+    undefCheck(20, cls, "build instance table");
+    push(cls);
+    int size = layout->size;
+    Value* obj;
+    if (size <= INT_MAX - 3 && size <= (INTPTR_MAX >> 2) - 3 &&
+        (size_t)size + 5 <= (size_t)(memoryPointer - memoryBase)) {
+        obj = gcalloc(size + 3);
+        obj->data[size + 3] = &field_marker;
+        obj->data[size + 1] = (Value*)layout;
+    } else obj = gcalloc(size);
+    obj->data[0] = pop();
+    obj->data[1] = globalContext;
+    for (int i = 2; *args; ++args, ++i) {
+        if (i > size) yyerror("filling instance too big");
+        push(obj);
+        NativeNumber n = (*args)();
+        obj = pop();
+        push(obj);
+        vector_store(obj, i, n);
+        obj = pop();
+    }
+    return obj;
+}
 Value* native_pattern(NativeExpr base, NativeExpr cls, NativeExpr const* args)
 {
     Value* b = base();
@@ -2106,7 +2184,7 @@ Value* native_pattern(NativeExpr base, NativeExpr cls, NativeExpr const* args)
                 Value* ref = (*args)();
                 b = pop();
                 Value* value;
-                if (is_vector(b)) {
+                if (is_vector(b) || is_field_instance(b)) {
                     push(ref);
                     push(b);
                     value = native_vector_read_slot(b, i);
