@@ -54,6 +54,17 @@
   callbacks in IR order. Materialize variable arguments and aliases once;
   never retain moving pointers in the parameter shadow array, and restore
   the active array on every exit.
+- Standard array backing can hold contiguous native payloads and byte tags
+  in an ordinary GC-managed binary sidecar. The two private backing slots
+  must not change the logical primitive index range; the generic array
+  instance and boxed element slots remain ordinary traced objects.
+  Only transfer fresh numeric values or a proven terminal parameter;
+  copy existing variables/elements as boxes to preserve aliases and NIL.
+  Guard actual at/atPut descriptors and run their original bounds checks.
+  Peek without materializing only when the scalar is immediately consumed,
+  with the receiver-method guard checked before exposing a scalar; box
+  the original slot on failure. Root the backing during materialization,
+  and let the existing collector trace boxes and relocate the binary sidecar.
 - `Src/interp.c` shares value constructors and C primitives between the
   interpreter and the parser-free runtime (compiled with
   `LEDA_NATIVE_RUNTIME`). `Src/memory.c` is the common moving collector.

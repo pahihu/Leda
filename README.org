@@ -122,7 +122,21 @@
   Fresh scalar arguments and results traverse this entry without boxing;
   existing variables materialize when passed to preserve identity, and
   boxed arguments remain rooted in the original frame slots. A boxed entry
-  remains available for closures and indirect calls. Tail-call transfers,
-  methods, reference/name parameters, globals, object fields and arrays
-  retain the ordinary ABI and heap layout. The backend does not provide an
-  FFI beyond the existing Leda primitives.
+  remains available for closures and indirect calls. Tail-call transfers
+  and ordinary methods, reference/name parameters, globals and object
+  fields retain the boxed ABI.
+
+  Standard array literals and =newArray= can use adaptive integer/real
+  backing storage. Fresh scalar values occupy contiguous native words in
+  a GC-managed binary sidecar with per-element tags; boxed elements (including
+  subclasses, aliases, strings and NIL) stay in the original traced slots.
+  The generic array object and its public methods are unchanged. The backing
+  has a private two-slot trailer, excluded from the logical primitive index
+  range. The guarded =atPut= entry transfers fresh values, and guarded
+  arithmetic-only =at= reads can consume scalar payloads without allocating.
+  Other reads materialize the exact object once in its original slot;
+  dynamic overrides and indirect calls retain normal dispatch. The
+  optimizer falls back to boxing when a shadow cannot be created without
+  extra heap pressure. No extra storage is required for ordinary non-array
+  objects. The backend does not provide an FFI beyond the existing Leda
+  primitives.

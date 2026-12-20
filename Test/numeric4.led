@@ -27,8 +27,8 @@ begin
     print((16777217).asReal().asInteger()); print("\n");
     print((-12.75).asInteger()); print("\n");
     print((-2147483648.0).asInteger()); print("\n");
-    a := [hi, lo];
-    b := [r, 1.5];
+    a := [2147483647, -2147483648];
+    b := [16777217.0, 1.5];
     n := lo;
     for i := 1 to 2000 do bump(n);
     print(n); print("\n");

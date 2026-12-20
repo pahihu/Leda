@@ -1,0 +1,109 @@
+{ Numeric array backing, boxes, bounds and dynamic dispatch. }
+include "std.led";
+
+class specialInteger of integer;
+    function plus(arg : integer)->integer;
+    begin return arg + 700; end;
+end;
+class specialReal of real;
+    function times(arg : real)->real;
+    begin return arg + 10.0; end;
+end;
+class specialArray of array[integer];
+    function at(index : integer)->integer;
+    begin return index + 900; end;
+    function atPut(index : integer, newVal : integer);
+    begin print(index + newVal); print("\n"); end;
+end;
+
+var a, b : array[integer]; r : array[real]; o : array[object];
+    x, y, i, calls, sum : integer;
+    put : function(integer, integer);
+    get : function(integer)->integer;
+    p, q : real;
+    raw : object;
+
+function getArray()->array[integer];
+begin calls := calls + 1; return a; end;
+function next(n : integer)->integer;
+begin calls := calls + 1; return n; end;
+function readAlias()->integer;
+begin x := a.at(1); return x; end;
+
+begin
+    a := newArray[integer](-2, 4);
+    print(defined(a.at(-2))); print("\n");
+    print(defined(a.at(5))); print("\n");
+    a.atPut(-2, 100 + 1);
+    print(a.at(-2) + 1); print("\n");
+    print(2 + a.at(-2)); print("\n");
+    x := a.at(-2); y := a.at(-2);
+    print(cfunction Leda_object_equals(x,y)->boolean); print("\n");
+    a.atPut(-1, x);
+    print(cfunction Leda_object_equals(x,a.at(-1))->boolean); print("\n");
+    a.atPut(-2, 100 + 1);
+    print(cfunction Leda_object_equals(x,a.at(-2))->boolean); print("\n");
+    a.atPut(0, 3); b := [3, 100 + 1, 200 + 1];
+    print(cfunction Leda_object_equals(a.at(0),b.at(1))->boolean); print("\n");
+    print(b.at(2) + b.at(3)); print("\n");
+    b.atPut(2, y);
+    print(cfunction Leda_object_equals(x,b.at(2))->boolean); print("\n");
+    put := b.atPut; get := b.at;
+    put(2, 231+1);
+    print(get(2)); print("\n");
+
+    r := [1.25, 2.5];
+    print(r.at(1) * 2.0 + r.at(2)); print("\n");
+    p := r.at(1); q := r.at(1);
+    print(cfunction Leda_object_equals(p,q)->boolean); print("\n");
+    r.atPut(1, 1.25);
+    print(cfunction Leda_object_equals(p,r.at(1))->boolean); print("\n");
+    r.atPut(2, specialReal());
+    print(r.at(2) * 2.0); print("\n");
+    a.atPut(1, specialInteger());
+    print(a.at(1) + 2); print("\n");
+
+    o := newArray[object](1, 4);
+    o.atPut(1, 123 + 1);
+    o.atPut(2, "text");
+    o.atPut(3, 2.5);
+    print(o.at(1)); print("\n");
+    print(o.at(2)); print("\n");
+    print(o.at(3)); print("\n");
+    print(defined(o.at(4))); print("\n");
+
+    calls := 0;
+    getArray().atPut(next(2), next(222));
+    print(calls); print("\n");
+    print(a.at(2)); print("\n");
+    a.atPut(99, next(9));
+    print(calls); print("\n");
+    raw := a.data;
+    cfunction Leda_object_atPut(raw, 0, 400+1);
+    print(cfunction Leda_object_at(raw, 0)->integer + 1); print("\n");
+    x := cfunction Leda_object_at(raw, 0)->integer;
+    print(cfunction Leda_object_equals(x,a.at(-2))->boolean); print("\n");
+
+    a.atPut(1, 300+1);
+    print(a.at(1) + readAlias()); print("\n");
+    print(cfunction Leda_object_equals(x,a.at(1))->boolean); print("\n");
+
+    b := specialArray(1, 4, raw);
+    print(b.at(2) + 1); print("\n");
+    b.atPut(2, 101+1);
+
+    { Keep unboxed elements alive over repeated collections, then expose one. }
+    a.atPut(3, 700+1); r.atPut(1, 3.25);
+    sum := 0;
+    for i := 1 to 2000 do
+    begin
+        a.atPut(4, i+100);
+        sum := sum + a.at(4);
+        r.atPut(2, i.asReal() * 0.5);
+    end;
+    print(sum); print("\n");
+    print(a.at(3)+1); print("\n");
+    print(r.at(1)*2.0 + r.at(2)); print("\n");
+    x := a.at(3); y := a.at(3);
+    print(cfunction Leda_object_equals(x,y)->boolean); print("\n");
+end;

@@ -28,6 +28,10 @@ check 'real literal out of range' "print($real_overflow)" "$@"
 check 'integer division by zero' 'print(1 / 0)' "$@"
 check 'real to integer conversion out of range' "print(($real_limit).asInteger())" "$@"
 check 'object size out of range' 'print(cfunction Leda_object_allocate(-1)->object)' "$@"
+# The native backing's private trailer must not enlarge the primitive's
+# logical index range. Check both read and write.
+check 'object subscript out of range' 'print(cfunction Leda_object_at([100, 200].data, 3)->integer)' "$@"
+check 'object subscript out of range' 'cfunction Leda_object_atPut([100, 200].data, 4, 300)' "$@"
 
 check 'real to integer conversion out of range' "print(($real_below).asInteger())" "$@"
 if [ "$width" = 8 ]; then

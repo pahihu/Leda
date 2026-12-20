@@ -16,6 +16,18 @@ typedef struct {
  * ordinary GC-traced frame slot, not in this C stack array. */
 typedef NativeNumber (*NativeNumberExpr)(void);
 typedef NativeNumber (*NativeNumberCode)(NativeNumber*);
+typedef NativeNumber (*NativeReadCode)(NativeNumberKind, int, const NativeCode*);
+Value* native_vector_allocate(NativeExpr size, NativeNumberExpr const* values);
+Value* native_vector_put(NativeExpr base, NativeExpr index, NativeNumberExpr value);
+NativeNumber native_vector_peek(NativeExpr base, NativeExpr index,
+                                 NativeNumberKind kind, int slot, const NativeCode* expected);
+NativeNumber native_method_number_call(Value* context, int slot, const NativeCode* expected,
+                                       NativeNumberCode code, int count,
+                                       NativeExpr const* boxed, NativeNumberExpr const* args);
+NativeNumber native_method_peek_call(Value* context, int slot, const NativeCode* expected,
+                                     NativeReadCode code, NativeExpr const* args,
+                                     NativeNumberKind kind, int guard_slot, const NativeCode* guard);
+
 extern NativeNumber* native_param_values;
 NativeNumber native_param_load(int index);
 Value* native_param_box(int index);

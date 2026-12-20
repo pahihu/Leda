@@ -279,6 +279,9 @@ static struct ledaValue* newStringConstant(char* p)
 }
 
 #ifdef LEDA_NATIVE_RUNTIME
+static int native_vector_size(Value* v);
+static Value* native_vector_read_slot(Value* v, int index);
+static void native_vector_write_boxed(Value* v, int index, Value* value);
 #define ARG_LIST NativeExpr const*
 #define EVAL_ARG() ((*args)())
 #define NEXT_ARG() (++args)
@@ -510,9 +513,15 @@ static struct ledaValue* evaluateSpecial
             b = EVAL_ARG();
             undefCheck(2, b, "subscript index");
             a = rootStack[--rootTop];
+#ifdef LEDA_NATIVE_RUNTIME
+            if (integerValue(b) < 0 || integerValue(b) > native_vector_size(a))
+                yyerror("object subscript out of range");
+            result = native_vector_read_slot(a, (int)integerValue(b));
+#else
             if (integerValue(b) < 0 || integerValue(b) > (a->size >> 2))
                 yyerror("object subscript out of range");
             result = a->data[integerValue(b)];
+#endif
             break;
 
         case 17:    // index at put (evaluate base exactly once)
@@ -529,9 +538,15 @@ static struct ledaValue* evaluateSpecial
                 c = EVAL_ARG();
                 b = rootStack[--rootTop];
                 a = rootStack[--rootTop];
+#ifdef LEDA_NATIVE_RUNTIME
+                if (integerValue(b) < 0 || integerValue(b) > native_vector_size(a))
+                    yyerror("object subscript out of range");
+                native_vector_write_boxed(a, (int)integerValue(b), c);
+#else
                 if (integerValue(b) < 0 || integerValue(b) > (a->size >> 2))
                     yyerror("object subscript out of range");
                 a->data[integerValue(b)] = c;
+#endif
             }
             result = 0;
             break;
@@ -1657,6 +1672,147 @@ Value* native_box_number(NativeNumber n)
     if (n.kind == NATIVE_REAL) return newRealConstant(n.u.r);
     return n.u.box;
 }
+/* Array backing objects retain their ordinary traced element slots. Two
+ * private trailing slots identify the backing and hold an optional binary
+ * payload vector: one native word per element followed by byte tags.
+ * The existing collector traces boxed elements and relocates the binary
+ * payload without treating its bits as pointers. The marker is static and
+ * cannot be returned by a bounds-checked primitive. */
+static Value vector_marker;
+static int is_vector(Value* v)
+{
+    return v && !(v->size & 2) && (v->size >> 2) >= 2 &&
+           v->data[v->size >> 2] == &vector_marker;
+}
+static int native_vector_size(Value* v)
+{
+    return (int)(v->size >> 2) - (is_vector(v) ? 2 : 0);
+}
+static Value* vector_payload(Value* v)
+{
+    return is_vector(v) ? v->data[(v->size >> 2) - 1] : NULL;
+}
+static unsigned char* vector_tags(Value* payload, int count)
+{
+    return (unsigned char*)&payload->data[count + 1];
+}
+static NativeNumber vector_load(Value* v, int index)
+{
+    if (is_vector(v) && (index < 0 || index > native_vector_size(v)))
+        yyerror("object subscript out of range");
+    Value* payload = vector_payload(v);
+    NativeNumber n;
+    if (payload && (n.kind = vector_tags(payload, native_vector_size(v) + 1)[index]) != NATIVE_BOXED) {
+        if (n.kind == NATIVE_INTEGER) memcpy(&n.u.i, &payload->data[index + 1], sizeof(n.u.i));
+        else memcpy(&n.u.r, &payload->data[index + 1], sizeof(n.u.r));
+        return n;
+    }
+    return native_number_boxed(v->data[index]);
+}
+static void native_vector_write_boxed(Value* v, int index, Value* value)
+{
+    if (is_vector(v) && (index < 0 || index > native_vector_size(v)))
+        yyerror("object subscript out of range");
+    Value* payload = vector_payload(v);
+    if (payload) vector_tags(payload, native_vector_size(v) + 1)[index] = NATIVE_BOXED;
+    v->data[index] = value;
+}
+static Value* native_vector_read_slot(Value* v, int index)
+{
+    NativeNumber n = vector_load(v, index);
+    if (n.kind == NATIVE_BOXED) return n.u.box;
+    push(v);
+    Value* value = native_box_number(n);
+    v = pop();
+    native_vector_write_boxed(v, index, value);
+    return value;
+}
+static void vector_store(Value* v, int index, NativeNumber n)
+{
+    if (n.kind == NATIVE_BOXED) {
+        native_vector_write_boxed(v, index, n.u.box);
+        return;
+    }
+    Value* payload = vector_payload(v);
+    if (!payload && is_vector(v)) {
+        size_t count = (size_t)native_vector_size(v) + 1;
+        size_t words = count + (count + sizeof(Value*) - 1) / sizeof(Value*);
+        /* Do not introduce a collection or an out-of-memory failure solely
+         * to create a shadow on an already crowded heap. Box in that case. */
+        if (words <= INT_MAX && words <= (size_t)(INTPTR_MAX >> 2) &&
+            words + 2 <= (size_t)(memoryPointer - memoryBase)) {
+            payload = gcalloc((int)words);
+            payload->size |= 2;
+            v->data[(v->size >> 2) - 1] = payload;
+        }
+    }
+    if (payload) {
+        vector_tags(payload, native_vector_size(v) + 1)[index] = n.kind;
+        if (n.kind == NATIVE_INTEGER) memcpy(&payload->data[index + 1], &n.u.i, sizeof(n.u.i));
+        else memcpy(&payload->data[index + 1], &n.u.r, sizeof(n.u.r));
+        v->data[index] = NULL;
+    } else {
+        push(v);
+        Value* value = native_box_number(n);
+        v = pop();
+        native_vector_write_boxed(v, index, value);
+    }
+}
+Value* native_vector_allocate(NativeExpr size, NativeNumberExpr const* values)
+{
+    Value* length = size();
+    LedaInt n = integerValue(length);
+    if (n < 0 || n > INT_MAX) yyerror("object size out of range");
+    Value* v;
+    if (n <= INT_MAX - 2 && n <= (INTPTR_MAX >> 2) - 2 &&
+        (size_t)n + 4 <= (size_t)(memoryPointer - memoryBase)) {
+        v = gcalloc((int)n + 2);
+        v->data[v->size >> 2] = &vector_marker;
+    } else v = gcalloc((int)n);
+    for (int i = 0; *values; ++i, ++values) {
+        if (i > n) yyerror("too many object initializer values");
+        push(v);
+        NativeNumber value = (*values)();
+        v = pop();
+        /* vector_store can collect when boxing on the fallback path. */
+        push(v);
+        vector_store(v, i, value);
+        v = pop();
+    }
+    return v;
+}
+Value* native_vector_put(NativeExpr base, NativeExpr index, NativeNumberExpr value)
+{
+    Value* v = base();
+    undefCheck(3, v, "subscript base");
+    push(v);
+    Value* i = index();
+    undefCheck(4, i, "subscript index");
+    push(i);
+    NativeNumber n = value();
+    i = pop();
+    v = pop();
+    LedaInt k = integerValue(i);
+    if (k < 0 || k > native_vector_size(v)) yyerror("object subscript out of range");
+    vector_store(v, (int)k, n);
+    return NULL;
+}
+NativeNumber native_vector_peek(NativeExpr base, NativeExpr index,
+                                 NativeNumberKind kind, int slot, const NativeCode* expected)
+{
+    Value* v = base();
+    undefCheck(1, v, "subscript base");
+    push(v);
+    Value* i = index();
+    undefCheck(2, i, "subscript index");
+    v = pop();
+    LedaInt k = integerValue(i);
+    if (k < 0 || k > native_vector_size(v)) yyerror("object subscript out of range");
+    NativeNumber n = vector_load(v, (int)k);
+    if (expected && n.kind != NATIVE_BOXED && !native_number_method(n, kind, slot, expected))
+        return native_number_boxed(native_vector_read_slot(v, (int)k));
+    return n;
+}
 /* Non-escaping locals have a C-stack numeric representation. When a
  * value is observed as an object, materialize it once in the existing
  * GC-traced locals object. Never keep a moving pointer in the C array. */
@@ -1751,7 +1907,7 @@ Value* native_string(char* s) { return newStringConstant(s); }
 Value* native_offset(Value* base, int slot, char* symbol)
 {
     undefCheck(9, base, symbol);
-    return base->data[slot];
+    return native_vector_read_slot(base, slot);
 }
 Value* native_reference(Value* base, int slot, char* symbol)
 {
@@ -1768,8 +1924,8 @@ Value* native_assign(NativeExpr base, int slot, NativeExpr rhs, char* symbol)
     push(obj);
     Value* value = rhs();
     obj = pop();
-    if (slot < 0) obj->data[0]->data[integerValue(obj)] = value;
-    else obj->data[slot] = value;
+    if (slot < 0) native_vector_write_boxed(obj->data[0], (int)integerValue(obj), value);
+    else native_vector_write_boxed(obj, slot, value);
     return NULL;
 }
 Value* native_closure(Value* context, const NativeCode* code)
@@ -1784,8 +1940,14 @@ Value* native_closure(Value* context, const NativeCode* code)
 Value* native_method_context(Value* base, int slot, char* symbol)
 {
     undefCheck(12, base, symbol);
-    undefCheck(13, base->data[0], "method table");
-    return native_closure(base, (const NativeCode*)base->data[0]->data[slot]);
+    Value* table = base->data[0];
+    if (is_vector(base)) {
+        push(base);
+        table = native_vector_read_slot(base, 0);
+        base = pop();
+    }
+    undefCheck(13, table, "method table");
+    return native_closure(base, (const NativeCode*)table->data[slot]);
 }
 Value* native_call(NativeExpr fun, int count, NativeExpr const* args, int tail)
 {
@@ -1798,8 +1960,14 @@ Value* native_method_call(Value* context, int slot, int count,
                           NativeExpr const* args, int tail)
 {
     undefCheck(16, context, "context");
-    undefCheck(17, context->data[0], "method table");
-    return native_direct_call(context, (const NativeCode*)context->data[0]->data[slot],
+    Value* table = context->data[0];
+    if (is_vector(context)) {
+        push(context);
+        table = native_vector_read_slot(context, 0);
+        context = pop();
+    }
+    undefCheck(17, table, "method table");
+    return native_direct_call(context, (const NativeCode*)table->data[slot],
                               count, args, tail);
 }
 Value* native_direct_call(Value* context, const NativeCode* code, int count,
@@ -1850,6 +2018,41 @@ NativeNumber native_direct_number_call(Value* context, NativeNumberCode code, in
     currentContext = currentContext->data[2];
     return result;
 }
+NativeNumber native_method_number_call(Value* context, int slot, const NativeCode* expected,
+                                       NativeNumberCode code, int count,
+                                       NativeExpr const* boxed, NativeNumberExpr const* args)
+{
+    undefCheck(16, context, "context");
+    if (is_vector(context))
+        return native_number_boxed(native_method_call(context, slot, count, boxed, 0));
+    undefCheck(17, context->data[0], "method table");
+    if (context->data[0]->data[slot] != (Value*)expected)
+        return native_number_boxed(native_method_call(context, slot, count, boxed, 0));
+    return native_direct_number_call(context, code, count, args);
+}
+NativeNumber native_method_peek_call(Value* context, int slot, const NativeCode* expected,
+                                     NativeReadCode code, NativeExpr const* args,
+                                     NativeNumberKind kind, int guard_slot, const NativeCode* guard)
+{
+    undefCheck(16, context, "context");
+    if (is_vector(context))
+        return native_number_boxed(native_method_call(context, slot, 1, args, 0));
+    undefCheck(17, context->data[0], "method table");
+    if (context->data[0]->data[slot] != (Value*)expected)
+        return native_number_boxed(native_method_call(context, slot, 1, args, 0));
+    push(context);
+    Value* frame = gcalloc(5);
+    frame->data[1] = pop();
+    frame->data[2] = currentContext;
+    push(frame);
+    Value* index = args[0]();
+    frame = pop();
+    frame->data[4] = index;
+    currentContext = frame;
+    NativeNumber result = code(kind, guard_slot, guard);
+    currentContext = currentContext->data[2];
+    return result;
+}
 Value* native_thunk(Value* closure)
 {
     undefCheck(19, closure, "thunk");
@@ -1863,7 +2066,7 @@ Value* native_thunk(Value* closure)
 Value* native_deref(Value* ref)
 {
     undefCheck(10, ref, "reference");
-    return ref->data[0]->data[integerValue(ref)];
+    return native_vector_read_slot(ref->data[0], (int)integerValue(ref));
 }
 Value* native_special(int index, NativeExpr const* args)
 {
@@ -1902,7 +2105,15 @@ Value* native_pattern(NativeExpr base, NativeExpr cls, NativeExpr const* args)
                 push(b);
                 Value* ref = (*args)();
                 b = pop();
-                ref->data[0]->data[integerValue(ref)] = b->data[i];
+                Value* value;
+                if (is_vector(b)) {
+                    push(ref);
+                    push(b);
+                    value = native_vector_read_slot(b, i);
+                    b = pop();
+                    ref = pop();
+                } else value = b->data[i];
+                native_vector_write_boxed(ref->data[0], (int)integerValue(ref), value);
             }
             return trueObject;
         }

@@ -15,6 +15,12 @@ typedef struct {
 } Nodes;
 static Nodes expressions, functions;
 static FILE* out;
+static struct typeRecord* array_class;
+static int array_put_id = -1, array_put_slot = -1;
+static int array_at_id = -1, array_at_slot = -1;
+static const struct expressionRecord* transfer_store;
+static unsigned char* array_allocs;
+
 
 /* Pointer identity matters: statements form cyclic graphs and recursive
  * closures refer back to the same entry. IDs are deterministic discovery order. */
@@ -289,6 +295,117 @@ static int numeric_type(struct typeRecord* t)
 {
     return t == integerType || t == realType;
 }
+static struct typeRecord* base_class(struct typeRecord* t)
+{
+    while (t) {
+        if (t->ttyp == resolvedType) t = t->u.r.baseType;
+        else if (t->ttyp == qualifiedType) t = t->u.q.baseType;
+        else if (t->ttyp == constantType) t = t->u.u.baseType;
+        else return t->ttyp == classType ? t : NULL;
+    }
+    return NULL;
+}
+static const struct statementRecord* skip_null(const struct statementRecord* s)
+{
+    while (s && s->statementType == nullStatement) s = s->next;
+    return s;
+}
+static int uses_frame_slot(const struct expressionRecord* e, int slot)
+{
+    if (!e) return 0;
+    if (frame_offset(e, slot)) return 1;
+    struct list* p = NULL;
+    switch (e->operator) {
+    case getOffset: case makeReference: case makeMethodContext:
+    case evalThunk: case evalReference: return uses_frame_slot(e->u.o.base, slot);
+    case assignment: case commaOp:
+        return uses_frame_slot(e->u.a.left, slot) || uses_frame_slot(e->u.a.right, slot);
+    case makeClosure: return uses_frame_slot(e->u.l.context, slot);
+    case doFunctionCall:
+        if (uses_frame_slot(e->u.f.fun, slot)) return 1;
+        p = e->u.f.args; break;
+    case doSpecialCall: p = e->u.c.args; break;
+    case buildInstance:
+        if (uses_frame_slot(e->u.n.table, slot)) return 1;
+        p = e->u.n.args; break;
+    case patternMatch:
+        if (uses_frame_slot(e->u.p.base, slot) || uses_frame_slot(e->u.p.class, slot)) return 1;
+        p = e->u.p.args; break;
+    default: break;
+    }
+    for (; p; p = p->next)
+        if (uses_frame_slot((struct expressionRecord*)p->value, slot)) return 1;
+    return 0;
+}
+/* Identify the actual generic array wrappers, rather than matching method
+ * names alone. A store transfers a fresh value from a parameter only when
+ * the complete body has one terminal primitive store and no other read of
+ * that parameter. The alternate read entry executes the original bounds
+ * condition and only changes the primitive read's materialization policy. */
+static void analyze_arrays(struct symbolTableRecord* syms)
+{
+    for (struct list* p = syms->firstSymbol; p; p = p->next) {
+        struct symbolRecord* s = (struct symbolRecord*)p->value;
+        if (s->styp == classDefSymbol && !strcmp(s->name, "array"))
+            array_class = base_class(s->u.c.typ);
+    }
+    if (!array_class) return;
+    struct symbolTableRecord* members = array_class->u.c.symbols;
+    int data_field = -1;
+    for (struct list* p = members->firstSymbol; p; p = p->next) {
+        struct symbolRecord* s = (struct symbolRecord*)p->value;
+        if (s->styp == varSymbol && !strcmp(s->name, "data")) data_field = s->u.v.location;
+    }
+    if (data_field != 4) { array_class = NULL; return; }
+    for (struct list* p = members->u.c.methodTable; p; p = p->next) {
+        struct symbolRecord* s = (struct symbolRecord*)p->value;
+        if (s->styp != functionSymbol || !s->u.f.code) continue;
+        int put = !strcmp(s->name, "atPut"), at = !strcmp(s->name, "at");
+        if (!put && !at) continue;
+        struct typeRecord* t = checkFunction(s->u.f.typ);
+        if (!t || length(t->u.f.argumentTypes) != (put ? 2 : 1)) continue;
+        if ((put && t->u.f.returnType) || (at && !t->u.f.returnType)) continue;
+        int all_value = 1;
+        for (struct list* a = t->u.f.argumentTypes; a; a = a->next)
+            if (((struct symbolRecord*)a->value)->u.a.form != byValue) all_value = 0;
+        if (!all_value) continue;
+        const struct statementRecord* start = skip_null(s->u.f.code);
+        if (!start || start->statementType != makeLocalsStatement || start->u.k.size) continue;
+        const struct statementRecord* cond = skip_null(start->next);
+        if (!cond || cond->statementType != conditionalStatement) continue;
+        const struct statementRecord* yes = skip_null(cond->next);
+        const struct statementRecord* no = skip_null(cond->u.c.falsePart);
+        if (!yes || (no && no->statementType != returnStatement) || (at && !no)) continue;
+        if (yes->statementType != (put ? expressionStatement : returnStatement)) continue;
+        const struct expressionRecord* body = yes->u.r.e;
+        if (!body || body->operator != doSpecialCall || body->u.c.index != (put ? 17 : 16) ||
+            length(body->u.c.args) != (put ? 3 : 2)) continue;
+        const struct expressionRecord* data = (struct expressionRecord*)body->u.c.args->value;
+        if (data->operator != getOffset || data->u.o.location != data_field ||
+            !frame_offset(data->u.o.base, 1)) continue;
+        struct ledaValue* table = array_class->u.c.staticTable;
+        if (!table || s->u.f.location < 5 || s->u.f.location > (table->size >> 2) ||
+            table->data[s->u.f.location] != (struct ledaValue*)s->u.f.code) continue;
+        int id;
+        for (id = 0; id < functions.count; ++id)
+            if (functions.items[id] == s->u.f.code) break;
+        if (id == functions.count) continue;
+        if (put) {
+            const struct expressionRecord* value = (struct expressionRecord*)body->u.c.args->next->next->value;
+            if ((no && no->u.r.e) || skip_null(yes->next) != no || !frame_offset(value, 4) ||
+                uses_frame_slot(cond->u.c.expr, 4) ||
+                uses_frame_slot((struct expressionRecord*)body->u.c.args->next->value, 4))
+                continue;
+            local_plans[id].numeric_params = 2;
+            array_put_id = id; array_put_slot = s->u.f.location;
+            transfer_store = body;
+        } else {
+            /* The false branch is a pure return (normally NIL). It is
+             * evaluated with the ordinary boxed expression helper. */
+            array_at_id = id; array_at_slot = s->u.f.location;
+        }
+    }
+}
 static void analyze_locals(struct symbolTableRecord* syms)
 {
     local_plans = calloc(functions.count, sizeof(*local_plans));
@@ -310,6 +427,7 @@ static void analyze_locals(struct symbolTableRecord* syms)
         }
         if (!a) local_plans[code(s->u.f.code)].numeric_params = n;
     }
+    analyze_arrays(syms);
     for (int id = 0; id < functions.count; ++id) {
         LocalPlan* plan = &local_plans[id];
         Nodes v = graph(functions.items[id]);
@@ -363,6 +481,10 @@ static void analyze_locals(struct symbolTableRecord* syms)
         }
         free(plan->members.items);
     }
+    if (array_put_id >= 0 && local_plans[array_put_id].numeric_params < 0) {
+        array_put_id = -1; transfer_store = NULL;
+    }
+    if (array_at_id >= 0 && local_plans[array_at_id].escapes) array_at_id = -1;
 }
 /* 1-based dense index; zero means use the original boxed frame access. */
 static int promoted(const struct expressionRecord* e)
@@ -385,8 +507,17 @@ static int parameter(const struct expressionRecord* e)
     int index = e->u.o.location - 4;
     return index >= 0 && index < local_plans[owners[ei]].numeric_params ? index : -1;
 }
+static int array_method(const struct expressionRecord* e, int slot, int count)
+{
+    return array_class && e->operator == doFunctionCall &&
+           e->u.f.fun->operator == makeMethodContext &&
+           e->u.f.fun->u.o.location == slot &&
+           base_class(e->u.f.fun->u.o.base->resultType) == array_class &&
+           length(e->u.f.args) == count;
+}
 static int numeric_call(const struct expressionRecord* e)
 {
+    if (array_put_id >= 0 && array_method(e, array_put_slot, 2)) return array_put_id;
     if (e->operator != doFunctionCall || e->u.f.fun->operator != makeClosure) return -1;
     for (int id = 0; id < functions.count; ++id)
         if (functions.items[id] == e->u.f.fun->u.l.code)
@@ -444,6 +575,28 @@ static void number(const struct expressionRecord* e)
     else fprintf(out, "native_number_boxed(e%d())", expr(e));
 }
 
+static void read_guard(int real, int slot, const struct statementRecord* method)
+{
+    if (method) fprintf(out, ",%s,%d,&c%d", real ? "NATIVE_REAL" : "NATIVE_INTEGER", slot, code(method));
+    else fputs(",NATIVE_BOXED,0,NULL", out);
+}
+static void numeric_operand(const struct expressionRecord* e, int peek, int real,
+                            int slot, const struct statementRecord* method)
+{
+    if (peek && array_at_id >= 0 && array_method(e, array_at_slot, 1)) {
+        fprintf(out, "native_method_peek_call(e%d(),%d,&c%d,pf%d,",
+                expr(e->u.f.fun->u.o.base), array_at_slot, array_at_id, array_at_id);
+        args(e->u.f.args);
+        read_guard(real, slot, method);
+        fputc(')', out);
+    } else if (peek && e->operator == doSpecialCall && e->u.c.index == 16 &&
+               length(e->u.c.args) == 2) {
+        fprintf(out, "native_vector_peek(e%d,e%d", expr((struct expressionRecord*)e->u.c.args->value),
+                expr((struct expressionRecord*)e->u.c.args->next->value));
+        read_guard(real, slot, method);
+        fputc(')', out);
+    } else number(e);
+}
 /* Passing an existing variable must preserve its object identity. Fresh
  * numeric expressions may travel through the specialized ABI unboxed. */
 static void argument_number(const struct expressionRecord* e)
@@ -475,7 +628,12 @@ static void emit_number(int id)
     fprintf(out, "static inline NativeNumber n%d(void) {\n", id);
     int target = numeric_call(e);
     if (target >= 0) {
-        fprintf(out, " return native_direct_number_call(e%d(),nf%d,%d,(NativeNumberExpr const[]){",
+        if (e->u.f.fun->operator == makeMethodContext) {
+            fprintf(out, " return native_method_number_call(e%d(),%d,&c%d,nf%d,%d,",
+                    expr(e->u.f.fun->u.o.base), e->u.f.fun->u.o.location, target, target, length(e->u.f.args));
+            args(e->u.f.args);
+            fputs(",(NativeNumberExpr const[]){", out);
+        } else fprintf(out, " return native_direct_number_call(e%d(),nf%d,%d,(NativeNumberExpr const[]){",
                 expr(e->u.f.fun->u.l.context), target, length(e->u.f.args));
         for (struct list* p = e->u.f.args; p; p = p->next)
             fprintf(out, "a%d,", expr((struct expressionRecord*)p->value));
@@ -505,7 +663,14 @@ static void emit_number(int id)
     fputs(" NativeNumber a = ", out);
     if (local && n.right && mentions_local(n.right, storage_slot(n.left)))
         fprintf(out, "native_number_boxed(e%d())", expr(n.left));
-    else number(n.left);
+    else {
+        /* No read identity may escape through a peek. A left operand
+         * can stay scalar if the next evaluation is inert, or the direct
+         * real primitive consumes its payload before evaluating the right. */
+        int peek = !n.right || n.right->operator == genIntegerConstant ||
+                   n.right->operator == genRealConstant || (real && !n.method);
+        numeric_operand(n.left, peek, real, n.method ? e->u.f.fun->u.o.location : 0, n.method);
+    }
     fputs(";\n", out);
     if (n.method) {
         int slot = e->u.f.fun->u.o.location;
@@ -524,7 +689,7 @@ static void emit_number(int id)
     if (early) fprintf(out, " %s x = %s(a);\n", type, read);
     if (n.arity == 2) {
         if (!early) fputs(" native_number_push(a);\n", out);
-        fputs(" NativeNumber b = ", out); number(n.right); fputs(";\n", out);
+        fputs(" NativeNumber b = ", out); numeric_operand(n.right, 1, real, 0, NULL); fputs(";\n", out);
         if (!early) fputs(" native_number_pop(&a);\n", out);
     }
     if (n.method) {
@@ -604,7 +769,21 @@ static void emit_expr(int id)
         break;
     case doFunctionCall: call(e, 0); break;
     case doSpecialCall:
-        fprintf(out, "native_special(%d,", e->u.c.index); args(e->u.c.args); fputc(')', out); break;
+        if (array_allocs[id]) {
+            struct list* p = e->u.c.args;
+            fprintf(out, "native_vector_allocate(e%d,(NativeNumberExpr const[]){", expr((struct expressionRecord*)p->value));
+            for (p = p->next; p; p = p->next) fprintf(out, "a%d,", expr((struct expressionRecord*)p->value));
+            fputs("NULL})", out);
+        } else if (e->u.c.index == 17 && length(e->u.c.args) == 3) {
+            struct list* p = e->u.c.args;
+            const struct expressionRecord* v = (struct expressionRecord*)p->next->next->value;
+            fprintf(out, "native_vector_put(e%d,e%d,%c%d)", expr((struct expressionRecord*)p->value),
+                    expr((struct expressionRecord*)p->next->value),
+                    e == transfer_store && parameter(v) >= 0 ? 'n' : 'a', expr(v));
+        } else {
+            fprintf(out, "native_special(%d,", e->u.c.index); args(e->u.c.args); fputc(')', out);
+        }
+        break;
     case evalThunk: case evalReference:
         fprintf(out, "%s(e%d())", e->operator == evalThunk ? "native_thunk" : "native_deref",
             expr(e->u.o.base)); break;
@@ -687,6 +866,29 @@ static void emit_function(int id)
     fputs("}\n", out);
     free(v.items);
 }
+static void emit_peek_function(void)
+{
+    if (array_at_id < 0) return;
+    const struct statementRecord* start = skip_null(functions.items[array_at_id]);
+    const struct statementRecord* cond = skip_null(start->next);
+    const struct statementRecord* yes = skip_null(cond->next);
+    const struct statementRecord* no = skip_null(cond->u.c.falsePart);
+    struct list* p = yes->u.r.e->u.c.args;
+    fprintf(out, "static inline NativeNumber pf%d(NativeNumberKind kind,int slot,const NativeCode* expected) {\n"
+                 " native_check_roots(); native_locals(0); fileName = ", array_at_id);
+    quote(cond->fileName);
+    fprintf(out, "; linenumber = %d;\n if (native_true(e%d())) { fileName = ",
+            cond->lineNumber, expr(cond->u.c.expr));
+    quote(yes->fileName);
+    fprintf(out, "; linenumber = %d; return native_vector_peek(e%d,e%d,kind,slot,expected); }\n fileName = ",
+            yes->lineNumber, expr((struct expressionRecord*)p->value),
+            expr((struct expressionRecord*)p->next->value));
+    quote(no->fileName);
+    fprintf(out, "; linenumber = %d; return native_number_boxed(", no->lineNumber);
+    if (no->u.r.e) fprintf(out, "e%d()", expr(no->u.r.e));
+    else fputs("NULL", out);
+    fputs("); }\n", out);
+}
 static int slot(struct symbolTableRecord* syms, const char* name)
 {
     for (struct list* p = syms->firstSymbol; p; p = p->next) {
@@ -730,12 +932,28 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     analyze_locals(syms);
     /* Only emit argument adapters actually referenced by a numeric call. */
     unsigned char* number_args = calloc(expressions.count, 1);
-    if (!number_args) yyerror("out of memory in C backend");
+    array_allocs = calloc(expressions.count, 1);
+    if (!number_args || !array_allocs) yyerror("out of memory in C backend");
+    for (int i = 0; i < expressions.count; ++i) {
+        const struct expressionRecord* e = expressions.items[i];
+        if (array_class && e->operator == buildInstance && base_class(e->resultType) == array_class &&
+            length(e->u.n.args) == 3) {
+            const struct expressionRecord* data = (struct expressionRecord*)e->u.n.args->next->next->value;
+            if (data->operator == doSpecialCall && data->u.c.index == 15 && data->u.c.args)
+                array_allocs[expr(data)] = 1;
+        }
+    }
     for (int i = 0; i < expressions.count; ++i) {
         const struct expressionRecord* e = expressions.items[i];
         if (numeric_call(e) >= 0)
             for (struct list* p = e->u.f.args; p; p = p->next)
                 number_args[expr((struct expressionRecord*)p->value)] = 1;
+        if (array_allocs[i])
+            for (struct list* p = e->u.c.args->next; p; p = p->next)
+                number_args[expr((struct expressionRecord*)p->value)] = 1;
+        if (e->operator == doSpecialCall && e->u.c.index == 17 && length(e->u.c.args) == 3 &&
+            (e != transfer_store || parameter((struct expressionRecord*)e->u.c.args->next->next->value) < 0))
+            number_args[expr((struct expressionRecord*)e->u.c.args->next->next->value)] = 1;
     }
     out = fopen(path, "w");
     if (!out) { perror(path); exit(1); }
@@ -751,6 +969,8 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
         if (local_plans[i].numeric_params >= 0)
             fprintf(out, "static NativeNumber nf%d(NativeNumber*);\n", i);
     }
+    if (array_at_id >= 0)
+        fprintf(out, "static inline NativeNumber pf%d(NativeNumberKind,int,const NativeCode*);\n", array_at_id);
     for (int i = 0; i < expressions.count; ++i) {
         if (has_number(expressions.items[i])) emit_number(i);
         emit_expr(i);
@@ -761,6 +981,7 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
         }
     }
     for (int i = 0; i < functions.count; ++i) emit_function(i);
+    emit_peek_function();
     fprintf(out, "int main(void) {\n native_init(%d,%d,%d);\n", statics, heap, syms->size);
     for (struct list* p = syms->firstSymbol; p; p = p->next) {
         struct symbolRecord* s = (struct symbolRecord*)p->value;
@@ -792,6 +1013,6 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     int failed = ferror(out);
     if (fclose(out) || failed) { perror(path); exit(1); }
     for (int i = 0; i < functions.count; ++i) free(local_plans[i].slots);
-    free(local_plans); free(owners); free(number_args);
+    free(local_plans); free(owners); free(number_args); free(array_allocs);
     free(expressions.items); free(functions.items);
 }
