@@ -1610,6 +1610,12 @@ void native_start(const NativeCode* entry)
 }
 Value* native_int(LedaInt n) { return newIntegerConstant(n); }
 Value* native_real(LedaReal n) { return newRealConstant(n); }
+Value* native_real_bits(LedaUInt bits)
+{
+    LedaReal value;
+    memcpy(&value, &bits, sizeof(value));
+    return newRealConstant(value);
+}
 Value* native_string(char* s) { return newStringConstant(s); }
 Value* native_offset(Value* base, int slot, char* symbol)
 {

@@ -138,9 +138,20 @@ static void emit_expr(int id)
         if (e->u.i.value == INTPTR_MIN) fputs("native_int(INTPTR_MIN)", out);
         else fprintf(out, "native_int((LedaInt)%" PRIdPTR ")", e->u.i.value);
         break;
-    case genRealConstant:
+    case genRealConstant: {
         if (!isfinite(e->u.r.value)) yyerror("nonfinite real literal in C backend");
-        fprintf(out, "native_real((LedaReal)%a)", (double)e->u.r.value); break;
+        // Preserve the parsed bits instead of asking the host printf to
+        // format a C floating literal or the target compiler to round it.
+        // In particular, legacy MSVCRT %a and single-precision-constant
+        // compiler modes must not narrow a 64-bit Leda real.
+        LedaUInt bits;
+        memcpy(&bits, &e->u.r.value, sizeof(bits));
+        fputs("native_real_bits((LedaUInt)0x", out);
+        for (int shift = LEDA_WORD_BYTES * 8 - 4; shift >= 0; shift -= 4)
+            fputc("0123456789abcdef"[(bits >> shift) & 15], out);
+        fputs("ULL)", out);
+        break;
+    }
     case genStringConstant:
         fputs("native_string(", out); quote(e->u.s.value); fputc(')', out); break;
     case assignment: {

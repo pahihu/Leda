@@ -36,3 +36,10 @@
   Both interpreter and C tests select the suite using =lc --word-size=.
   For an emulator, set =RUNNER=qemu-i386= when running the tests for
   an actual 32-bit build.
+
+  Native tests also verify IEEE real literal bit patterns in the emitted
+  C, avoiding any dependence on the host's printf %a or the target C
+  compiler's floating-literal precision. When using GCC, the generated
+  code can additionally be tested with
+  =make -C Test native-regression CFLAGS_all=-fsingle-precision-constant=
+  after a normal build.

@@ -18,6 +18,7 @@ void native_builtins(int integer, int real, int string, int trueClassSlot,
 void native_start(const NativeCode* entry);
 Value* native_int(LedaInt n);
 Value* native_real(LedaReal n);
+Value* native_real_bits(LedaUInt bits);
 Value* native_string(char* s);
 Value* native_offset(Value* base, int slot, char* symbol);
 Value* native_reference(Value* base, int slot, char* symbol);

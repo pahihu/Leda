@@ -28,6 +28,9 @@
 - `Src/native.c` lowers expression graphs to C functions and statement
   graphs to C labels/branches. Static native code descriptors are used by
   closures and method tables. Tail calls use a trampoline, not recursion.
+  Emit exact real literal bit patterns (native_real_bits), not C floating
+  literals or printf %a output; this avoids CRT and target compiler
+  differences, including TDM-GCC on Windows.
 - `Src/interp.c` shares value constructors and C primitives between the
   interpreter and the parser-free runtime (compiled with
   `LEDA_NATIVE_RUNTIME`). `Src/memory.c` is the common moving collector.
