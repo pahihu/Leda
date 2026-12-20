@@ -47,6 +47,15 @@
   =native-field-storage.c= directly checks native-width payloads,
   lazy materialization, reference aliases, GC relocation and the
   heap-pressure fallback.
+  =native-interproc.led= compares mixed arguments, single-use forwarding,
+  duplicate references, method overrides, indirect calls and transitions
+  between numeric and boxed tail calls. =native-interproc.sh= inspects
+  generated adapters and guarded transfers; =native-interproc-runtime.c=
+  tests unboxed native-width payloads, varying argument counts, nested
+  dispatches and GC roots through 12,000 transfers.
+  =native-interproc-deep.led= is native-only: it performs 20,000-step
+  direct and method tail transfers with a small heap, beyond the
+  interpreter's limited tail-call recognition.
   Both interpreter and C tests select the suite using =lc --word-size=.
   For an emulator, set =RUNNER=qemu-i386= when running the tests for
   an actual 32-bit build.
@@ -73,3 +82,11 @@
   observing their boxed identities in the loop. Compile and run it with
   the same small-heap and =LEDA_GC_TRACE=1= commands as the array
   benchmarks to compare collection counts against the prior backend.
+
+
+* Interprocedural allocation benchmark
+  =native-interproc-loop.led= transfers freshly computed numbers through
+  two declared functions and a guarded numeric method. Compile and run
+  with =-m 1000= and =LEDA_GC_TRACE=1= as above to compare collection counts
+  with the previous backend. This is an allocation benchmark, not a
+  wall-clock performance measurement.

@@ -1537,7 +1537,17 @@ void beginInterpreter
  * hold pointers to static descriptors, not casts of C function pointers. */
 char* fileName = "<native>";
 int linenumber;
-static const NativeCode* pending;
+/* Each invocation of the trampoline owns its pending transfer state.
+ * Two reusable buffers allow evaluation of the next scalar argument list
+ * while the previous list is still active. Boxed values live only in the
+ * traced Leda frame; these buffers never retain a moving pointer. */
+typedef struct {
+    const NativeCode* boxed;
+    NativeNumberCode numeric;
+    NativeNumber* buffer[2];
+    int capacity[2], active, next;
+} NativeDispatch;
+static NativeDispatch* dispatch;
 int yyerror(char* message)
 {
     fprintf(stderr, "%s:%d: %s\n", fileName, linenumber, message);
@@ -1607,16 +1617,35 @@ static void push(Value* v)
     rootStack[rootTop++] = v;
 }
 static Value* pop(void) { return rootStack[--rootTop]; }
+static NativeNumber run_number(const NativeCode* boxed, NativeNumberCode numeric,
+                               NativeNumber* params)
+{
+    NativeDispatch state = {0};
+    state.active = -1;
+    NativeDispatch* saved = dispatch;
+    dispatch = &state;
+    NativeNumber result;
+    do {
+        state.boxed = NULL;
+        state.numeric = NULL;
+        if (numeric) result = numeric(params);
+        else {
+            if (!boxed) yyerror("empty native function");
+            result = native_number_boxed(boxed->run());
+        }
+        boxed = state.boxed;
+        numeric = state.numeric;
+        state.active = numeric ? state.next : -1;
+        if (numeric) params = state.buffer[state.active];
+    } while (boxed || numeric);
+    dispatch = saved;
+    free(state.buffer[0]);
+    free(state.buffer[1]);
+    return result;
+}
 static Value* run(const NativeCode* code)
 {
-    Value* value;
-    do {
-        if (!code) yyerror("empty native function");
-        pending = NULL;
-        value = code->run();
-        code = pending;
-    } while (code);
-    return value;
+    return native_box_number(run_number(code, NULL, NULL));
 }
 void native_start(const NativeCode* entry)
 {
@@ -2037,22 +2066,21 @@ Value* native_direct_call(Value* context, const NativeCode* code, int count,
         frame->data[i + 4] = v;
     }
     currentContext = frame;
-    if (tail) { pending = code; return NULL; }
+    if (tail) { dispatch->boxed = code; return NULL; }
     Value* result = run(code);
     currentContext = currentContext->data[2];
     return result;
 }
 /* Maintain the same GC-traced frame and evaluation order as the boxed
  * call. Only numeric payloads travel through the parallel entry point. */
-NativeNumber native_direct_number_call(Value* context, NativeNumberCode code, int count,
-                                       NativeNumberExpr const* args)
+static void number_frame(Value* context, int count,
+                         NativeNumberExpr const* args, NativeNumber* params, int tail)
 {
     undefCheck(15, context, "context");
-    NativeNumber params[count + 1];
     push(context);
     Value* frame = gcalloc(count + 4);
     frame->data[1] = pop();
-    frame->data[2] = currentContext;
+    frame->data[2] = tail ? currentContext->data[2] : currentContext;
     for (int i = 0; i < count; ++i) {
         push(frame);
         NativeNumber n = args[i]();
@@ -2062,12 +2090,30 @@ NativeNumber native_direct_number_call(Value* context, NativeNumberCode code, in
         params[i] = n;
     }
     currentContext = frame;
-    pending = NULL;
-    NativeNumber result = code(params);
-    /* A numeric entry may still tail-call through the ordinary trampoline. */
-    if (pending) result = native_number_boxed(run(pending));
+}
+NativeNumber native_direct_number_call(Value* context, NativeNumberCode code, int count,
+                                       NativeNumberExpr const* args)
+{
+    NativeNumber params[count + 1];
+    number_frame(context, count, args, params, 0);
+    NativeNumber result = run_number(NULL, code, params);
     currentContext = currentContext->data[2];
     return result;
+}
+Value* native_direct_number_tail(Value* context, NativeNumberCode code, int count,
+                                 NativeNumberExpr const* args)
+{
+    int next = dispatch->active == 0 ? 1 : 0;
+    if (dispatch->capacity[next] < count + 1) {
+        NativeNumber* p = realloc(dispatch->buffer[next], ((size_t)count + 1) * sizeof(*p));
+        if (!p) yyerror("out of memory in numeric tail call");
+        dispatch->buffer[next] = p;
+        dispatch->capacity[next] = count + 1;
+    }
+    number_frame(context, count, args, dispatch->buffer[next], 1);
+    dispatch->numeric = code;
+    dispatch->next = next;
+    return NULL;
 }
 NativeNumber native_method_number_call(Value* context, int slot, const NativeCode* expected,
                                        NativeNumberCode code, int count,
@@ -2080,6 +2126,21 @@ NativeNumber native_method_number_call(Value* context, int slot, const NativeCod
     if (context->data[0]->data[slot] != (Value*)expected)
         return native_number_boxed(native_method_call(context, slot, count, boxed, 0));
     return native_direct_number_call(context, code, count, args);
+}
+Value* native_method_number_tail(Value* context, int slot, const NativeCode* expected,
+                                NativeNumberCode code, int count,
+                                NativeExpr const* boxed, NativeNumberExpr const* args,
+                                int fallback_tail)
+{
+    /* Newly recognized terminal calls had a non-tail boxed expression
+     * before specialization. Preserve that fallback on an override. */
+    undefCheck(16, context, "context");
+    if (is_vector(context))
+        return native_method_call(context, slot, count, boxed, fallback_tail);
+    undefCheck(17, context->data[0], "method table");
+    if (context->data[0]->data[slot] != (Value*)expected)
+        return native_method_call(context, slot, count, boxed, fallback_tail);
+    return native_direct_number_tail(context, code, count, args);
 }
 NativeNumber native_method_peek_call(Value* context, int slot, const NativeCode* expected,
                                      NativeReadCode code, NativeExpr const* args,

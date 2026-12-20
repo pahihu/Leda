@@ -46,14 +46,21 @@
   aliasing, and a left operand must be boxed before a right operand that
   can expose the same local. Restore the active local array on every exit,
   including tail calls. Globals and the ordinary boxed calling ABI are unchanged.
-- Direct calls to eligible global functions may use a parallel numeric entry
-  with NativeNumber arguments and results. Require only by-value numeric
-  parameters, a numeric result, and a non-escaping frame; do not promote
-  shared parameter helpers. Preserve the existing boxed entry, traced
-  argument slots and trampoline for tail transfers. Evaluate argument
-  callbacks in IR order. Materialize variable arguments and aliases once;
-  never retain moving pointers in the parameter shadow array, and restore
-  the active array on every exit.
+- Direct calls to eligible declared global functions and guarded methods
+  may use a parallel numeric entry. Require by-value parameters, a numeric
+  result (or a procedure with numeric inputs), and a non-escaping frame;
+  do not promote shared parameter helpers. Other by-value arguments are
+  boxed using distinct callbacks. Preserve the existing boxed entry,
+  traced argument slots and method guard before evaluating arguments.
+  Parameter forwarding at ordinary calls/stores requires exactly one
+  syntactic read and an acyclic control-flow graph; tail transfer may move
+  a private scalar only if no other argument or receiver mentions its
+  slot. Otherwise materialize the original object. Both boxed and numeric
+  transfers use the trampoline; numeric transfers use alternating
+  per-dispatch payload buffers and keep boxed roots in the incoming frame.
+  Nested dispatches restore the outer dispatch, and all exits restore
+  active parameter/local arrays. Do not retain moving pointers in the
+  numeric buffers or change closure/ordinary method descriptor layouts.
 - Standard array backing can hold contiguous native payloads and byte tags
   in an ordinary GC-managed binary sidecar. The two private backing slots
   must not change the logical primitive index range; the generic array

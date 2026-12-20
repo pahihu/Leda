@@ -32,6 +32,12 @@ NativeNumber native_vector_peek(NativeExpr base, NativeExpr index,
 NativeNumber native_method_number_call(Value* context, int slot, const NativeCode* expected,
                                        NativeNumberCode code, int count,
                                        NativeExpr const* boxed, NativeNumberExpr const* args);
+Value* native_method_number_tail(Value* context, int slot, const NativeCode* expected,
+                                NativeNumberCode code, int count,
+                                NativeExpr const* boxed, NativeNumberExpr const* args,
+                                int fallback_tail);
+Value* native_direct_number_tail(Value* context, NativeNumberCode code, int count,
+                                 NativeNumberExpr const* args);
 NativeNumber native_method_peek_call(Value* context, int slot, const NativeCode* expected,
                                      NativeReadCode code, NativeExpr const* args,
                                      NativeNumberKind kind, int guard_slot, const NativeCode* guard);
