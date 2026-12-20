@@ -72,6 +72,7 @@ pack:
 	    Test/native-run.sh Test/native-semantics.ref AGENTS.md \
 	    Test/native-unbox.sh Test/native-unbox.ref \
 	    Test/native-locals.sh Test/native-locals.ref \
+	    Test/native-calls.sh Test/native-calls.ref \
 	    Test/numeric-errors.sh Test/native-real-bits.sh Test/numeric4.ref Test/numeric8.ref \
 	    Test/ref64 Test/amd64-64.ref
 

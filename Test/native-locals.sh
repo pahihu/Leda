@@ -8,7 +8,7 @@ trap 'rm -rf "$dir"' EXIT HUP INT TERM
 check() {
     line=$(awk -v name="$1" '$1=="function" && $2 ~ ("^" name "\\(") {print NR; exit}' native-locals.led)
     awk -v line="$line" -v expected="$2" '
-        /^static Value\* f[0-9]+\(void\) \{/ {count=0}
+        /^static Value\* f[0-9]+\(void\) \{/ || /^static NativeNumber nf[0-9]+\(NativeNumber\* params\) \{/ {count=0}
         /NativeNumber locals\[/ {count=$0; sub(/^.*\[/,"",count); sub(/\].*$/,"",count)}
         $0 == ("L0: fileName = \"native-locals.led\"; linenumber = " line ";") {
             if (count != expected) exit 1

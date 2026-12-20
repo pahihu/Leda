@@ -70,6 +70,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff -Z native-unbox.ref native-unbox.log
 	@$(LC) -m 1000 native-locals.led > native-locals.log
 	@diff -Z native-locals.ref native-locals.log
+	@$(LC) -m 1000 native-calls.led > native-calls.log
+	@diff -Z native-calls.ref native-calls.log
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
@@ -96,12 +98,16 @@ native-regression:
 	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-locals.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-calls.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
 	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-semantics.led > native-semantics.log
 	diff -Z native-semantics.ref native-semantics.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 amd64.led > native-gc.log
 	grep -q '^finished gc$$' native-gc.log
 	grep -q '^execution ended normally$$' native-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 native-calls.led > native-calls-gc.log
+	grep -q '^finished gc$$' native-calls-gc.log
+	grep -q '^execution ended normally$$' native-calls-gc.log
 	@echo "Native C regression and GC stress: PASS"
 
-TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log
+TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log native-calls.log native-calls-gc.log

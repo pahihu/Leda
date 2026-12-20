@@ -6,7 +6,7 @@
 typedef struct ledaValue Value;
 typedef Value* (*NativeExpr)(void);
 typedef struct { NativeExpr run; } NativeCode;
-/* Numeric expression and private local values; never stored in the Leda heap or ABI. */
+/* Numeric expressions and per-activation shadows; never stored in the Leda heap or boxed ABI. */
 typedef enum { NATIVE_BOXED, NATIVE_INTEGER, NATIVE_REAL } NativeNumberKind;
 typedef struct {
     NativeNumberKind kind;
@@ -14,6 +14,13 @@ typedef struct {
 } NativeNumber;
 /* A promoted local's boxed representation, when present, lives in the
  * ordinary GC-traced frame slot, not in this C stack array. */
+typedef NativeNumber (*NativeNumberExpr)(void);
+typedef NativeNumber (*NativeNumberCode)(NativeNumber*);
+extern NativeNumber* native_param_values;
+NativeNumber native_param_load(int index);
+Value* native_param_box(int index);
+NativeNumber native_direct_number_call(Value* context, NativeNumberCode code, int count,
+                                       NativeNumberExpr const* args);
 extern NativeNumber* native_local_values;
 NativeNumber native_local_load(int index, int slot);
 Value* native_local_box(int index, int slot);

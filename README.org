@@ -116,7 +116,13 @@
   reference escapes. A promoted local is lazily boxed in its original
   collector-traced slot when object identity or an ordinary call requires it.
   Address-taken slots and frames captured by closures or by-name thunks stay
-  boxed; the analysis is intentionally conservative. Globals, object fields,
-  arrays, ordinary parameters/returns and references still use the boxed ABI
-  and moving collector. The backend does not provide an
+  boxed; the analysis is intentionally conservative. Direct calls to declared
+  global functions with non-escaping frames, exclusively by-value integer/real
+  parameters and an integer/real result may use a parallel numeric entry.
+  Fresh scalar arguments and results traverse this entry without boxing;
+  existing variables materialize when passed to preserve identity, and
+  boxed arguments remain rooted in the original frame slots. A boxed entry
+  remains available for closures and indirect calls. Tail-call transfers,
+  methods, reference/name parameters, globals, object fields and arrays
+  retain the ordinary ABI and heap layout. The backend does not provide an
   FFI beyond the existing Leda primitives.

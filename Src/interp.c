@@ -1683,6 +1683,24 @@ Value* native_local_store(int index, int slot, NativeNumber n)
     native_local_values[index] = n;
     return NULL;
 }
+/* Numeric parameters are lazily materialized in their original frame slots.
+ * A boxed sentinel carries no moving pointer in the C stack array. */
+NativeNumber* native_param_values;
+NativeNumber native_param_load(int index)
+{
+    NativeNumber n = native_param_values[index];
+    if (n.kind == NATIVE_BOXED) n.u.box = currentContext->data[index + 4];
+    return n;
+}
+Value* native_param_box(int index)
+{
+    NativeNumber n = native_param_load(index);
+    if (n.kind == NATIVE_BOXED) return n.u.box;
+    Value* value = native_box_number(n);
+    currentContext->data[index + 4] = value;
+    native_param_values[index] = native_number_boxed(NULL);
+    return value;
+}
 LedaInt native_number_as_int(NativeNumber n)
 {
     if (n.kind == NATIVE_INTEGER) return n.u.i;
@@ -1802,6 +1820,33 @@ Value* native_direct_call(Value* context, const NativeCode* code, int count,
     currentContext = frame;
     if (tail) { pending = code; return NULL; }
     Value* result = run(code);
+    currentContext = currentContext->data[2];
+    return result;
+}
+/* Maintain the same GC-traced frame and evaluation order as the boxed
+ * call. Only numeric payloads travel through the parallel entry point. */
+NativeNumber native_direct_number_call(Value* context, NativeNumberCode code, int count,
+                                       NativeNumberExpr const* args)
+{
+    undefCheck(15, context, "context");
+    NativeNumber params[count + 1];
+    push(context);
+    Value* frame = gcalloc(count + 4);
+    frame->data[1] = pop();
+    frame->data[2] = currentContext;
+    for (int i = 0; i < count; ++i) {
+        push(frame);
+        NativeNumber n = args[i]();
+        frame = pop();
+        frame->data[i + 4] = n.kind == NATIVE_BOXED ? n.u.box : NULL;
+        if (n.kind == NATIVE_BOXED) n.u.box = NULL;
+        params[i] = n;
+    }
+    currentContext = frame;
+    pending = NULL;
+    NativeNumber result = code(params);
+    /* A numeric entry may still tail-call through the ordinary trampoline. */
+    if (pending) result = native_number_boxed(run(pending));
     currentContext = currentContext->data[2];
     return result;
 }

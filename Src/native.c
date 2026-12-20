@@ -201,7 +201,7 @@ static NumericOp numeric_op(const struct expressionRecord* e)
  * any closure/thunk over this frame disables its promotion; taking the
  * address of a local disables that slot. No object layout changes. */
 typedef struct {
-    int size, count, escapes;
+    int size, count, escapes, numeric_params; /* -1: boxed-only */
     int* slots;                    /* -1 blocked, 0 unknown, 1 candidate */
     Nodes members;
 } LocalPlan;
@@ -285,12 +285,31 @@ static void local_scan(int id, const struct expressionRecord* e)
     default: break;
     }
 }
-static void analyze_locals(void)
+static int numeric_type(struct typeRecord* t)
+{
+    return t == integerType || t == realType;
+}
+static void analyze_locals(struct symbolTableRecord* syms)
 {
     local_plans = calloc(functions.count, sizeof(*local_plans));
     owners = malloc(expressions.count * sizeof(*owners));
     if (!local_plans || !owners) yyerror("out of memory in C backend");
     for (int i = 0; i < expressions.count; ++i) owners[i] = -1;
+    for (int i = 0; i < functions.count; ++i) local_plans[i].numeric_params = -1;
+    /* Only declared global functions, not methods or anonymous closures. */
+    for (struct list* p = syms->firstSymbol; p; p = p->next) {
+        struct symbolRecord* s = (struct symbolRecord*)p->value;
+        if (s->styp != functionSymbol || !s->u.f.code) continue;
+        struct typeRecord* t = s->u.f.typ;
+        if (!t || t->ttyp != functionType || !numeric_type(t->u.f.returnType)) continue;
+        int n = 0;
+        struct list* a;
+        for (a = t->u.f.argumentTypes; a; a = a->next, ++n) {
+            struct symbolRecord* arg = (struct symbolRecord*)a->value;
+            if (arg->u.a.form != byValue || !numeric_type(arg->u.a.typ)) break;
+        }
+        if (!a) local_plans[code(s->u.f.code)].numeric_params = n;
+    }
     for (int id = 0; id < functions.count; ++id) {
         LocalPlan* plan = &local_plans[id];
         Nodes v = graph(functions.items[id]);
@@ -332,6 +351,16 @@ static void analyze_locals(void)
             for (int j = 0; j <= plan->size; ++j)
                 if (plan->slots[j] == 1) plan->slots[j] = ++plan->count;
         }
+        if (plan->escapes) plan->numeric_params = -1;
+        if (plan->numeric_params >= 0) {
+            for (int j = 0; j < plan->members.count; ++j) {
+                const struct expressionRecord* e = plan->members.items[j];
+                int ei = expression_id(e);
+                if (e->operator == getOffset && e->u.o.base->operator == getCurrentContext &&
+                    e->u.o.location >= 4 && ei >= 0 && owners[ei] != id)
+                    plan->numeric_params = -1;
+            }
+        }
         free(plan->members.items);
     }
 }
@@ -343,6 +372,32 @@ static int promoted(const struct expressionRecord* e)
     LocalPlan* plan = &local_plans[owners[ei]];
     return plan->count && slot <= plan->size && plan->slots[slot] > 0 ?
            plan->slots[slot] : 0;
+}
+
+/* A parameter has a scalar shadow only while its numeric entry is active.
+ * Boxed entries initialize all shadows to the boxed sentinel. */
+static int parameter(const struct expressionRecord* e)
+{
+    if (e->operator != getOffset || e->u.o.base->operator != getCurrentContext ||
+        e->u.o.location < 4) return -1;
+    int ei = expression_id(e);
+    if (ei < 0 || owners[ei] < 0) return -1;
+    int index = e->u.o.location - 4;
+    return index >= 0 && index < local_plans[owners[ei]].numeric_params ? index : -1;
+}
+static int numeric_call(const struct expressionRecord* e)
+{
+    if (e->operator != doFunctionCall || e->u.f.fun->operator != makeClosure) return -1;
+    for (int id = 0; id < functions.count; ++id)
+        if (functions.items[id] == e->u.f.fun->u.l.code)
+            return local_plans[id].numeric_params == length(e->u.f.args) ? id : -1;
+    return -1;
+}
+/* Disjoint keys for locals and parameter slots; -1 means neither. */
+static int storage_slot(const struct expressionRecord* e)
+{
+    int p = parameter(e);
+    return p >= 0 ? -2 - p : local_slot(e);
 }
 
 /* A scalar read is a snapshot of an object that has not escaped yet.
@@ -357,7 +412,7 @@ static int mentions_args(struct list* p, int slot)
 }
 static int mentions_local(const struct expressionRecord* e, int slot)
 {
-    if (local_slot(e) == slot) return 1;
+    if (storage_slot(e) == slot) return 1;
     switch (e->operator) {
     case getOffset: case makeReference: case makeMethodContext:
     case evalThunk: case evalReference: return mentions_local(e->u.o.base, slot);
@@ -379,7 +434,8 @@ static int mentions_local(const struct expressionRecord* e, int slot)
 static int has_number(const struct expressionRecord* e)
 {
     return e->operator == genIntegerConstant || e->operator == genRealConstant ||
-           (e->operator == getOffset && promoted(e)) || numeric_op(e).arity;
+           (e->operator == getOffset && promoted(e)) || parameter(e) >= 0 ||
+           numeric_call(e) >= 0 || numeric_op(e).arity;
 }
 
 static void number(const struct expressionRecord* e)
@@ -388,6 +444,14 @@ static void number(const struct expressionRecord* e)
     else fprintf(out, "native_number_boxed(e%d())", expr(e));
 }
 
+/* Passing an existing variable must preserve its object identity. Fresh
+ * numeric expressions may travel through the specialized ABI unboxed. */
+static void argument_number(const struct expressionRecord* e)
+{
+    if ((e->operator == getOffset && promoted(e)) || parameter(e) >= 0)
+        fprintf(out, "native_number_boxed(e%d())", expr(e));
+    else number(e);
+}
 static void real_bits(const struct expressionRecord* e, const char* constructor)
 {
     if (!isfinite(e->u.r.value)) yyerror("nonfinite real literal in C backend");
@@ -409,6 +473,19 @@ static void emit_number(int id)
 {
     const struct expressionRecord* e = expressions.items[id];
     fprintf(out, "static inline NativeNumber n%d(void) {\n", id);
+    int target = numeric_call(e);
+    if (target >= 0) {
+        fprintf(out, " return native_direct_number_call(e%d(),nf%d,%d,(NativeNumberExpr const[]){",
+                expr(e->u.f.fun->u.l.context), target, length(e->u.f.args));
+        for (struct list* p = e->u.f.args; p; p = p->next)
+            fprintf(out, "a%d,", expr((struct expressionRecord*)p->value));
+        fputs("NULL}); }\n", out);
+        return;
+    }
+    if (parameter(e) >= 0) {
+        fprintf(out, " return native_param_load(%d); }\n", parameter(e));
+        return;
+    }
     if (e->operator == getOffset && promoted(e)) {
         fprintf(out, " return native_local_load(%d,%d); }\n", promoted(e) - 1, local_slot(e));
         return;
@@ -424,9 +501,9 @@ static void emit_number(int id)
     int real = n.index >= 24;
     const char* type = real ? "LedaReal" : "LedaInt";
     const char* read = real ? "native_number_as_real" : "native_number_as_int";
-    int local = n.left->operator == getOffset ? promoted(n.left) : 0;
+    int local = (n.left->operator == getOffset && promoted(n.left)) || parameter(n.left) >= 0;
     fputs(" NativeNumber a = ", out);
-    if (local && n.right && mentions_local(n.right, local_slot(n.left)))
+    if (local && n.right && mentions_local(n.right, storage_slot(n.left)))
         fprintf(out, "native_number_boxed(e%d())", expr(n.left));
     else number(n.left);
     fputs(";\n", out);
@@ -480,8 +557,12 @@ static void emit_expr(int id)
 {
     const struct expressionRecord* e = expressions.items[id];
     fprintf(out, "static inline Value* e%d(void) { return ", id);
-    if (numeric_op(e).arity) {
+    if (numeric_op(e).arity || numeric_call(e) >= 0) {
         fprintf(out, "native_box_number(n%d()); }\n", id);
+        return;
+    }
+    if (parameter(e) >= 0) {
+        fprintf(out, "native_param_box(%d); }\n", parameter(e));
         return;
     }
     if (e->operator == getOffset && promoted(e)) {
@@ -506,9 +587,7 @@ static void emit_expr(int id)
             fprintf(out, "native_local_store(%d,%d,", promoted(e) - 1, local_slot(e));
             // An assignment from another local must share its object, not
             // copy an unboxed payload into two independent lazy boxes.
-            if (rhs->operator == getOffset && promoted(rhs))
-                fprintf(out, "native_number_boxed(e%d())", expr(rhs));
-            else number(rhs);
+            argument_number(rhs);
             fputc(')', out);
             break;
         }
@@ -541,20 +620,38 @@ static void emit_expr(int id)
     }
     fputs("; }\n", out);
 }
-static void jump(Nodes* v, const struct statementRecord* s, int promoted_count)
+static void exit_function(int count, int numeric)
+{
+    if (count) fputs("native_local_values = saved_locals; ", out);
+    if (numeric) fputs("native_param_values = saved_params; ", out);
+    fputs("return result; }\n", out);
+}
+static void jump(Nodes* v, const struct statementRecord* s, int count, int numeric)
 {
     if (s) fprintf(out, "goto L%d;\n", node(v, s));
-    else fputs(promoted_count ? "native_local_values = saved_locals; return NULL;\n" : "return NULL;\n", out);
+    else {
+        fputs(numeric ? "{ NativeNumber result = native_number_boxed(NULL); " :
+                        "{ Value* result = NULL; ", out);
+        exit_function(count, numeric);
+    }
 }
 static void emit_function(int id)
 {
     Nodes v = graph(functions.items[id]);
-    fprintf(out, "static Value* f%d(void) {\n native_check_roots();\n", id);
+    int params = local_plans[id].numeric_params;
+    int numeric = params >= 0;
     int count = local_plans[id].count;
+    if (numeric) {
+        fprintf(out, "static Value* f%d(void) { NativeNumber params[%d] = {{0}}; "
+                     "return native_box_number(nf%d(params)); }\n", id, params + 1, id);
+        fprintf(out, "static NativeNumber nf%d(NativeNumber* params) {\n"
+                     " native_check_roots();\n NativeNumber* saved_params = native_param_values;\n"
+                     " native_param_values = params;\n", id);
+    } else fprintf(out, "static Value* f%d(void) {\n native_check_roots();\n", id);
     if (count) fprintf(out, " NativeNumber locals[%d] = {{0}};\n"
                            " NativeNumber* saved_locals = native_local_values;\n"
                            " native_local_values = locals;\n", count);
-    jump(&v, v.items[0], count);
+    jump(&v, v.items[0], count, numeric);
     for (int i = 0; i < v.count; ++i) {
         const struct statementRecord* s = v.items[i];
         fprintf(out, "L%d: fileName = ", i); quote(s->fileName);
@@ -563,26 +660,29 @@ static void emit_function(int id)
         case makeLocalsStatement: fprintf(out, "native_locals(%d);\n", s->u.k.size); break;
         case expressionStatement: fprintf(out, "native_check_statement(e%d());\n", expr(s->u.r.e)); break;
         case returnStatement:
-            if (count) {
-                if (s->u.r.e) fprintf(out, "{ Value* result = e%d(); ", expr(s->u.r.e));
-                else fputs("{ Value* result = NULL; ", out);
-                fputs("native_local_values = saved_locals; return result; }\n", out);
-            } else if (s->u.r.e) fprintf(out, "return e%d();\n", expr(s->u.r.e));
-            else fputs("return NULL;\n", out);
+            if (numeric) {
+                fputs("{ NativeNumber result = ", out);
+                if (s->u.r.e) number(s->u.r.e);
+                else fputs("native_number_boxed(NULL)", out);
+                fputs("; ", out);
+            } else if (s->u.r.e) fprintf(out, "{ Value* result = e%d(); ", expr(s->u.r.e));
+            else fputs("{ Value* result = NULL; ", out);
+            exit_function(count, numeric);
             continue;
         case tailCall:
-            fputs(count ? "{ Value* result = " : "return ", out);
+            fputs(numeric ? "{ NativeNumber result = native_number_boxed(" : "{ Value* result = ", out);
             call(s->u.r.e, 1);
-            fputs(count ? "; native_local_values = saved_locals; return result; }\n" : ";\n", out);
+            fputs(numeric ? "); " : "; ", out);
+            exit_function(count, numeric);
             continue;
         case conditionalStatement:
             fprintf(out, "if (native_true(e%d())) { ", expr(s->u.c.expr));
-            jump(&v, s->next, count); fputs("} else { ", out);
-            jump(&v, s->u.c.falsePart, count); fputs("}\n", out); continue;
+            jump(&v, s->next, count, numeric); fputs("} else { ", out);
+            jump(&v, s->u.c.falsePart, count, numeric); fputs("}\n", out); continue;
         case nullStatement: break;
         default: yyerror("unsupported C backend statement");
         }
-        jump(&v, s->next, count);
+        jump(&v, s->next, count, numeric);
     }
     fputs("}\n", out);
     free(v.items);
@@ -627,20 +727,38 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
         if (f < functions.count) { Nodes v = graph(functions.items[f++]); free(v.items); }
         else scan_expr(expressions.items[e++]);
     }
-    analyze_locals();
+    analyze_locals(syms);
+    /* Only emit argument adapters actually referenced by a numeric call. */
+    unsigned char* number_args = calloc(expressions.count, 1);
+    if (!number_args) yyerror("out of memory in C backend");
+    for (int i = 0; i < expressions.count; ++i) {
+        const struct expressionRecord* e = expressions.items[i];
+        if (numeric_call(e) >= 0)
+            for (struct list* p = e->u.f.args; p; p = p->next)
+                number_args[expr((struct expressionRecord*)p->value)] = 1;
+    }
     out = fopen(path, "w");
     if (!out) { perror(path); exit(1); }
     fputs("/* Generated by lc -C; compile as C99. */\n#include <stddef.h>\n#include \"native_runtime.h\"\n", out);
     fprintf(out, "#if LEDA_WORD_BYTES != %d\n#error \"Leda C source and runtime numeric widths differ\"\n#endif\n", LEDA_WORD_BYTES);
     for (int i = 0; i < expressions.count; ++i) {
         fprintf(out, "static inline Value* e%d(void);\n", i);
+        if (number_args[i]) fprintf(out, "static inline NativeNumber a%d(void);\n", i);
         if (has_number(expressions.items[i])) fprintf(out, "static inline NativeNumber n%d(void);\n", i);
     }
-    for (int i = 0; i < functions.count; ++i)
+    for (int i = 0; i < functions.count; ++i) {
         fprintf(out, "static Value* f%d(void);\nstatic const NativeCode c%d = {f%d};\n", i, i, i);
+        if (local_plans[i].numeric_params >= 0)
+            fprintf(out, "static NativeNumber nf%d(NativeNumber*);\n", i);
+    }
     for (int i = 0; i < expressions.count; ++i) {
         if (has_number(expressions.items[i])) emit_number(i);
         emit_expr(i);
+        if (number_args[i]) {
+            fprintf(out, "static inline NativeNumber a%d(void) { return ", i);
+            argument_number(expressions.items[i]);
+            fputs("; }\n", out);
+        }
     }
     for (int i = 0; i < functions.count; ++i) emit_function(i);
     fprintf(out, "int main(void) {\n native_init(%d,%d,%d);\n", statics, heap, syms->size);
@@ -674,6 +792,6 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     int failed = ferror(out);
     if (fclose(out) || failed) { perror(path); exit(1); }
     for (int i = 0; i < functions.count; ++i) free(local_plans[i].slots);
-    free(local_plans); free(owners);
+    free(local_plans); free(owners); free(number_args);
     free(expressions.items); free(functions.items);
 }

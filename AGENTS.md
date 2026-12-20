@@ -33,9 +33,9 @@
   differences, including TDM-GCC on Windows.
 - Numeric fast paths in `Src/native.c` recognize the exact primitive
   wrapper graph and guard the receiver class and method descriptor before
-  evaluating arguments. Keep left-to-right evaluation and use the boxed
-  fallback on guard failure. NativeNumber is a transient expression
-  representation, not a heap layout or function ABI. Root and reload any
+  evaluating arguments. Preserve the primitive wrapper's evaluation order
+  and use the boxed fallback on guard failure. NativeNumber is a transient
+  representation, not a heap layout or the ordinary boxed function ABI. Root and reload any
   boxed operand across allocating evaluations; preserve cached integer
   identity, modular integer arithmetic and per-operation real rounding.
 - Private numeric locals may use a dense C-stack NativeNumber array. Keep
@@ -46,6 +46,14 @@
   aliasing, and a left operand must be boxed before a right operand that
   can expose the same local. Restore the active local array on every exit,
   including tail calls. Globals and the ordinary boxed calling ABI are unchanged.
+- Direct calls to eligible global functions may use a parallel numeric entry
+  with NativeNumber arguments and results. Require only by-value numeric
+  parameters, a numeric result, and a non-escaping frame; do not promote
+  shared parameter helpers. Preserve the existing boxed entry, traced
+  argument slots and trampoline for tail transfers. Evaluate argument
+  callbacks in IR order. Materialize variable arguments and aliases once;
+  never retain moving pointers in the parameter shadow array, and restore
+  the active array on every exit.
 - `Src/interp.c` shares value constructors and C primitives between the
   interpreter and the parser-free runtime (compiled with
   `LEDA_NATIVE_RUNTIME`). `Src/memory.c` is the common moving collector.
