@@ -48,7 +48,9 @@
 * Build and Test
   On Linux, the default compiler is the system GCC and the executable uses
   the native architecture (including AMD64). No 32-bit libraries are needed
-  on a 64-bit host. Leda integers remain 32-bit and reals single precision.
+  on a 64-bit host. Leda numeric values use the native pointer width: signed 32-bit integers
+  and single-precision reals on 32-bit targets, signed 64-bit integers
+  and double-precision reals on 64-bit targets.
 
   On Debian or Ubuntu, install the build dependencies:
   =sudo apt install build-essential bison flex=
@@ -88,6 +90,13 @@
   =-I directory=, =-m heap-words= and =-s static-words= retain their normal
   meanings; the memory sizes are embedded in generated C.
   The executable needs neither lc nor the source/includes at runtime.
+  Generate C using an lc of the same word width as the target runtime.
+  =lc --word-size= reports 4 or 8 (bytes). Integer operations wrap at
+  the native width; decimal integer literals may specify any unsigned
+  word-sized bit pattern (including the magnitude of the signed minimum).
+  Larger literals, division by zero and out-of-range real-to-integer
+  conversions are diagnosed. The 64-bit real formatter uses enough
+  significant digits to round-trip double values; 32-bit formatting is unchanged.
   It retains the interpreter's execution banners for output compatibility.
   Set =LEDA_GC_TRACE=1= to diagnose collections in a native executable.
 

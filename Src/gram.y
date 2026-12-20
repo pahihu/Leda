@@ -55,7 +55,8 @@ int yylex (void);
     enum forms                  f;
     int                         i;
     struct list*                l;
-    double                      r;
+    LedaReal                    r;
+    LedaInt                     integer;
     struct statementRecord*     s;
     struct typeRecord*          t;
     struct symbolRecord*        y;
@@ -73,7 +74,8 @@ int yylex (void);
 %type <e> binaryExpression functionCall procedureCall
 %type <e> reference plusExpression timesExpression
 %type <f> storageForm
-%type <i> ICONSTANT IFkw RETURNkw WHILEkw FORkw
+%type <i> IFkw RETURNkw WHILEkw FORkw
+%type <integer> ICONSTANT
 %type <l> idlist typelist opttypelist
 %type <l> argumentList optexpressionList expressionList
 %type <l> typeArguments valueArguments
@@ -723,7 +725,12 @@ int main(int argc, char** argv)
 
     for (int i = 1; i < argc; i++)
     {
-        if (strcmp(argv[i], "-C") == 0)
+        if (strcmp(argv[i], "--word-size") == 0)
+        {
+            printf("%d\n", LEDA_WORD_BYTES);
+            return 0;
+        }
+        else if (strcmp(argv[i], "-C") == 0)
         {
             if (++i == argc) yyerror("-C requires an output C filename");
             cOutput = argv[i];

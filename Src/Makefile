@@ -47,9 +47,12 @@ NATIVE_LIBRARY = $(OBJDIR)/libleda.a
 native-runtime: $(NATIVE_LIBRARY)
 postbuild: native-runtime
 
-$(OBJDIR)/native-runtime.o: interp.c interp.h lc.h memory.h native_runtime.h | $(OBJDIR)
+$(OBJDIR)/native-runtime.o: interp.c interp.h lc.h memory.h native_runtime.h numeric.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -DLEDA_NATIVE_RUNTIME -c interp.c -o $@
 
 $(NATIVE_LIBRARY): $(OBJDIR)/native-runtime.o $(OBJDIR)/memory.c.o
 	$(AR) rcs $@ $^
 	$(RANLIB) $@
+
+# The lexer's numeric token union comes from the current generated parser.
+$(OBJDIR)/lexer.l.o: $(OBJDIR)/gram.y.h

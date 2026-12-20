@@ -2,6 +2,7 @@
 #ifndef LEDA_NATIVE_RUNTIME_H
 #define LEDA_NATIVE_RUNTIME_H
 #include "memory.h"
+#include "numeric.h"
 typedef struct ledaValue Value;
 typedef Value* (*NativeExpr)(void);
 typedef struct { NativeExpr run; } NativeCode;
@@ -15,8 +16,8 @@ void native_finish_class(int slot, int parent, int metaclass, const char* name);
 void native_builtins(int integer, int real, int string, int trueClassSlot,
                      int falseClassSlot, int trueSlot, int falseSlot);
 void native_start(const NativeCode* entry);
-Value* native_int(int n);
-Value* native_real(float n);
+Value* native_int(LedaInt n);
+Value* native_real(LedaReal n);
 Value* native_string(char* s);
 Value* native_offset(Value* base, int slot, char* symbol);
 Value* native_reference(Value* base, int slot, char* symbol);

@@ -4,8 +4,10 @@
 
 - Work with the repository's existing C99 frontend and build system. The
   supported host targets are Linux, macOS (Darwin), and MSYS; preserve the
-  configured compiler and executable suffix. Leda integers are signed
-  32-bit values and reals are single precision on all hosts.
+  configured compiler and executable suffix. Leda integers and reals occupy one native pointer word: 32-bit
+  signed integers and floats on 32-bit hosts, 64-bit signed integers
+  and doubles on 64-bit hosts. Use the shared numeric.h types, never
+  C long for word-sized integers (Windows LLP64).
 - Dependencies: C compiler, make, flex, bison, m4. Run `make`, `make test`,
   `make test-native`, `make test-sanitize` and
   `make test-native-sanitize` when changing the frontend, runtime or backend.
@@ -34,6 +36,8 @@
   by-name/by-reference semantics. Never cast C function pointers to
   object pointers: use the static descriptor objects.
 - Add focused tests for new behavior and compare native and interpreter
-  output against independent reference files. Retain the small-heap
+  output against independent reference files. Select width-specific tests
+  using lc --word-size; test both 32- and 64-bit builds, using RUNNER
+  for emulated executables when needed. Retain the small-heap
   regression and verify that GC actually ran. Document unsupported
   behavior rather than silently falling back to interpreting the program.

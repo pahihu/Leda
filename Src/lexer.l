@@ -17,6 +17,9 @@
 
 #include "lc.h"
 #include "gram.y.h"
+#include <errno.h>
+#include <math.h>
+#include <string.h>
 
 int     linenumber = 1;
 char*   fileName = "no file";
@@ -231,8 +234,22 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
 "var"       {lexReturn(VARkw);}
 "while"     {yylval.i = linenumber; lexReturn(WHILEkw);}
 {id}        {yylval.c = newString(yytext); lexReturn(ID);}
-{digit}+    {yylval.i = atoi(yytext); lexReturn(ICONSTANT);}
-{digit}+"."{digit}+ {yylval.r = atof(yytext); lexReturn(RCONSTANT);}
+{digit}+    {
+                errno = 0;
+                uintmax_t value = strtoumax(yytext, NULL, 10);
+                if (errno == ERANGE || value > UINTPTR_MAX)
+                    yyerror("integer literal out of range");
+                // Accept native-word bit patterns, including the magnitude of
+                // the most negative integer (unary minus is a Leda method).
+                LedaUInt bits = (LedaUInt)value;
+                memcpy(&yylval.integer, &bits, sizeof(bits));
+                lexReturn(ICONSTANT);
+            }
+{digit}+"."{digit}+ {
+                yylval.r = LEDA_REAL_PARSE(yytext, NULL);
+                if (!isfinite(yylval.r)) yyerror("real literal out of range");
+                lexReturn(RCONSTANT);
+            }
 ":"         {lexReturn(COLON);}
 ";"         {lexReturn(SEMI);}
 "."         {lexReturn(PERIOD);}

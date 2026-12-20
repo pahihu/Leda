@@ -1,0 +1,45 @@
+{ Native 64-bit integers and double precision reals, including GC. }
+include "std.led";
+var
+    hi, lo, n, i : integer;
+    r : real;
+    a : array[integer];
+    b : array[real];
+function bump(byRef x : integer);
+begin x := x + 1; end;
+begin
+    hi := 9223372036854775807;
+    lo := -9223372036854775808;
+    print(hi); print("\n");
+    print(lo); print("\n");
+    print(hi + 1); print("\n");
+    print(lo - 1); print("\n");
+    print(hi * 2); print("\n");
+    print(lo / (-1)); print("\n");
+    print(18446744073709551615); print("\n");
+    print(cfunction Leda_integer_not(hi)->integer); print("\n");
+    print(cfunction Leda_integer_and(lo, -1)->integer); print("\n");
+    print(cfunction Leda_integer_or(lo, 1)->integer); print("\n");
+    r := 9007199254740993.0;
+    print(r.asInteger()); print("\n");
+    print((9007199254740992.0 + 1.0).asInteger()); print("\n");
+    print((9007199254740992.0 + 2.0).asInteger()); print("\n");
+    print((9007199254740993).asReal().asInteger()); print("\n");
+    print((-12.75).asInteger()); print("\n");
+    print((-9223372036854775808.0).asInteger()); print("\n");
+    print((16777216.0 + 1.0).asInteger()); print("\n");
+    print(1.0000000000000002); print("\n");
+    print(340282366920938463463374607431768211456.0 > 340282366920938463463374607431768211455.0 / 2.0); print("\n");
+    print((4294967296.0 * 2.0).asInteger()); print("\n");
+    print((4294967296.0 / 2.0).asInteger()); print("\n");
+    print((4294967296.0 - 1.0).asInteger()); print("\n");
+    a := [hi, lo];
+    b := [r, 1.0000000000000002];
+    n := lo;
+    for i := 1 to 2000 do bump(n);
+    print(n); print("\n");
+    print(a.at(1)); print("\n");
+    print(a.at(2)); print("\n");
+    print(b.at(1).asInteger()); print("\n");
+    print(b.at(2)); print("\n");
+end;

@@ -69,7 +69,9 @@ pack:
 	    Doc/trouble.tex \
 	    Test/README.org Test/Makefile Test/*.led Test/chap17input \
 	    Test/concordanceInput Test/ref Test/amd64.ref \
-	    Test/native-run.sh Test/native-semantics.ref AGENTS.md
+	    Test/native-run.sh Test/native-semantics.ref AGENTS.md \
+	    Test/numeric-errors.sh Test/numeric4.ref Test/numeric8.ref \
+	    Test/ref64 Test/amd64-64.ref
 
 .PHONY: clean
 clean:

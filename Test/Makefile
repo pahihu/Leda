@@ -15,7 +15,10 @@ include $(P_DIR)/Make/Makefile.config
 TARGET = opt
 
 ###-----------------------------------------------------------------------------
-LC = $(OBJDIR)/lc$(EXE)
+LC = $(RUNNER) $(OBJDIR)/lc$(EXE)
+WORD_BYTES = $(shell $(RUNNER) $(OBJDIR)/lc$(EXE) --word-size)
+BOOK_REF = $(if $(filter 8,$(WORD_BYTES)),ref64,ref)
+GC_REF = $(if $(filter 8,$(WORD_BYTES)),amd64-64.ref,amd64.ref)
 
 regression: $(OBJDIR)/lc$(EXE)
 	@$(LC) chap2a.led > log
@@ -57,14 +60,17 @@ regression: $(OBJDIR)/lc$(EXE)
 	@$(LC) chap20c.led >> log
 	@$(LC) -m 500000 chap20d.led >> log
 	@$(LC) chap21.led >> log
-	@diff -Z ref log
+	@diff -Z $(BOOK_REF) log
 	@$(LC) -m 1000 amd64.led > amd64.log
-	@diff -Z amd64.ref amd64.log
+	@diff -Z $(GC_REF) amd64.log
+	@$(LC) -m 1000 numeric$(WORD_BYTES).led > numeric.log
+	@diff -Z numeric$(WORD_BYTES).ref numeric.log
+	@sh ./numeric-errors.sh $(WORD_BYTES) $(LC)
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
 .PHONY: gc-stress
-gc-stress: $(LC)
+gc-stress: $(OBJDIR)/lc$(EXE)
 	@$(LC) -do -m 1000 amd64.led > $(GC_LOG) 2>&1 || { tail -60 $(GC_LOG); exit 1; }
 	@grep -q '^execution ended normally$$' $(GC_LOG)
 	@grep -q '^finished gc$$' $(GC_LOG)
@@ -80,7 +86,7 @@ include $(P_DIR)/Make/Makefile.build
 ###-----------------------------------------------------------------------------
 
 # Reuse the interpreter suite and reference outputs, including input redirection.
-NATIVE_ENV = LEDA_LC="$(LC)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
+NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
 .PHONY: native-regression
 native-regression:
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
@@ -91,4 +97,4 @@ native-regression:
 	grep -q '^execution ended normally$$' native-gc.log
 	@echo "Native C regression and GC stress: PASS"
 
-TOCLEAN += native-semantics.log native-gc.log
+TOCLEAN += native-semantics.log native-gc.log numeric.log

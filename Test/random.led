@@ -17,6 +17,13 @@ var
 			seed := 44449;
 
 		seed := multiplier * seed + adder;
+        { This generator specifies signed 32-bit wraparound, even on
+          hosts with 64-bit Leda integers. Reduce without a 2^32 literal. }
+        seed := seed - ((seed / 65536) / 65536) * 65536 * 65536;
+        if seed > 2147483647 then
+            seed := seed - 2147483647 - 2147483647 - 2;
+        if seed < -2147483648 then
+            seed := seed + 2147483647 + 2147483647 + 2;
 		if (seed < 0) then
 			seed := - seed;
 

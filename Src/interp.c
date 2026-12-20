@@ -18,6 +18,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
+#include <math.h>
 #include "memory.h"
 #ifdef LEDA_NATIVE_RUNTIME
 #include "native_runtime.h"
@@ -161,7 +163,7 @@ static void undefCheck(int x, struct ledaValue* arg, char* s)
 }
 
 
-static struct ledaValue* binaryValue(int i)
+static struct ledaValue* binaryValue(LedaInt i)
 {
     // Used both for integers and for references
     struct ledaValue* result;
@@ -182,18 +184,17 @@ static struct ledaValue* binaryValue(int i)
 
 
 // Integers and reference offsets occupy the first bytes of a pointer slot.
-static int integerValue(const struct ledaValue* d)
+static LedaInt integerValue(const struct ledaValue* d)
 {
-    int i;
+    LedaInt i;
     memcpy(&i, &d->data[2], sizeof(i));
     return i;
 }
 
-// The original integer arithmetic wraps at 32 bits (the library's random
-// generator relies on this). Do the arithmetic unsigned, then interpret bits.
-static int wrappedInteger(uint32_t bits)
+// Integer arithmetic wraps at the native word width without signed C overflow.
+static LedaInt wrappedInteger(LedaUInt bits)
 {
-    int32_t value;
+    LedaInt value;
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
@@ -204,7 +205,7 @@ static int wrappedInteger(uint32_t bits)
 static struct ledaValue* integerTable[20] =
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 
-static struct ledaValue* newIntegerConstant(int i)
+static struct ledaValue* newIntegerConstant(LedaInt i)
 {
     // if common number, then just do it
     if ((i >= 0) && (i < 20) && integerTable[i])
@@ -221,8 +222,8 @@ static struct ledaValue* newIntegerConstant(int i)
 }
 
 
-// Leda real values retain their original single precision representation.
-static struct ledaValue* newRealConstant(float r)
+// Real values occupy one word: single precision on 32-bit, double on 64-bit.
+static struct ledaValue* newRealConstant(LedaReal r)
 {
     struct ledaValue* result = gcalloc(2);
     result->size |= 02; // turn on binary flag
@@ -234,9 +235,9 @@ static struct ledaValue* newRealConstant(float r)
 }
 
 
-static float realValue(struct ledaValue* d)
+static LedaReal realValue(struct ledaValue* d)
 {
-    float r;
+    LedaReal r;
     memcpy(&r, &d->data[2], sizeof(r));
     return r;
 }
@@ -284,7 +285,7 @@ static struct ledaValue* evaluateSpecial
     struct ledaValue* result = 0;
     struct ledaValue* a;
     struct ledaValue* b;
-    float r1;
+    LedaReal r1;
 
     switch(index) {
         case 0:     // object equality
@@ -366,7 +367,7 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                wrappedInteger((uint32_t)integerValue(a) + (uint32_t)integerValue(b))
+                wrappedInteger((LedaUInt)integerValue(a) + (LedaUInt)integerValue(b))
             );
             break;
 
@@ -378,7 +379,7 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                wrappedInteger((uint32_t)integerValue(a) - (uint32_t)integerValue(b))
+                wrappedInteger((LedaUInt)integerValue(a) - (LedaUInt)integerValue(b))
             );
             break;
 
@@ -390,7 +391,7 @@ static struct ledaValue* evaluateSpecial
             a = rootStack[--rootTop];
             result = newIntegerConstant
             (
-                wrappedInteger((uint32_t)integerValue(a) * (uint32_t)integerValue(b))
+                wrappedInteger((LedaUInt)integerValue(a) * (LedaUInt)integerValue(b))
             );
             break;
 
@@ -400,16 +401,19 @@ static struct ledaValue* evaluateSpecial
             NEXT_ARG();
             b = EVAL_ARG();
             a = rootStack[--rootTop];
-            result = newIntegerConstant
-            (
-                integerValue(a) / integerValue(b)
-            );
+            {
+                LedaInt x = integerValue(a), y = integerValue(b);
+                if (!y) yyerror("integer division by zero");
+                // The only signed division overflow wraps just like +, -, *.
+                result = newIntegerConstant(x == INTPTR_MIN && y == -1 ?
+                                            INTPTR_MIN : x / y);
+            }
             break;
 
         case 9:     // integer as string
             { char buffer[40];
                 result = EVAL_ARG();
-                sprintf(buffer,"%d", integerValue(result));
+                snprintf(buffer, sizeof(buffer), "%" PRIdPTR, integerValue(result));
                 result = newStringConstant(newString(buffer));
             }
             break;
@@ -461,20 +465,24 @@ static struct ledaValue* evaluateSpecial
 
         case 14:        // integer as real
             a = EVAL_ARG();
-            result = newRealConstant((float) integerValue(a));
+            result = newRealConstant((LedaReal) integerValue(a));
             break;
 
         case 15:        // allocate new object
             a = EVAL_ARG();
             rootStack[rootTop++] = a;
             NEXT_ARG();
-            result = gcalloc(integerValue(a));
+            if (integerValue(a) < 0 || integerValue(a) > INT_MAX)
+                yyerror("object size out of range");
+            result = gcalloc((int)integerValue(a));
             a = rootStack[--rootTop];
             // now fill in any argument values
             {
                 int i = 0;
                 while (HAS_ARG())
                 {
+                    if (i > (result->size >> 2))
+                        yyerror("too many object initializer values");
                     rootStack[rootTop++] = result;
                     a = EVAL_ARG();
                     result = rootStack[--rootTop];
@@ -492,6 +500,8 @@ static struct ledaValue* evaluateSpecial
             b = EVAL_ARG();
             undefCheck(2, b, "subscript index");
             a = rootStack[--rootTop];
+            if (integerValue(b) < 0 || integerValue(b) > (a->size >> 2))
+                yyerror("object subscript out of range");
             result = a->data[integerValue(b)];
             break;
 
@@ -509,6 +519,8 @@ static struct ledaValue* evaluateSpecial
                 c = EVAL_ARG();
                 b = rootStack[--rootTop];
                 a = rootStack[--rootTop];
+                if (integerValue(b) < 0 || integerValue(b) > (a->size >> 2))
+                    yyerror("object subscript out of range");
                 a->data[integerValue(b)] = c;
             }
             result = 0;
@@ -521,7 +533,11 @@ static struct ledaValue* evaluateSpecial
         case 19:    // string length
             a = EVAL_ARG();
             undefCheck(5, a, "string length");
-            result = newIntegerConstant(strlen((char*) a->data[2]));
+            {
+                size_t len = strlen((char*) a->data[2]);
+                if (len > (size_t)INTPTR_MAX) yyerror("string length out of range");
+                result = newIntegerConstant((LedaInt)len);
+            }
             break;
 
         case 20:    // string substring
@@ -536,21 +552,22 @@ static struct ledaValue* evaluateSpecial
                 NEXT_ARG();
                 struct ledaValue* c = EVAL_ARG();
                 undefCheck(8, c, "substring length");
-                char* buffer = (char*) malloc(1 + integerValue(c));
-                char* p = buffer;
+                LedaInt count = integerValue(c);
+                b = rootStack[--rootTop];
+                a = rootStack[--rootTop];
+                LedaInt start = integerValue(b);
+                const char* q = (const char*)a->data[2];
+                size_t len = strlen(q);
+                if (start < 0 || count < 0 || (LedaUInt)start > len ||
+                    (LedaUInt)count > len - (size_t)start)
+                    yyerror("substring out of range");
+                char* buffer = malloc((size_t)count + 1);
                 if (buffer == 0)
                 {
                     yyerror("out of memory");
                 }
-                b = rootStack[--rootTop];
-                a = rootStack[--rootTop];
-                char* q = (char*) a->data[2];
-                int i;
-                for (q = &q[integerValue(b)], i = integerValue(c); i > 0; i--)
-                {
-                    *p++ = *q++;
-                }
-                *p = '\0';
+                memcpy(buffer, q + start, (size_t)count);
+                buffer[count] = '\0';
                 result = newStringConstant(buffer);
             }
             break;
@@ -582,7 +599,14 @@ static struct ledaValue* evaluateSpecial
             {
                 char buffer[40];
                 result = EVAL_ARG();
-                sprintf(buffer,"%g",realValue(result));
+                // Retain the historical six significant digits on 32-bit.
+                // On 64-bit, increase precision until the value round-trips.
+                LedaReal value = realValue(result);
+                int precision = 6;
+                do {
+                    snprintf(buffer, sizeof(buffer), "%.*g", precision, (double)value);
+                } while (LEDA_WORD_BYTES == 8 && isfinite(value) &&
+                         LEDA_REAL_PARSE(buffer, NULL) != value && ++precision <= 17);
                 result = newStringConstant(newString(buffer));
             }
             break;
@@ -637,7 +661,14 @@ static struct ledaValue* evaluateSpecial
 
         case 29:    // real as integer
             a = EVAL_ARG();
-            result = newIntegerConstant((int) realValue(a));
+            {
+                LedaReal value = realValue(a);
+                // The upper bound is exclusive: INT_MAX rounds up in float/double.
+                LedaReal limit = -(LedaReal)INTPTR_MIN;
+                if (!(value >= -limit && value < limit))
+                    yyerror("real to integer conversion out of range");
+                result = newIntegerConstant((LedaInt)value);
+            }
             break;
 
         case 30:    // real equality
@@ -942,7 +973,7 @@ static struct ledaValue* evaluateExpression
             result = newIntegerConstant(e->u.i.value);
             if (displayOperators)
             {
-                printf("make integer constant %d\n", e->u.i.value);
+                printf("make integer constant %" PRIdPTR "\n", e->u.i.value);
             }
             break;
 
@@ -1577,8 +1608,8 @@ void native_start(const NativeCode* entry)
     run(entry);
     printf("\nexecution ended normally\n");
 }
-Value* native_int(int n) { return newIntegerConstant(n); }
-Value* native_real(float n) { return newRealConstant(n); }
+Value* native_int(LedaInt n) { return newIntegerConstant(n); }
+Value* native_real(LedaReal n) { return newRealConstant(n); }
 Value* native_string(char* s) { return newStringConstant(s); }
 Value* native_offset(Value* base, int slot, char* symbol)
 {
