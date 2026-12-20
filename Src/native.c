@@ -196,10 +196,190 @@ static NumericOp numeric_op(const struct expressionRecord* e)
     return n;
 }
 
+/* A dense C-stack index is allocated only for a numeric local whose frame
+ * does not escape. The analysis is deliberately conservative: constructing
+ * any closure/thunk over this frame disables its promotion; taking the
+ * address of a local disables that slot. No object layout changes. */
+typedef struct {
+    int size, count, escapes;
+    int* slots;                    /* -1 blocked, 0 unknown, 1 candidate */
+    Nodes members;
+} LocalPlan;
+static LocalPlan* local_plans;
+static int* owners;
+
+static int locals_base(const struct expressionRecord* e)
+{
+    return e->operator == getOffset && e->u.o.location == 3 &&
+           e->u.o.base->operator == getCurrentContext;
+}
+static int local_slot(const struct expressionRecord* e)
+{
+    if (e->operator == assignment) {
+        e = e->u.a.left;
+        if (e->operator != makeReference) return -1;
+    } else if (e->operator != getOffset && e->operator != makeReference)
+        return -1;
+    return locals_base(e->u.o.base) ? e->u.o.location : -1;
+}
+static int expression_id(const struct expressionRecord* e)
+{
+    for (int i = 0; i < expressions.count; ++i)
+        if (expressions.items[i] == e) return i;
+    return -1;
+}
+static void local_scan(int id, const struct expressionRecord* e);
+static void local_args(int id, struct list* p)
+{
+    for (; p; p = p->next) local_scan(id, (struct expressionRecord*)p->value);
+}
+static void local_scan(int id, const struct expressionRecord* e)
+{
+    if (!e) return;
+    LocalPlan* plan = &local_plans[id];
+    int old = plan->members.count;
+    if (node(&plan->members, e) < old) return;
+    int ei = expression_id(e);
+    if (ei >= 0) {
+        if (owners[ei] == -1) owners[ei] = id;
+        else if (owners[ei] != id) owners[ei] = -2;
+    }
+    int slot = local_slot(e);
+    if (slot >= 0 && slot <= plan->size && plan->slots) {
+        if (e->operator == makeReference) plan->slots[slot] = -1;
+        if (e->operator == getOffset && plan->slots[slot] >= 0) {
+            struct typeRecord* t = e->resultType;
+            if (t && t->ttyp == constantType) t = t->u.u.baseType;
+            plan->slots[slot] = t == integerType || t == realType ? 1 : -1;
+        }
+    }
+    switch (e->operator) {
+    case getCurrentContext:
+        plan->escapes = 1; break;
+    case getOffset:
+        if (slot >= 0) break;
+        // An ordinary argument/parent lookup does not expose its frame.
+        if (e->u.o.base->operator == getCurrentContext && e->u.o.location != 3)
+            break;
+        local_scan(id, e->u.o.base); break;
+    case makeReference:
+        if (slot < 0) local_scan(id, e->u.o.base);
+        break;
+    case assignment:
+        if (slot < 0) local_scan(id, e->u.a.left);
+        local_scan(id, e->u.a.right); break;
+    case makeClosure:
+        local_scan(id, e->u.l.context); break;
+    case makeMethodContext: case evalThunk: case evalReference:
+        local_scan(id, e->u.o.base); break;
+    case doFunctionCall:
+        local_scan(id, e->u.f.fun); local_args(id, e->u.f.args); break;
+    case doSpecialCall: local_args(id, e->u.c.args); break;
+    case buildInstance:
+        local_scan(id, e->u.n.table); local_args(id, e->u.n.args); break;
+    case commaOp:
+        local_scan(id, e->u.a.left); local_scan(id, e->u.a.right); break;
+    case patternMatch:
+        local_scan(id, e->u.p.base); local_scan(id, e->u.p.class);
+        local_args(id, e->u.p.args); break;
+    default: break;
+    }
+}
+static void analyze_locals(void)
+{
+    local_plans = calloc(functions.count, sizeof(*local_plans));
+    owners = malloc(expressions.count * sizeof(*owners));
+    if (!local_plans || !owners) yyerror("out of memory in C backend");
+    for (int i = 0; i < expressions.count; ++i) owners[i] = -1;
+    for (int id = 0; id < functions.count; ++id) {
+        LocalPlan* plan = &local_plans[id];
+        Nodes v = graph(functions.items[id]);
+        int locals = 0;
+        for (int j = 0; j < v.count; ++j) {
+            const struct statementRecord* s = v.items[j];
+            if (s->statementType == makeLocalsStatement) {
+                ++locals;
+                plan->size = s->u.k.size;
+            }
+        }
+        // Entry is the global context; thunks don't create a local frame.
+        if (id && locals == 1 && plan->size > 0) {
+            plan->slots = calloc((size_t)plan->size + 1, sizeof(int));
+            if (!plan->slots) yyerror("out of memory in C backend");
+        }
+        for (int j = 0; j < v.count; ++j) {
+            const struct statementRecord* s = v.items[j];
+            switch (s->statementType) {
+            case conditionalStatement: local_scan(id, s->u.c.expr); break;
+            case expressionStatement: case returnStatement: case tailCall:
+                local_scan(id, s->u.r.e); break;
+            default: break;
+            }
+        }
+        free(v.items);
+    }
+    for (int id = 0; id < functions.count; ++id) {
+        LocalPlan* plan = &local_plans[id];
+        if (plan->slots && !plan->escapes) {
+            // Generated expression helpers may be shared by IR nodes.
+            // Never make a helper depend on the wrong C activation.
+            for (int j = 0; j < plan->members.count; ++j) {
+                const struct expressionRecord* e = plan->members.items[j];
+                int slot = local_slot(e), ei = expression_id(e);
+                if (slot >= 0 && slot <= plan->size && ei >= 0 && owners[ei] != id)
+                    plan->slots[slot] = -1;
+            }
+            for (int j = 0; j <= plan->size; ++j)
+                if (plan->slots[j] == 1) plan->slots[j] = ++plan->count;
+        }
+        free(plan->members.items);
+    }
+}
+/* 1-based dense index; zero means use the original boxed frame access. */
+static int promoted(const struct expressionRecord* e)
+{
+    int slot = local_slot(e), ei = expression_id(e);
+    if (slot < 0 || ei < 0 || owners[ei] < 0) return 0;
+    LocalPlan* plan = &local_plans[owners[ei]];
+    return plan->count && slot <= plan->size && plan->slots[slot] > 0 ?
+           plan->slots[slot] : 0;
+}
+
+/* A scalar read is a snapshot of an object that has not escaped yet.
+ * If evaluation of the right operand can expose that same local (including
+ * a guarded fallback), materialize the left first, preserving aliasing. */
+static int mentions_local(const struct expressionRecord* e, int slot);
+static int mentions_args(struct list* p, int slot)
+{
+    for (; p; p = p->next)
+        if (mentions_local((struct expressionRecord*)p->value, slot)) return 1;
+    return 0;
+}
+static int mentions_local(const struct expressionRecord* e, int slot)
+{
+    if (local_slot(e) == slot) return 1;
+    switch (e->operator) {
+    case getOffset: case makeReference: case makeMethodContext:
+    case evalThunk: case evalReference: return mentions_local(e->u.o.base, slot);
+    case assignment: case commaOp:
+        return mentions_local(e->u.a.left, slot) || mentions_local(e->u.a.right, slot);
+    case makeClosure: return mentions_local(e->u.l.context, slot);
+    case doFunctionCall:
+        return mentions_local(e->u.f.fun, slot) || mentions_args(e->u.f.args, slot);
+    case doSpecialCall: return mentions_args(e->u.c.args, slot);
+    case buildInstance:
+        return mentions_local(e->u.n.table, slot) || mentions_args(e->u.n.args, slot);
+    case patternMatch:
+        return mentions_local(e->u.p.base, slot) || mentions_local(e->u.p.class, slot) ||
+               mentions_args(e->u.p.args, slot);
+    default: return 0;
+    }
+}
+
 static int has_number(const struct expressionRecord* e)
 {
     return e->operator == genIntegerConstant || e->operator == genRealConstant ||
-           numeric_op(e).arity;
+           (e->operator == getOffset && promoted(e)) || numeric_op(e).arity;
 }
 
 static void number(const struct expressionRecord* e)
@@ -229,6 +409,10 @@ static void emit_number(int id)
 {
     const struct expressionRecord* e = expressions.items[id];
     fprintf(out, "static inline NativeNumber n%d(void) {\n", id);
+    if (e->operator == getOffset && promoted(e)) {
+        fprintf(out, " return native_local_load(%d,%d); }\n", promoted(e) - 1, local_slot(e));
+        return;
+    }
     if (e->operator == genIntegerConstant || e->operator == genRealConstant) {
         fputs(" return ", out);
         if (e->operator == genIntegerConstant) int_literal(e, "native_number_int");
@@ -240,13 +424,20 @@ static void emit_number(int id)
     int real = n.index >= 24;
     const char* type = real ? "LedaReal" : "LedaInt";
     const char* read = real ? "native_number_as_real" : "native_number_as_int";
-    fputs(" NativeNumber a = ", out); number(n.left); fputs(";\n", out);
+    int local = n.left->operator == getOffset ? promoted(n.left) : 0;
+    fputs(" NativeNumber a = ", out);
+    if (local && n.right && mentions_local(n.right, local_slot(n.left)))
+        fprintf(out, "native_number_boxed(e%d())", expr(n.left));
+    else number(n.left);
+    fputs(";\n", out);
     if (n.method) {
         int slot = e->u.f.fun->u.o.location;
         fprintf(out, " if (!native_number_method(a,%s,%d,&c%d))\n"
-                     "  return native_number_boxed(native_method_call(native_box_number(a),%d,%d,",
-                real ? "NATIVE_REAL" : "NATIVE_INTEGER", slot, code(n.method),
-                slot, n.arity - 1);
+                     "  return native_number_boxed(native_method_call(",
+                real ? "NATIVE_REAL" : "NATIVE_INTEGER", slot, code(n.method));
+        if (local) fprintf(out, "e%d()", expr(n.left));
+        else fputs("native_box_number(a)", out);
+        fprintf(out, ",%d,%d,", slot, n.arity - 1);
         args(e->u.f.args);
         fputs(",0));\n", out);
     }
@@ -293,6 +484,10 @@ static void emit_expr(int id)
         fprintf(out, "native_box_number(n%d()); }\n", id);
         return;
     }
+    if (e->operator == getOffset && promoted(e)) {
+        fprintf(out, "native_local_box(%d,%d); }\n", promoted(e) - 1, local_slot(e));
+        return;
+    }
     switch (e->operator) {
     case getCurrentContext: fputs("currentContext", out); break;
     case getGlobalOffset: fprintf(out, "globalContext->data[%d]", e->u.o.location); break;
@@ -306,6 +501,17 @@ static void emit_expr(int id)
     case genStringConstant:
         fputs("native_string(", out); quote(e->u.s.value); fputc(')', out); break;
     case assignment: {
+        if (promoted(e)) {
+            const struct expressionRecord* rhs = e->u.a.right;
+            fprintf(out, "native_local_store(%d,%d,", promoted(e) - 1, local_slot(e));
+            // An assignment from another local must share its object, not
+            // copy an unboxed payload into two independent lazy boxes.
+            if (rhs->operator == getOffset && promoted(rhs))
+                fprintf(out, "native_number_boxed(e%d())", expr(rhs));
+            else number(rhs);
+            fputc(')', out);
+            break;
+        }
         const struct expressionRecord* l = e->u.a.left;
         fprintf(out, "native_assign(e%d,%d,e%d,",
             expr(l->operator == makeReference ? l->u.o.base : l),
@@ -335,16 +541,20 @@ static void emit_expr(int id)
     }
     fputs("; }\n", out);
 }
-static void jump(Nodes* v, const struct statementRecord* s)
+static void jump(Nodes* v, const struct statementRecord* s, int promoted_count)
 {
     if (s) fprintf(out, "goto L%d;\n", node(v, s));
-    else fputs("return NULL;\n", out);
+    else fputs(promoted_count ? "native_local_values = saved_locals; return NULL;\n" : "return NULL;\n", out);
 }
 static void emit_function(int id)
 {
     Nodes v = graph(functions.items[id]);
     fprintf(out, "static Value* f%d(void) {\n native_check_roots();\n", id);
-    jump(&v, v.items[0]);
+    int count = local_plans[id].count;
+    if (count) fprintf(out, " NativeNumber locals[%d] = {{0}};\n"
+                           " NativeNumber* saved_locals = native_local_values;\n"
+                           " native_local_values = locals;\n", count);
+    jump(&v, v.items[0], count);
     for (int i = 0; i < v.count; ++i) {
         const struct statementRecord* s = v.items[i];
         fprintf(out, "L%d: fileName = ", i); quote(s->fileName);
@@ -353,19 +563,26 @@ static void emit_function(int id)
         case makeLocalsStatement: fprintf(out, "native_locals(%d);\n", s->u.k.size); break;
         case expressionStatement: fprintf(out, "native_check_statement(e%d());\n", expr(s->u.r.e)); break;
         case returnStatement:
-            if (s->u.r.e) fprintf(out, "return e%d();\n", expr(s->u.r.e));
+            if (count) {
+                if (s->u.r.e) fprintf(out, "{ Value* result = e%d(); ", expr(s->u.r.e));
+                else fputs("{ Value* result = NULL; ", out);
+                fputs("native_local_values = saved_locals; return result; }\n", out);
+            } else if (s->u.r.e) fprintf(out, "return e%d();\n", expr(s->u.r.e));
             else fputs("return NULL;\n", out);
             continue;
         case tailCall:
-            fputs("return ", out); call(s->u.r.e, 1); fputs(";\n", out); continue;
+            fputs(count ? "{ Value* result = " : "return ", out);
+            call(s->u.r.e, 1);
+            fputs(count ? "; native_local_values = saved_locals; return result; }\n" : ";\n", out);
+            continue;
         case conditionalStatement:
             fprintf(out, "if (native_true(e%d())) { ", expr(s->u.c.expr));
-            jump(&v, s->next); fputs("} else { ", out);
-            jump(&v, s->u.c.falsePart); fputs("}\n", out); continue;
+            jump(&v, s->next, count); fputs("} else { ", out);
+            jump(&v, s->u.c.falsePart, count); fputs("}\n", out); continue;
         case nullStatement: break;
         default: yyerror("unsupported C backend statement");
         }
-        jump(&v, s->next);
+        jump(&v, s->next, count);
     }
     fputs("}\n", out);
     free(v.items);
@@ -410,6 +627,7 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
         if (f < functions.count) { Nodes v = graph(functions.items[f++]); free(v.items); }
         else scan_expr(expressions.items[e++]);
     }
+    analyze_locals();
     out = fopen(path, "w");
     if (!out) { perror(path); exit(1); }
     fputs("/* Generated by lc -C; compile as C99. */\n#include <stddef.h>\n#include \"native_runtime.h\"\n", out);
@@ -455,5 +673,7 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
     fputs("native_start(&c0);\nreturn 0;\n}\n", out);
     int failed = ferror(out);
     if (fclose(out) || failed) { perror(path); exit(1); }
+    for (int i = 0; i < functions.count; ++i) free(local_plans[i].slots);
+    free(local_plans); free(owners);
     free(expressions.items); free(functions.items);
 }

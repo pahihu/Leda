@@ -38,6 +38,14 @@
   representation, not a heap layout or function ABI. Root and reload any
   boxed operand across allocating evaluations; preserve cached integer
   identity, modular integer arithmetic and per-operation real rounding.
+- Private numeric locals may use a dense C-stack NativeNumber array. Keep
+  frames that escape via closures/by-name thunks boxed and exclude address-
+  taken slots and shared IR helpers. Materialize a scalar local at most once
+  per assignment in the original GC-traced frame slot; a boxed pointer must
+  not live in the C local array. Assignment from another local must preserve
+  aliasing, and a left operand must be boxed before a right operand that
+  can expose the same local. Restore the active local array on every exit,
+  including tail calls. Globals and the ordinary boxed calling ABI are unchanged.
 - `Src/interp.c` shares value constructors and C primitives between the
   interpreter and the parser-free runtime (compiled with
   `LEDA_NATIVE_RUNTIME`). `Src/memory.c` is the common moving collector.

@@ -1657,6 +1657,32 @@ Value* native_box_number(NativeNumber n)
     if (n.kind == NATIVE_REAL) return newRealConstant(n.u.r);
     return n.u.box;
 }
+/* Non-escaping locals have a C-stack numeric representation. When a
+ * value is observed as an object, materialize it once in the existing
+ * GC-traced locals object. Never keep a moving pointer in the C array. */
+NativeNumber* native_local_values;
+NativeNumber native_local_load(int index, int slot)
+{
+    NativeNumber n = native_local_values[index];
+    if (n.kind == NATIVE_BOXED) n.u.box = currentContext->data[3]->data[slot];
+    return n;
+}
+Value* native_local_box(int index, int slot)
+{
+    NativeNumber n = native_local_load(index, slot);
+    if (n.kind == NATIVE_BOXED) return n.u.box;
+    Value* value = native_box_number(n);
+    currentContext->data[3]->data[slot] = value;
+    native_local_values[index] = native_number_boxed(NULL);
+    return value;
+}
+Value* native_local_store(int index, int slot, NativeNumber n)
+{
+    currentContext->data[3]->data[slot] = n.kind == NATIVE_BOXED ? n.u.box : NULL;
+    if (n.kind == NATIVE_BOXED) n.u.box = NULL;
+    native_local_values[index] = n;
+    return NULL;
+}
 LedaInt native_number_as_int(NativeNumber n)
 {
     if (n.kind == NATIVE_INTEGER) return n.u.i;

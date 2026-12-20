@@ -110,6 +110,12 @@
   overrides in subclasses) retain normal dynamic dispatch. Intermediate
   numeric results can remain unboxed until a general object, argument or
   return boundary; small cached integers retain their object identity.
-  Objects, variables, arrays, closures, ordinary calls and references still
-  use the boxed ABI and moving collector. The backend does not provide an
+  Private numeric locals can retain native scalar values across statements,
+  including loop counters and accumulators. The compiler analyzes frame and
+  reference escapes. A promoted local is lazily boxed in its original
+  collector-traced slot when object identity or an ordinary call requires it.
+  Address-taken slots and frames captured by closures or by-name thunks stay
+  boxed; the analysis is intentionally conservative. Globals, object fields,
+  arrays, ordinary parameters/returns and references still use the boxed ABI
+  and moving collector. The backend does not provide an
   FFI beyond the existing Leda primitives.

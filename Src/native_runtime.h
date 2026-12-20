@@ -6,12 +6,18 @@
 typedef struct ledaValue Value;
 typedef Value* (*NativeExpr)(void);
 typedef struct { NativeExpr run; } NativeCode;
-/* Transient expression values only: never stored in the Leda heap or ABI. */
+/* Numeric expression and private local values; never stored in the Leda heap or ABI. */
 typedef enum { NATIVE_BOXED, NATIVE_INTEGER, NATIVE_REAL } NativeNumberKind;
 typedef struct {
     NativeNumberKind kind;
     union { Value* box; LedaInt i; LedaReal r; } u;
 } NativeNumber;
+/* A promoted local's boxed representation, when present, lives in the
+ * ordinary GC-traced frame slot, not in this C stack array. */
+extern NativeNumber* native_local_values;
+NativeNumber native_local_load(int index, int slot);
+Value* native_local_box(int index, int slot);
+Value* native_local_store(int index, int slot, NativeNumber n);
 NativeNumber native_number_boxed(Value* v);
 NativeNumber native_number_int(LedaInt i);
 NativeNumber native_number_real(LedaReal r);
