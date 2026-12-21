@@ -1,0 +1,10 @@
+parse ok, starting execution
+lazy 3 calls 2
+dynamic limit 10 5
+descending 9 1
+initial before limit 1
+bound calls 2
+repeat 7
+relational loop 4 restored 7
+
+execution ended normally

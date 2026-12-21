@@ -1,0 +1,261 @@
+{ Finite-domain constraints for --clp. Include after std.led.
+  Values are immutable sets. Each FDInt is an affine view of an FDCell:
+  value(view) = value(cell) + offset, using Leda integer arithmetic.
+  All mutations of domains and the constraint store use the ordinary
+  CLEDA trail. No special solver primitives are needed. }
+
+class FDValue;
+var number : integer;
+    next : FDValue;
+end;
+
+function fdContains(p : FDValue, n : integer)->boolean;
+begin
+    while defined(p) do begin
+        if p.number = n then return true;
+        p := p.next;
+    end;
+    return false;
+end;
+
+function fdRemove(p : FDValue, n : integer)->FDValue;
+var rest : FDValue;
+begin
+    if ~defined(p) then return NIL;
+    if p.number = n then return p.next;
+    rest := fdRemove(p.next, n);
+    if cfunction Leda_object_equals(rest, p.next)->boolean then return p;
+    return FDValue(p.number, rest);
+end;
+
+{ Retain p values whose shifted value occurs in q. Reuse unchanged lists
+  so the propagation loop can detect its fixed point by identity. }
+function fdIntersect(p, q : FDValue, shift : integer)->FDValue;
+var rest : FDValue;
+begin
+    if ~defined(p) then return NIL;
+    rest := fdIntersect(p.next, q, shift);
+    if ~fdContains(q, p.number + shift) then return rest;
+    if cfunction Leda_object_equals(rest, p.next)->boolean then return p;
+    return FDValue(p.number, rest);
+end;
+
+class FDCell;
+var domain : FDValue;
+end;
+
+class FDEdge;
+var left : FDCell;
+    right : FDCell;
+    shift : integer; { right base value = left base value + shift }
+    equal : boolean;
+    next : FDEdge;
+end;
+
+class FDStore;
+var edges : FDEdge;
+end;
+
+function newFDStore()->FDStore;
+begin return FDStore(NIL); end;
+
+{ Detect contradictions implied by equality paths without enumerating
+  domains. The returned shift is target base value minus source base
+  value. Equality cycles are checked before adding a new edge. }
+class FDVisit;
+var cell : FDCell;
+    next : FDVisit;
+end;
+
+class FDShift;
+var amount : integer;
+end;
+
+function fdSeen(p : FDVisit, cell : FDCell)->boolean;
+begin
+    while defined(p) do begin
+        if p.cell == cell then return true;
+        p := p.next;
+    end;
+    return false;
+end;
+
+function fdPath(edges : FDEdge, source, target : FDCell,
+                seen : FDVisit)->FDShift;
+var edge : FDEdge;
+    result : FDShift;
+begin
+    if source == target then return FDShift(0);
+    if fdSeen(seen, source) then return NIL;
+    seen := FDVisit(source, seen);
+    edge := edges;
+    while defined(edge) do begin
+        if edge.equal then begin
+            if edge.left == source then begin
+                result := fdPath(edges, edge.right, target, seen);
+                if defined(result) then return FDShift(edge.shift + result.amount);
+            end else if edge.right == source then begin
+                result := fdPath(edges, edge.left, target, seen);
+                if defined(result) then return FDShift(result.amount - edge.shift);
+            end;
+        end;
+        edge := edge.next;
+    end;
+    return NIL;
+end;
+
+function fdCheckDisequalities(store : FDStore)->boolean;
+var edge : FDEdge;
+    path : FDShift;
+begin
+    edge := store.edges;
+    while defined(edge) do begin
+        if ~edge.equal then begin
+            path := fdPath(store.edges, edge.left, edge.right, NIL);
+            if defined(path) & path.amount = edge.shift then return false;
+        end;
+        edge := edge.next;
+    end;
+    return true;
+end;
+
+{ A monotone fixed-point solver for binary equality and disequality.
+  For equality, remove values without support in the opposite domain.
+  For disequality, remove the forbidden value if either domain is a
+  singleton. Each effective change removes at least one value. }
+function fdPropagate(store : FDStore)->boolean;
+var edge : FDEdge;
+    a : FDValue;
+    b : FDValue;
+    changed : boolean;
+begin
+    changed := true;
+    while changed do begin
+        changed := false;
+        edge := store.edges;
+        while defined(edge) do begin
+            a := edge.left.domain;
+            b := edge.right.domain;
+            if ~defined(a) | ~defined(b) then return false;
+            if edge.equal then begin
+                a := fdIntersect(a, b, edge.shift);
+                b := fdIntersect(b, a, -edge.shift);
+            end else begin
+                if ~defined(a.next) then
+                    b := fdRemove(b, a.number + edge.shift);
+                if ~defined(b) then return false;
+                if ~defined(b.next) then
+                    a := fdRemove(a, b.number - edge.shift);
+            end;
+            if ~defined(a) | ~defined(b) then return false;
+            if ~cfunction Leda_object_equals(a, edge.left.domain)->boolean then begin
+                edge.left.domain <- a;
+                changed := true;
+            end;
+            if ~cfunction Leda_object_equals(b, edge.right.domain)->boolean then begin
+                edge.right.domain <- b;
+                changed := true;
+            end;
+            edge := edge.next;
+        end;
+    end;
+    return true;
+end;
+
+class FDInt;
+var store : FDStore;
+    cell : FDCell;
+    offset : integer;
+
+    function plus(n : integer)->FDInt;
+    begin return FDInt(store, cell, offset + n); end;
+
+    function minus(n : integer)->FDInt;
+    begin return FDInt(store, cell, offset - n); end;
+
+    function post(other : FDInt, equal : boolean)->boolean;
+    var path : FDShift;
+        shift : integer;
+    begin
+        { Separate models deliberately cannot share constraints. }
+        if ~(store == other.store) then return false;
+        if ~defined(cell.domain) | ~defined(other.cell.domain) then return false;
+        shift := offset - other.offset;
+        path := fdPath(store.edges, cell, other.cell, NIL);
+        if defined(path) then begin
+            if equal then return path.amount = shift;
+            return path.amount <> shift;
+        end;
+        store.edges <- FDEdge(cell, other.cell, shift, equal, store.edges);
+        if equal then
+            return fdCheckDisequalities(store) & fdPropagate(store);
+        return fdPropagate(store);
+    end;
+
+    function equals(other : FDInt)->boolean;
+    begin return post(other, true); end;
+
+    function notEquals(other : FDInt)->boolean;
+    begin return post(other, false); end;
+
+    function exclude(n : integer)->boolean;
+    begin
+        cell.domain <- fdRemove(cell.domain, n - offset);
+        return defined(cell.domain) & fdPropagate(store);
+    end;
+
+    function selectFrom(p : FDValue)->boolean;
+    begin
+        if ~defined(p) then return false;
+        return (cell.domain <- FDValue(p.number, NIL)) & fdPropagate(store)
+            | selectFrom(p.next);
+    end;
+
+    function select()->boolean;
+    begin return selectFrom(cell.domain); end;
+
+    function singleton()->boolean;
+    begin return defined(cell.domain) & ~defined(cell.domain.next); end;
+
+    { Use value only after singleton/select succeeds. }
+    function value()->integer;
+    begin return cell.domain.number + offset; end;
+
+    function size()->integer;
+    var p : FDValue;
+        n : integer;
+    begin
+        p := cell.domain; n := 0;
+        while defined(p) do begin
+            n := n + 1; p := p.next;
+        end;
+        return n;
+    end;
+
+    function contains(n : integer)->boolean;
+    begin return fdContains(cell.domain, n - offset); end;
+
+    function asString()->string;
+    var p : FDValue;
+        s : string;
+    begin
+        p := cell.domain; s := "";
+        while defined(p) do begin
+            if s <> "" then s := s + " or ";
+            s := s + (p.number + offset).asString();
+            p := p.next;
+        end;
+        return s;
+    end;
+end;
+
+function fdInt(store : FDStore, low, high : integer)->FDInt;
+var p : FDValue;
+begin
+    while low <= high do begin
+        p := FDValue(high, p);
+        if high = low then return FDInt(store, FDCell(p), 0);
+        high := high - 1;
+    end;
+    return FDInt(store, FDCell(p), 0);
+end;

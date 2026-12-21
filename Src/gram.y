@@ -17,7 +17,7 @@
 %token CONSTkw VARkw TYPEkw CLASSkw FUNCTIONkw OFkw
 %token BYNAME BYREF
 %token BEGINkw ENDkw RETURNkw IFkw THENkw ELSEkw WHILEkw DOkw ISkw
-%token FORkw TOkw
+%token FORkw TOkw DOWNTOkw REPEATkw UNTILkw
 %token BINARYOP PLUSop MINUSop TIMESop
 %token ANDop ORop NOT
 %token RELATIONALOP LEFTARROW
@@ -91,7 +91,7 @@ int yylex (void);
 %type <e> binaryExpression functionCall procedureCall
 %type <e> reference plusExpression timesExpression
 %type <f> storageForm
-%type <i> IFkw RETURNkw WHILEkw FORkw
+%type <i> IFkw RETURNkw WHILEkw FORkw REPEATkw
 %type <integer> ICONSTANT
 %type <l> idlist typelist opttypelist
 %type <l> argumentList optexpressionList expressionList
@@ -184,6 +184,8 @@ typedefinitions:
 typedefinition:
     ID COLON type SEMI
         { addTypeDeclaration(syms, $1, $3); }
+    | ID ASSIGN type SEMI
+        { if (!clpSource()) yyerror("type := requires --clp"); addTypeDeclaration(syms, $1, $3); }
     ;
 
 type:
@@ -410,6 +412,12 @@ statement:
                 $$.last
             );
         }
+    | REPEATkw statement UNTILkw expression
+        {
+            $$.last = newStatement(nullStatement);
+            $$.first = genRepeatStatement($1, clpBooleanCheck(syms, $4),
+                                          $2.first, $2.last, $$.last);
+        }
     | WHILEkw expression DOkw statement
         {
             $$.last = newStatement(nullStatement);
@@ -448,7 +456,22 @@ statement:
                 $6,
                 $8.first,
                 $8.last,
-                $$.last
+                $$.last, 0
+            );
+        }
+    | FORkw reference ASSIGN expression DOWNTOkw expression DOkw statement
+        {
+            $$.last = newStatement(nullStatement);
+            $$.first = generateArithmeticForStatement
+            (
+                $1,
+                syms,
+                $2,
+                $4,
+                $6,
+                $8.first,
+                $8.last,
+                $$.last, 1
             );
         }
     | procedureCall
@@ -490,6 +513,12 @@ nonReturnStatement:
                 $6.first, $6.last, $$.last
             );
         }
+    | REPEATkw nonReturnStatement UNTILkw expression
+        {
+            $$.last = newStatement(nullStatement);
+            $$.first = genRepeatStatement($1, clpBooleanCheck(syms, $4),
+                                          $2.first, $2.last, $$.last);
+        }
     | WHILEkw expression DOkw nonReturnStatement
         {
             $$.last = newStatement(nullStatement);
@@ -521,7 +550,17 @@ nonReturnStatement:
             (
                 $1,
                 syms,
-                $2, $4, $6, $8.first, $8.last, $$.last
+                $2, $4, $6, $8.first, $8.last, $$.last, 0
+            );
+        }
+    | FORkw reference ASSIGN expression DOWNTOkw expression DOkw nonReturnStatement
+        {
+            $$.last = newStatement(nullStatement);
+            $$.first = generateArithmeticForStatement
+            (
+                $1,
+                syms,
+                $2, $4, $6, $8.first, $8.last, $$.last, 1
             );
         }
     | procedureCall

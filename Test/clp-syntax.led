@@ -1,0 +1,55 @@
+include "std.led";
+
+// Revised type alias and call-by-name spelling.
+type Count := integer;
+     LazyFunction := function(lazy integer)->integer;
+var i, j, limit, calls, sum : Count;
+    f : LazyFunction;
+
+function increment()->integer;
+begin
+    calls := calls + 1;
+    return calls;
+end;
+
+function twice(lazy x : integer)->integer;
+begin return x + x; end;
+
+function bound()->integer;
+begin
+    calls := calls + 1;
+    if calls = 1 then return i;
+    return 0;
+end;
+
+function stop(var n : integer)->boolean;
+begin return n <- 7; end;
+
+begin
+    calls := 0; f := twice;
+    print("lazy " + f(increment()) + " calls " + calls + "\n");
+    limit := 2; sum := 0;
+    for i := 1 to limit do begin
+        sum := sum + i;
+        if i = 1 then limit := 4;
+    end;
+    print("dynamic limit " + sum + " " + i + "\n");
+    limit := 0; sum := 0;
+    for i := 4 downto limit do begin
+        sum := sum + i;
+        if i = 4 then limit := 2;
+    end;
+    print("descending " + sum + " " + i + "\n");
+    i := 99; calls := 0;
+    for i := 1 to bound() do print("initial before limit " + i + "\n");
+    print("bound calls " + calls + "\n");
+    repeat i := i+1 until stop(i);
+    print("repeat " + i + "\n");
+    sum := 0;
+    for i <- 1 | i <- 2 do begin
+        j := 0;
+        repeat j := j+1 until j >= i;
+        for j := j downto 1 do sum := sum + j;
+    end;
+    print("relational loop " + sum + " restored " + i + "\n");
+end;

@@ -99,6 +99,9 @@ struct statementRecord* genWhileStatement
     struct statementRecord*
 );
 
+struct statementRecord* genRepeatStatement(int, struct expressionRecord*,
+    struct statementRecord*, struct statementRecord*, struct statementRecord*);
+
 struct statementRecord* generateArithmeticForStatement
 (
     int,
@@ -108,7 +111,8 @@ struct statementRecord* generateArithmeticForStatement
     struct expressionRecord* limit,
     struct statementRecord* stFirst,
     struct statementRecord* stLast,
-    struct statementRecord* nullState
+    struct statementRecord* nullState,
+    int descending
 );
 
 struct statementRecord* genBody

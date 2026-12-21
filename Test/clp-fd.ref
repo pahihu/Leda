@@ -1,0 +1,15 @@
+parse ok, starting execution
+equality 3 or 4 : 3 or 4 : 5 or 6
+equality cycle rejected
+shifted cycle rejected
+contradictory solutions 0
+propagate 4 : 4 : 6
+restored 6
+map colorings 72
+restored 4 4 4 4 4
+disequality cycle rejected
+first 1 2
+8 queens 92
+88888888
+
+execution ended normally

@@ -1458,6 +1458,19 @@ struct symbolTableRecord* generateFunctionExpression
 }
 
 
+struct statementRecord* genRepeatStatement(int ln, struct expressionRecord* test,
+    struct statementRecord* first, struct statementRecord* last,
+    struct statementRecord* done)
+{
+    struct statementRecord* cond = newStatement(conditionalStatement);
+    cond->lineNumber = ln;
+    cond->u.c.expr = test;
+    cond->next = done;
+    cond->u.c.falsePart = first;
+    last->next = cond;
+    return first;
+}
+
 struct statementRecord* generateArithmeticForStatement
 (
     int ln,
@@ -1467,33 +1480,43 @@ struct statementRecord* generateArithmeticForStatement
     struct expressionRecord* limit,
     struct statementRecord* stFirst,
     struct statementRecord* stLast,
-    struct statementRecord* nullState
+    struct statementRecord* nullState,
+    int descending
 )
 {
-    struct expressionRecord* temp = generateTemporary(syms, target->resultType);
-    struct statementRecord* s = genAssignmentStatement(temp, limit);
+    /* The revised language assigns the initial value first and re-evaluates
+       the limit at every iteration. Keep the legacy cached limit unchanged. */
+    struct statementRecord* s = 0;
+    struct expressionRecord* bound = limit;
+    if (!clpSource())
+    {
+        bound = generateTemporary(syms, target->resultType);
+        s = genAssignmentStatement(bound, limit);
+    }
+    else if (!typeConformable(target->resultType, limit->resultType))
+        yyerror("for limit type does not match loop variable");
     struct statementRecord* s2 = genAssignmentStatement(target, start);
     struct expressionRecord* test = generateBinaryOperator
     (
         syms,
-        newString("lessEqual"),
+        newString(descending ? "greaterEqual" : "lessEqual"),
         target,
-        temp
+        bound
     );
     struct statementRecord* is = genAssignmentStatement
     (
         target,
-        generateBinaryOperator(syms, newString("plus"),
+        generateBinaryOperator(syms, newString(descending ? "minus" : "plus"),
         target,
         integerConstant(1))
     );
 
     // Now put all the pieces together
-    s->next = s2;
+    if (s) s->next = s2;
     stLast->next = is;
-    s2->next = genWhileStatement(ln, test, stFirst, is, nullState);
+    s2->next = genWhileStatement(ln, clpSource() ? clpBooleanCheck(syms, test) : test, stFirst, is, nullState);
 
-    return s;
+    return s ? s : s2;
 }
 
 

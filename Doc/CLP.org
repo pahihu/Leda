@@ -13,6 +13,8 @@ From =Test/= after =make=:
 #+begin_src sh
 ../platforms/linux/opt/lc --clp clp-search.led
 ../platforms/linux/opt/lc --clp clp-domains-test.led
+../platforms/linux/opt/lc --clp clp-fd-test.led
+../platforms/linux/opt/lc --clp clp-syntax.led
 # The same frontend supports C99 output:
 ../platforms/linux/opt/lc --clp -C /tmp/clp.c clp-domains-test.led
 cc -std=c99 -I../Src /tmp/clp.c ../platforms/linux/opt/libleda.a -o /tmp/clp
@@ -57,6 +59,22 @@ is active. The trail is traced by the existing garbage collectors; it
 does not retain raw moving-heap addresses in C. Native reference escape
 analysis prevents scalar promotion of an address-taken slot.
 
+* Revised syntax
+With =--clp=, the frontend also accepts:
+
+- =// comment= through the end of the line.
+- =type Name := integer;= as well as the original alias spelling.
+- =lazy= as an alias for =byName=, including function-valued types.
+  This is call by name, not memoizing call by need.
+- =repeat statement until goal= (at least one execution, committing
+  the first successful solution of the terminating goal).
+- =for i := first downto last do statement=, with unit decrements.
+  Both ascending and descending arithmetic loops assign the initial
+  value before testing the limit, and re-evaluate the limit each time
+  through the test, as specified by the revised definition. Legacy
+  ascending loops continue to use their cached limit. These changes
+  do not add new real or enumeration loop semantics.
+
 * User-defined constraint solvers
 
 =Test/clp-domains.led= implements two sample solver classes entirely in
@@ -70,8 +88,48 @@ Leda, not in C:
   from the CLEDA paper gives [54,55], with bounds and aliases restored
   after exhaustive search.
 
-These are deliberately small solvers, not a general CLP(R) or CLP(FD)
-package. There is no built-in solver, in keeping with the CLEDA paper.
+=Test/clp-fd.led= is a reusable finite-domain solver, also written in
+Leda. Each =FDStore= holds a model's reversible constraint graph, and
+each =FDInt= has a finite integer domain. For example:
+
+#+begin_src text
+include "std.led";
+include "clp-fd.led";
+var s : FDStore;
+    x, y : FDInt;
+begin
+    s := newFDStore();
+    x := fdInt(s, 1, 4);
+    y := fdInt(s, 1, 4);
+    for x+1 = y & x.select() & y.select() do
+        print("" + x.value() + " " + y.value() + "\n");
+end;
+#+end_src
+
+- Equality and disequality constraints remain active when committed.
+  Adding a constraint, excluding a value, or selecting a value propagates
+  through the graph until no domain changes. Failure and backtracking
+  restore both the domains and the edges. Shifted views such as =x+1=
+  refer to the same underlying variable, not an independent domain.
+- Equality paths track relative offsets, reject inconsistent cycles, and
+  detect contradictions against posted disequalities. Equality filters
+  unsupported values; disequality removes the corresponding value when
+  an endpoint becomes singleton.
+- =select()= enumerates a domain; =singleton()=, =size()=, =contains(n)=
+  and =asString()= inspect it. Use =value()= only for a singleton.
+  Operations on variables from different stores fail. Offset arithmetic
+  follows Leda's modular machine-integer semantics.
+- The independent expected results in =clp-fd.ref= cover transitive
+  shifted equality, incompatible constraints, restoration on failure,
+  72 four-colorings of the paper's five-region map, and all 92 eight-queen
+  solutions using posted row and diagonal constraints.
+
+These are deliberately small solvers, not a full general CLP(R) or CLP(FD)
+package. The finite-domain implementation uses explicit lists and whole
+graph scans, not compressed ranges, global constraints, or a work queue.
+Local propagation alone need not detect every unsatisfiable constraint
+graph; enumerate the remaining variables to obtain solutions. There is no
+built-in solver, in keeping with the CLEDA paper.
 
 * Compatibility limits
 
@@ -92,6 +150,7 @@ root stack is bounded at 4096 entries (up from 250), and every internal
 root push checks its capacity before writing. This is not a guarantee of
 unbounded search depth.
 
-The regression suite runs both CLP examples against independent
-reference files in the interpreter and native C backend, plus forced
-GC during the smaller search test.
+The regression suite runs the CLP examples and revised-syntax tests
+against independent reference files in the interpreter and native C
+backend. It also checks backtracking of a small finite-domain model
+under forced collection.

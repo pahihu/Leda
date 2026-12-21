@@ -1,0 +1,78 @@
+include "std.led";
+include "clp-fd.led";
+
+var s, otherStore : FDStore;
+    x, y, z, v, a, b, c, d, e : FDInt;
+    count, i : integer;
+    q : array[FDInt];
+
+{ Use a normal committed conditional to retain each constraint in the
+  setup phase, not negation (negation deliberately rolls back). }
+function setupQueens(n : integer)->boolean;
+var i, j : integer;
+begin
+    for i := 1 to n do
+        for j := 1 to i-1 do
+            if q.at(i) <> q.at(j) & q.at(i)+i <> q.at(j)+j
+               & q.at(i)-i <> q.at(j)-j then begin end
+            else return false;
+    return true;
+end;
+
+function chooseQueens(i, n : integer)->boolean;
+begin
+    if i > n then return true;
+    return q.at(i).select() & chooseQueens(i+1, n);
+end;
+
+begin
+    s := newFDStore();
+    x := fdInt(s, 1, 4); y := fdInt(s, 3, 5); z := fdInt(s, 1, 6);
+    v := x + 2;
+    if x = y & v = z then
+        print("equality " + x.asString() + " : " + y.asString()
+              + " : " + z.asString() + "\n");
+    if x <> y then print("unexpected inequality cycle\n")
+    else print("equality cycle rejected\n");
+    if z = y+1 then print("unexpected shifted cycle\n")
+    else print("shifted cycle rejected\n");
+    count := 0;
+    for x <> y & x.select() & y.select() do count := count + 1;
+    print("contradictory solutions " + count + "\n");
+    if x.exclude(3) then
+        print("propagate " + x.asString() + " : " + y.asString()
+              + " : " + z.asString() + "\n");
+    if z.exclude(6) then print("unexpected empty domain\n");
+    print("restored " + z.asString() + "\n");
+    if x = x+1 | x <> x then print("unexpected self constraint\n");
+    otherStore := newFDStore();
+    if x = fdInt(otherStore, 4, 4) then print("unexpected cross store\n");
+
+    s := newFDStore();
+    a := fdInt(s, 1, 4); b := fdInt(s, 1, 4); c := fdInt(s, 1, 4);
+    d := fdInt(s, 1, 4); e := fdInt(s, 1, 4);
+    count := 0;
+    for a <> b & a <> c & a <> d & b <> c & b <> e
+        & c <> d & c <> e & d <> e
+        & a.select() & b.select() & c.select() & d.select() & e.select()
+    do count := count + 1;
+    print("map colorings " + count + "\n");
+    print("restored " + a.size() + " " + b.size() + " "
+          + c.size() + " " + d.size() + " " + e.size() + "\n");
+    if defined(s.edges) then print("unexpected residual constraints\n");
+    if a <> b then begin
+        if a = b then print("unexpected disequality cycle\n")
+        else print("disequality cycle rejected\n");
+    end;
+    if a.select() & b.select() then
+        print("first " + a.value() + " " + b.value() + "\n");
+
+    s := newFDStore(); q := newArray[FDInt](1, 8);
+    for i := 1 to 8 do q.atPut(i, fdInt(s, 1, 8));
+    count := 0;
+    for setupQueens(8) & chooseQueens(1, 8) do count := count + 1;
+    print("8 queens " + count + "\n");
+    for i := 1 to 8 do print(q.at(i).size());
+    print("\n");
+    if defined(s.edges) then print("unexpected queen constraints\n");
+end;

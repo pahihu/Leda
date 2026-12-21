@@ -20,3 +20,5 @@ check 'Non conformable types' 'var x : integer; begin x <- "bad"; end;' '--clp' 
 check 'cannot assign to a constant' 'const x := 1; begin x <- 2; end;' '--clp' "$@"
 check 'CLP goal must be Boolean or relation' 'begin if 1 then ; end;' '--clp' "$@"
 check 'cannot override a deterministic Boolean method' 'class Broken of integer; function between(low, high : integer)->relation; begin return true; end; end; begin end;' '--clp' "$@"
+check 'type := requires --clp' 'type Alias := integer; begin end;' '' "$@"
+check 'for limit type does not match loop variable' 'var x : integer; begin for x := 1 downto "bad" do ; end;' '--clp' "$@"

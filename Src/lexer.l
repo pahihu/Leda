@@ -16,6 +16,7 @@
 // -----------------------------------------------------------------------------
 
 #include "lc.h"
+#include "interp.h"
 #include "gram.y.h"
 #include <errno.h>
 #include <math.h>
@@ -210,6 +211,11 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
 \n          linenumber++;
 [ \t]+      /* white space, do nothing */;
 "{"         {skipComment(); /* do nothing */ }
+"//"[^\n]*  {
+                if (!clpSource()) {
+                    yyless(1); yylval.c = "divide"; lexReturn(TIMESop);
+                }
+            }
 \"          {yylval.c = readLiteralString(); lexReturn(SCONSTANT);}
 "begin"     {lexReturn(BEGINkw);}
 "byName"    {lexReturn(BYNAME);}
@@ -225,6 +231,10 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
 "function"  {lexReturn(FUNCTIONkw);}
 "if"        {yylval.i = linenumber; lexReturn(IFkw);}
 "include"   {lexReturn(INCLUDEkw);}
+"lazy"      {if (clpSource()) {lexReturn(BYNAME);} yylval.c = newString(yytext); lexReturn(ID);}
+"repeat"    {if (clpSource()) {yylval.i = linenumber; lexReturn(REPEATkw);} yylval.c = newString(yytext); lexReturn(ID);}
+"until"     {if (clpSource()) {lexReturn(UNTILkw);} yylval.c = newString(yytext); lexReturn(ID);}
+"downto"    {if (clpSource()) {lexReturn(DOWNTOkw);} yylval.c = newString(yytext); lexReturn(ID);}
 "is"        {lexReturn(ISkw);}
 "of"        {lexReturn(OFkw);}
 "return"    {yylval.i = linenumber; lexReturn(RETURNkw);}

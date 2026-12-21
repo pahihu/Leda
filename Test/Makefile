@@ -82,6 +82,12 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-search.ref clp-search.log
 	@$(LC) --clp -m 50000 clp-domains-test.led > clp-domains.log
 	@diff --ignore-space-change clp-domains.ref clp-domains.log
+	@$(LC) --clp -m 100000 clp-fd-test.led > clp-fd.log
+	@diff --ignore-space-change clp-fd.ref clp-fd.log
+	@$(LC) --clp -m 10000 clp-fd-gc.led > clp-fd-gc-result.log
+	@diff --ignore-space-change clp-fd-gc.ref clp-fd-gc-result.log
+	@$(LC) --clp -m 1000 clp-syntax.led > clp-syntax.log
+	@diff --ignore-space-change clp-syntax.ref clp-syntax.log
 	@sh ./clp-errors.sh $(LC)
 
 # Verify that the diagnostic run really collected and finished normally.
@@ -94,6 +100,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@LEDA_GC_STRESS=1 $(LC) --clp -do -m 1000 clp-search.led > clp-gc.log 2>&1
 	@grep -q '^finished gc$$' clp-gc.log
 	@grep -q '^execution ended normally$$' clp-gc.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 10000 clp-fd-gc.led > clp-fd-stress.log 2>&1
+	@grep -q '^finished gc$$' clp-fd-stress.log
+	@sed -n '/^parse ok, starting execution$$/,$$p' clp-fd-stress.log | grep -E '^(parse ok, starting execution|[123] [123] [123]|solutions |restored |execution ended normally|unexpected)' > clp-fd-stress-result.log
+	@grep -Ev '^$$' clp-fd-gc.ref > clp-fd-stress-expected.log
+	@diff --ignore-space-change clp-fd-stress-expected.log clp-fd-stress-result.log
 	@echo "GC stress: `grep -c '^finished gc$$' $(GC_LOG)` completed collections; PASS ($(GC_LOG))"
 
 TOCLEAN = log amd64.log gc-opt.log gc-debug.log gc-sanitize.log
@@ -147,12 +158,18 @@ native-regression:
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 1000 clp-search.led > clp-gc.log
 	grep -q '^finished gc$$' clp-gc.log
 	grep -q '^execution ended normally$$' clp-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 10000 clp-fd-gc.led > clp-fd-stress.log
+	grep -q '^finished gc$$' clp-fd-stress.log
+	@sed -n '/^parse ok, starting execution$$/,$$p' clp-fd-stress.log | grep -E '^(parse ok, starting execution|[123] [123] [123]|solutions |restored |execution ended normally|unexpected)' > clp-fd-stress-result.log
+	@grep -Ev '^$$' clp-fd-gc.ref > clp-fd-stress-expected.log
+	@diff --ignore-space-change clp-fd-stress-expected.log clp-fd-stress-result.log
 	@echo "Native C regression and GC stress: PASS"
 
 TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log native-calls.log native-calls-gc.log native-arrays.log native-arrays-gc.log
 
 TOCLEAN += native-fields.log native-fields-gc.log
 
+TOCLEAN += clp-fd.log clp-fd-gc-result.log clp-fd-stress.log clp-fd-stress-result.log clp-fd-stress-expected.log clp-syntax.log
 TOCLEAN += clp-search.log clp-domains.log clp-gc.log native-interproc.log native-interproc-deep.log native-interproc-gc.log
 
 # Benchmarking is opt-in; Python is not needed for the compiler or regression.

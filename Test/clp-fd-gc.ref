@@ -1,0 +1,9 @@
+parse ok, starting execution
+1 2 1
+1 2 3
+2 3 1
+2 3 2
+solutions 4
+restored 3 3 3
+
+execution ended normally
