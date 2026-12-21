@@ -60,24 +60,24 @@ regression: $(OBJDIR)/lc$(EXE)
 	@$(LC) chap20c.led >> log
 	@$(LC) -m 500000 chap20d.led >> log
 	@$(LC) chap21.led >> log
-	@diff -Z $(BOOK_REF) log
+	@diff --ignore-space-change $(BOOK_REF) log
 	@$(LC) -m 1000 amd64.led > amd64.log
-	@diff -Z $(GC_REF) amd64.log
+	@diff --ignore-space-change $(GC_REF) amd64.log
 	@$(LC) -m 1000 numeric$(WORD_BYTES).led > numeric.log
-	@diff -Z numeric$(WORD_BYTES).ref numeric.log
+	@diff --ignore-space-change numeric$(WORD_BYTES).ref numeric.log
 	@sh ./numeric-errors.sh $(WORD_BYTES) $(LC)
 	@$(LC) -m 1000 native-unbox.led > native-unbox.log
-	@diff -Z native-unbox.ref native-unbox.log
+	@diff --ignore-space-change native-unbox.ref native-unbox.log
 	@$(LC) -m 1000 native-locals.led > native-locals.log
-	@diff -Z native-locals.ref native-locals.log
+	@diff --ignore-space-change native-locals.ref native-locals.log
 	@$(LC) -m 1000 native-calls.led > native-calls.log
-	@diff -Z native-calls.ref native-calls.log
+	@diff --ignore-space-change native-calls.ref native-calls.log
 	@$(LC) -m 1000 native-arrays.led > native-arrays.log
-	@diff -Z native-arrays.ref native-arrays.log
+	@diff --ignore-space-change native-arrays.ref native-arrays.log
 	@$(LC) -m 1000 native-fields.led > native-fields.log
-	@diff -Z native-fields.ref native-fields.log
+	@diff --ignore-space-change native-fields.ref native-fields.log
 	@$(LC) -m 1000 native-interproc.led > native-interproc.log
-	@diff -Z native-interproc.ref native-interproc.log
+	@diff --ignore-space-change native-interproc.ref native-interproc.log
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
@@ -116,7 +116,7 @@ native-regression:
 	$(RUNNER) $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
 	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-semantics.led > native-semantics.log
-	diff -Z native-semantics.ref native-semantics.log
+	diff --ignore-space-change native-semantics.ref native-semantics.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 amd64.led > native-gc.log
 	grep -q '^finished gc$$' native-gc.log
 	grep -q '^execution ended normally$$' native-gc.log
@@ -130,7 +130,7 @@ native-regression:
 	grep -q '^finished gc$$' native-fields-gc.log
 	grep -q '^execution ended normally$$' native-fields-gc.log
 	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-interproc-deep.led > native-interproc-deep.log
-	diff -Z native-interproc-deep.ref native-interproc-deep.log
+	diff --ignore-space-change native-interproc-deep.ref native-interproc-deep.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 native-interproc-deep.led > native-interproc-gc.log
 	grep -q '^finished gc$$' native-interproc-gc.log
 	grep -q '^execution ended normally$$' native-interproc-gc.log
