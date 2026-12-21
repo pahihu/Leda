@@ -22,12 +22,18 @@ SOURCES =	\
     lc.c        \
     gen.c       \
     interp.c	\
+    native.c    \
     types.c	\
-    memory.c
+    $(GC_SOURCE)
 
 ###-----------------------------------------------------------------------------
 ### Name of executable
 ###-----------------------------------------------------------------------------
+ifeq ($(GC),boehm)
+GC_SOURCE = memory_boehm.c
+else
+GC_SOURCE = memory.c
+endif
 PRODUCT = lc
 
 ###-----------------------------------------------------------------------------
@@ -39,3 +45,19 @@ clean:
 	$M rm -rf $(OBJDIR)
 
 ###-----------------------------------------------------------------------------
+
+# A parser-free runtime for C99 executables emitted by lc -C.
+NATIVE_LIBRARY = $(OBJDIR)/libleda.a
+.PHONY: native-runtime
+native-runtime: $(NATIVE_LIBRARY)
+postbuild: native-runtime
+
+$(OBJDIR)/native-runtime.o: interp.c interp.h lc.h memory.h native_runtime.h numeric.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -DLEDA_NATIVE_RUNTIME -c interp.c -o $@
+
+$(NATIVE_LIBRARY): $(OBJDIR)/native-runtime.o $(OBJDIR)/$(GC_SOURCE).o
+	$(AR) rcs $@ $^
+	$(RANLIB) $@
+
+# The lexer's numeric token union comes from the current generated parser.
+$(OBJDIR)/lexer.l.o: $(OBJDIR)/gram.y.h

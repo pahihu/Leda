@@ -310,7 +310,7 @@ struct expressionRecord* newExpression(enum instructions opcode)
 }
 
 
-struct expressionRecord* integerConstant(int v)
+struct expressionRecord* integerConstant(LedaInt v)
 {
     struct expressionRecord* e = newExpression(genIntegerConstant);
     e->u.i.value = v;
@@ -330,7 +330,7 @@ struct expressionRecord* stringConstant(char* s)
 }
 
 
-struct expressionRecord* realConstant(double v)
+struct expressionRecord* realConstant(LedaReal v)
 {
     struct expressionRecord* e = newExpression(genRealConstant);
     e->u.r.value = v;

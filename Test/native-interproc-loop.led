@@ -1,0 +1,22 @@
+{ Allocation benchmark: transfer fresh values across a call chain. }
+include "std.led";
+class Calculator;
+    function inc(a : integer)->integer;
+    begin return a+1; end;
+end;
+var calc : Calculator;
+function twice(a : integer)->integer;
+begin return calc.inc(a)*2; end;
+function chain(a : integer)->integer;
+begin return twice(a)+1; end;
+function run(limit : integer)->integer;
+var i, sum : integer;
+begin
+    sum := 0;
+    for i := 1 to limit do sum := sum + chain(i+100);
+    return sum;
+end;
+begin
+    calc := Calculator();
+    print(run(10000)); print("\n");
+end;

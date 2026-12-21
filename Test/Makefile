@@ -15,9 +15,12 @@ include $(P_DIR)/Make/Makefile.config
 TARGET = opt
 
 ###-----------------------------------------------------------------------------
-LC = $(OBJDIR)/lc$(EXE)
+LC = $(RUNNER) $(OBJDIR)/lc$(EXE)
+WORD_BYTES = $(shell $(RUNNER) $(OBJDIR)/lc$(EXE) --word-size)
+BOOK_REF = $(if $(filter 8,$(WORD_BYTES)),ref64,ref)
+GC_REF = $(if $(filter 8,$(WORD_BYTES)),amd64-64.ref,amd64.ref)
 
-regression: $(LC)
+regression: $(OBJDIR)/lc$(EXE)
 	@$(LC) chap2a.led > log
 	@$(LC) chap2b.led >> log
 	@$(LC) chap2c.led >> log
@@ -57,15 +60,30 @@ regression: $(LC)
 	@$(LC) chap20c.led >> log
 	@$(LC) -m 500000 chap20d.led >> log
 	@$(LC) chap21.led >> log
-	@diff -Z ref log
+	@diff --ignore-space-change $(BOOK_REF) log
 	@$(LC) -m 1000 amd64.led > amd64.log
-	@diff -Z amd64.ref amd64.log
+	@diff --ignore-space-change $(GC_REF) amd64.log
+	@$(LC) -m 1000 numeric$(WORD_BYTES).led > numeric.log
+	@diff --ignore-space-change numeric$(WORD_BYTES).ref numeric.log
+	@sh ./numeric-errors.sh $(WORD_BYTES) $(LC)
+	@$(LC) -m 1000 native-unbox.led > native-unbox.log
+	@diff --ignore-space-change native-unbox.ref native-unbox.log
+	@$(LC) -m 1000 native-locals.led > native-locals.log
+	@diff --ignore-space-change native-locals.ref native-locals.log
+	@$(LC) -m 1000 native-calls.led > native-calls.log
+	@diff --ignore-space-change native-calls.ref native-calls.log
+	@$(LC) -m 1000 native-arrays.led > native-arrays.log
+	@diff --ignore-space-change native-arrays.ref native-arrays.log
+	@$(LC) -m 1000 native-fields.led > native-fields.log
+	@diff --ignore-space-change native-fields.ref native-fields.log
+	@$(LC) -m 1000 native-interproc.led > native-interproc.log
+	@diff --ignore-space-change native-interproc.ref native-interproc.log
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
 .PHONY: gc-stress
-gc-stress: $(LC)
-	@$(LC) -do -m 1000 amd64.led > $(GC_LOG) 2>&1 || { tail -60 $(GC_LOG); exit 1; }
+gc-stress: $(OBJDIR)/lc$(EXE)
+	@LEDA_GC_STRESS=1 $(LC) -do -m 1000 amd64.led > $(GC_LOG) 2>&1 || { tail -60 $(GC_LOG); exit 1; }
 	@grep -q '^execution ended normally$$' $(GC_LOG)
 	@grep -q '^finished gc$$' $(GC_LOG)
 	@echo "GC stress: `grep -c '^finished gc$$' $(GC_LOG)` completed collections; PASS ($(GC_LOG))"
@@ -78,3 +96,57 @@ TOCLEAN = log amd64.log gc-opt.log gc-debug.log gc-sanitize.log
 include $(P_DIR)/Make/Makefile.build
 
 ###-----------------------------------------------------------------------------
+
+# Reuse the interpreter suite and reference outputs, including input redirection.
+NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS) $(GC_LDLIBS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
+.PHONY: native-regression
+native-regression:
+	$(CC) $(CFLAGS) -I../Src native-gc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-gc-runtime$(EXE)
+	$(RUNNER) $(OBJDIR)/native-gc-runtime$(EXE)
+	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-locals.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-calls.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-arrays.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-fields.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-interproc.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-array-storage$(EXE)
+	$(RUNNER) $(OBJDIR)/native-array-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-field-storage$(EXE)
+	$(RUNNER) $(OBJDIR)/native-field-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-interproc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-interproc-runtime$(EXE)
+	$(RUNNER) $(OBJDIR)/native-interproc-runtime$(EXE)
+	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
+	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-semantics.led > native-semantics.log
+	diff --ignore-space-change native-semantics.ref native-semantics.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 amd64.led > native-gc.log
+	grep -q '^finished gc$$' native-gc.log
+	grep -q '^execution ended normally$$' native-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-calls.led > native-calls-gc.log
+	grep -q '^finished gc$$' native-calls-gc.log
+	grep -q '^execution ended normally$$' native-calls-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-arrays.led > native-arrays-gc.log
+	grep -q '^finished gc$$' native-arrays-gc.log
+	grep -q '^execution ended normally$$' native-arrays-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-fields.led > native-fields-gc.log
+	grep -q '^finished gc$$' native-fields-gc.log
+	grep -q '^execution ended normally$$' native-fields-gc.log
+	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-interproc-deep.led > native-interproc-deep.log
+	diff --ignore-space-change native-interproc-deep.ref native-interproc-deep.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-interproc-deep.led > native-interproc-gc.log
+	grep -q '^finished gc$$' native-interproc-gc.log
+	grep -q '^execution ended normally$$' native-interproc-gc.log
+	@echo "Native C regression and GC stress: PASS"
+
+TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log native-calls.log native-calls-gc.log native-arrays.log native-arrays-gc.log
+
+TOCLEAN += native-fields.log native-fields-gc.log
+
+TOCLEAN += native-interproc.log native-interproc-deep.log native-interproc-gc.log
+
+# Benchmarking is opt-in; Python is not needed for the compiler or regression.
+PYTHON ?= python3
+BENCH_ARGS ?=
+.PHONY: benchmark-native
+benchmark-native:
+	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS) $(GC_LDLIBS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)

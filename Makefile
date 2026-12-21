@@ -26,6 +26,23 @@ lc$(EXE):
 test: lc$(EXE)
 	$M $(MAKE) -C Test
 
+.PHONY: native-runtime test-native test-native-sanitize
+native-runtime: lc$(EXE)
+
+test-native: lc$(EXE)
+	$M $(MAKE) -C Test native-regression
+
+test-native-sanitize:
+	$M $(MAKE) test-native TARGET=sanitize
+
+.PHONY: benchmark-native release-check
+benchmark-native: lc$(EXE)
+	$M $(MAKE) -C Test benchmark-native
+
+release-check:
+	$M $(MAKE) test
+	$M $(MAKE) test-native
+
 .PHONY: test-sanitize test-gc
 test-sanitize:
 	$M $(MAKE) test TARGET=sanitize
@@ -52,14 +69,23 @@ doc: README
 .PHONY: pack
 pack:
 	$M tar czf leda.tar.gz \
-	    Makefile \
+	    Makefile .gitignore COPYING README.org index.org \
 	    Make \
 	    Src/Makefile Src/gram.y Src/lexer.l Src/*.c Src/*.h \
-	    Doc/ReleaseNotes.org \
+	    Doc/Makefile Doc/ReleaseNotes.org Doc/NativeRelease.org Doc/BoehmBenchmark.csv \
 	    Doc/cprog.sty Doc/refmanual.tex Doc/grammar.tex Doc/std.tex \
 	    Doc/trouble.tex \
 	    Test/README.org Test/Makefile Test/*.led Test/chap17input \
-	    Test/concordanceInput Test/ref Test/amd64.ref
+	    Test/concordanceInput Test/ref Test/amd64.ref \
+	    Test/native-run.sh Test/native-benchmark.py Test/native-semantics.ref AGENTS.md \
+	    Test/native-unbox.sh Test/native-unbox.ref \
+	    Test/native-locals.sh Test/native-locals.ref \
+	    Test/native-calls.sh Test/native-calls.ref \
+	    Test/native-arrays.sh Test/native-arrays.ref Test/native-array-storage.c \
+	    Test/native-fields.sh Test/native-fields.ref Test/native-field-storage.c \
+	    Test/native-interproc.sh Test/native-interproc.ref Test/native-interproc-runtime.c Test/native-gc-runtime.c Test/native-interproc-deep.ref \
+	    Test/numeric-errors.sh Test/native-real-bits.sh Test/numeric4.ref Test/numeric8.ref \
+	    Test/ref64 Test/amd64-64.ref
 
 .PHONY: clean
 clean:

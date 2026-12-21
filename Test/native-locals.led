@@ -1,0 +1,137 @@
+{ Numeric private locals, lazy boxing, aliasing and conservative escape analysis. }
+include "std.led";
+
+class specialInteger of integer;
+    function plus(arg : integer)->integer;
+    begin return arg + 100; end;
+end;
+
+function calc(limit : integer)->integer;
+var i, sum : integer; r : real;
+begin
+    i := 1;
+    sum := 20;
+    r := 0.0;
+    while i < limit do
+    begin
+        sum := sum + i * 2;
+        r := r + i.asReal() * 0.5;
+        i := i + 1;
+    end;
+    return sum + r.asInteger();
+end;
+
+function identity()->boolean;
+var a, b : integer; r : real;
+begin
+    a := 100 + 1;
+    b := a;
+    if cfunction Leda_object_equals(a,b)->boolean then begin end else return false;
+    a := a + 1;
+    if cfunction Leda_object_equals(a,b)->boolean then return false;
+    r := 1.0 + 2.0;
+    return cfunction Leda_object_equals(r,r)->boolean;
+end;
+
+function bump(byRef x : integer);
+begin x := x + 1; end;
+
+function references()->integer;
+var x, y : integer;
+begin
+    x := 100;
+    y := 100;
+    bump(x);
+    y := y + 1;
+    return x + y;
+end;
+
+function delayed(byName x : integer)->integer;
+begin return x + x; end;
+
+function captured()->function()->integer;
+var x : integer;
+begin
+    x := 100;
+    return function()->integer;
+    begin x := x + 1; return x; end;
+end;
+
+function lazy()->integer;
+var x : integer;
+begin
+    x := 100;
+    return delayed(x + 1);
+end;
+
+function recurse(n : integer)->integer;
+var x : integer;
+begin
+    x := n + 100;
+    if n = 0 then return x;
+    return x + recurse(n - 1);
+end;
+
+function tailLoop(byRef n : integer)->integer;
+var x : integer;
+begin
+    x := n + 100;
+    if n = 0 then return x;
+    n := n - 1;
+    return tailLoop(n);
+end;
+
+function tailCaller()->integer;
+var a, n : integer;
+begin
+    a := 123;
+    n := 1000;
+    return a + tailLoop(n);
+end;
+
+function boxedAcrossGC()->boolean;
+var a, b, n, x : integer;
+begin
+    a := 100 + 1;
+    b := a;
+    n := 1000;
+    x := tailLoop(n);
+    return cfunction Leda_object_equals(a,b)->boolean;
+end;
+
+function forSum(limit : integer)->integer;
+var i, sum : integer;
+begin
+    sum := 20;
+    for i := 1 to limit do sum := sum + i;
+    return sum;
+end;
+
+function dispatch()->integer;
+var x, y : integer;
+begin
+    x := specialInteger();
+    y := 100;
+    return (x + y) + y;
+end;
+
+function nilLocal()->boolean;
+var x : integer;
+begin return defined(x); end;
+
+var f : function()->integer;
+begin
+    print(calc(2001)); print("\n");
+    print(identity()); print("\n");
+    print(references()); print("\n");
+    f := captured();
+    print(f()); print("\n");
+    print(f()); print("\n");
+    print(lazy()); print("\n");
+    print(recurse(30)); print("\n");
+    print(dispatch()); print("\n");
+    print(tailCaller()); print("\n");
+    print(boxedAcrossGC()); print("\n");
+    print(forSum(100)); print("\n");
+    print(nilLocal()); print("\n");
+end;

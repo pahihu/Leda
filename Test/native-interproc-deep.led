@@ -1,0 +1,19 @@
+include "std.led";
+function sum(n : integer, acc : integer)->integer;
+begin
+    if n = 0 then return acc;
+    return sum(n-1,acc+1);
+end;
+class Loop;
+    function count(n : integer, acc : real)->real;
+    begin
+        if n = 0 then return acc;
+        return self.count(n-1,acc+0.125);
+    end;
+end;
+var loop : Loop;
+begin
+    print(sum(20000,100+1)); print("\n");
+    loop := Loop();
+    print(loop.count(20000,1.25)); print("\n");
+end;

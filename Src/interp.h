@@ -13,6 +13,7 @@
 
 #ifndef interp_h
 #define interp_h
+#include "numeric.h"
 
 // -----------------------------------------------------------------------------
 ///  Types
@@ -184,7 +185,7 @@ struct expressionRecord
 
         struct      // genIntegerConstant
         {
-            int value;
+            LedaInt value;
         } i;
 
         struct      // genStringConstant
@@ -194,7 +195,7 @@ struct expressionRecord
 
         struct     // genRealConstant
         {
-            double value;
+            LedaReal value;
         } r;
 
         struct      // buildInstance
@@ -233,8 +234,8 @@ struct expressionRecord* lookupField
     char*
 );
 
-struct expressionRecord* integerConstant(int);
-struct expressionRecord* realConstant(double);
+struct expressionRecord* integerConstant(LedaInt);
+struct expressionRecord* realConstant(LedaReal);
 struct expressionRecord* stringConstant(char*);
 
 struct expressionRecord* generateFunctionCall
@@ -323,6 +324,8 @@ struct expressionRecord* genPatternMatch
 );
 
 void buildClassTable(struct symbolRecord*);
+
+void emitNative(struct symbolTableRecord*, struct statementRecord*, const char*, int, int);
 
 void beginInterpreter(struct symbolTableRecord*, struct statementRecord*);
 

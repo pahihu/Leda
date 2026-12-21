@@ -1,0 +1,18 @@
+include "std.led";
+var a : array[integer]; r : array[real]; i, j, sum : integer; total : real;
+begin
+    a := newArray[integer](1, 16);
+    r := newArray[real](1, 16);
+    sum := 0;
+    total := 0.0;
+    for i := 1 to 1000 do
+        for j := 1 to 16 do
+        begin
+            a.atPut(j, i+j+100);
+            r.atPut(j, (i+j).asReal()*0.5);
+            sum := sum + a.at(j);
+            total := total + r.at(j);
+        end;
+    print(sum); print("\n");
+    print(total); print("\n");
+end;

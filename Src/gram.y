@@ -38,6 +38,9 @@ struct symbolTableRecord* syms = 0;
 struct symbolTableRecord* globalSyms = 0;
 
 int justParse = 0;
+static const char* cOutput;
+static int initialMemorySize = 200000;
+static int initialStaticMemorySize = 800;
 
 void doInclude(char*);
 
@@ -52,7 +55,8 @@ int yylex (void);
     enum forms                  f;
     int                         i;
     struct list*                l;
-    double                      r;
+    LedaReal                    r;
+    LedaInt                     integer;
     struct statementRecord*     s;
     struct typeRecord*          t;
     struct symbolRecord*        y;
@@ -70,7 +74,8 @@ int yylex (void);
 %type <e> binaryExpression functionCall procedureCall
 %type <e> reference plusExpression timesExpression
 %type <f> storageForm
-%type <i> ICONSTANT IFkw RETURNkw WHILEkw FORkw
+%type <i> IFkw RETURNkw WHILEkw FORkw
+%type <integer> ICONSTANT
 %type <l> idlist typelist opttypelist
 %type <l> argumentList optexpressionList expressionList
 %type <l> typeArguments valueArguments
@@ -86,10 +91,11 @@ int yylex (void);
 program:
     declarations BEGINkw statements ENDkw SEMI
         {
-            if (justParse == 0)
-            {
+            if (cOutput)
+                emitNative(syms, genBody(syms, $3.first), cOutput,
+                           initialStaticMemorySize, initialMemorySize);
+            else if (justParse == 0)
                 beginInterpreter(syms, genBody(syms, $3.first));
-            }
         }
     ;
 
@@ -716,13 +722,20 @@ int main(int argc, char** argv)
     extern int displayOperators;
     extern int displayFunctions;
 
-    // Default values for memory management
-    int initialMemorySize = 200000;
-    int initialStaticMemorySize =  800;
 
     for (int i = 1; i < argc; i++)
     {
-        if (strcmp(argv[i], "-df") == 0)
+        if (strcmp(argv[i], "--word-size") == 0)
+        {
+            printf("%d\n", LEDA_WORD_BYTES);
+            return 0;
+        }
+        else if (strcmp(argv[i], "-C") == 0)
+        {
+            if (++i == argc) yyerror("-C requires an output C filename");
+            cOutput = argv[i];
+        }
+        else if (strcmp(argv[i], "-df") == 0)
         {
             displayFunctions = 1;
         }
@@ -771,6 +784,8 @@ int main(int argc, char** argv)
         }
         else
         {
+            if (cOutput && justParse) yyerror("-C cannot be combined with -p");
+            if (cOutput && !strcmp(cOutput, argv[i])) yyerror("C output must differ from input");
             openInputFile(argv[i]);
             gcinit(initialStaticMemorySize,initialMemorySize);
 

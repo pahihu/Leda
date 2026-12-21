@@ -21,6 +21,7 @@
 // -----------------------------------------------------------------------------
 
 extern int displayOperators;    // Set true to debug
+static int traceGC;
 
 
 // -----------------------------------------------------------------------------
@@ -63,6 +64,7 @@ struct ledaValue* rootStack[ROOTSTACKLIMIT];
 int rootTop = 0;
 struct ledaValue* globalContext;
 struct ledaValue* currentContext;
+GcStackFrame* gcStackFrames;
 
 
 // -----------------------------------------------------------------------------
@@ -78,6 +80,9 @@ void gcinit(int staticsz, int dynamicsz)
     {
         yyerror("invalid memory space size");
     }
+
+    const char* trace = getenv("LEDA_GC_TRACE");
+    traceGC = trace && strcmp(trace, "1") == 0;
 
     // Allocate the memory areas
     staticBase = (struct ledaValue*)calloc(staticsz, sizeof(struct ledaValue));
@@ -95,7 +100,7 @@ void gcinit(int staticsz, int dynamicsz)
     spaceSize = dynamicsz;
     memoryBase = spaceOne;
     memoryPointer = memoryTop = memoryBase + spaceSize;
-    if (displayOperators)
+    if (displayOperators || traceGC)
     {
         printf
         (
@@ -107,6 +112,7 @@ void gcinit(int staticsz, int dynamicsz)
         );
     }
     inSpaceOne = 1;
+    gcStackFrames = NULL;
 }
 
 
@@ -247,7 +253,7 @@ static struct ledaValue* gc_move(struct ledaValue* ptr)
 
 struct ledaValue* gcollect(int sz)
 {
-    if (displayOperators)
+    if (displayOperators || traceGC)
     {
         printf("doing gc\n");
     }
@@ -283,7 +289,12 @@ struct ledaValue* gcollect(int sz)
     {
         rootStack[i] = gc_move(rootStack[i]);
     }
-    if (displayOperators)
+    for (GcStackFrame* f = gcStackFrames; f; f = f->previous)
+    {
+        for (int i = (int)(f->object->size >> 2); i >= 0; --i)
+            f->object->data[i] = gc_move(f->object->data[i]);
+    }
+    if (displayOperators || traceGC)
     {
         printf("finished gc\n");
     }
@@ -337,4 +348,13 @@ struct ledaValue* gcalloc(int sz)
     memoryPointer -= (size_t)sz + 2;
     memoryPointer->size = (intptr_t)sz << 2;
     return memoryPointer;
+}
+
+// Report reserved arena bytes, not process RSS or live-object bytes.
+void gc_report(void)
+{
+    if (traceGC)
+        printf("gc reserved bytes %zu\n",
+               ((size_t)(staticTop - staticBase) + 2 * (size_t)spaceSize)
+               * sizeof(struct ledaValue));
 }

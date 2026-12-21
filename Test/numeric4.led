@@ -1,0 +1,39 @@
+{ Native 32-bit integers and single precision reals, including GC. }
+include "std.led";
+var
+    hi, lo, n, i : integer;
+    r : real;
+    a : array[integer];
+    b : array[real];
+function bump(byRef x : integer);
+begin x := x + 1; end;
+begin
+    hi := 2147483647;
+    lo := -2147483648;
+    print(hi); print("\n");
+    print(lo); print("\n");
+    print(hi + 1); print("\n");
+    print(lo - 1); print("\n");
+    print(hi * 2); print("\n");
+    print(lo / (-1)); print("\n");
+    print(4294967295); print("\n");
+    print(cfunction Leda_integer_not(hi)->integer); print("\n");
+    print(cfunction Leda_integer_and(lo, -1)->integer); print("\n");
+    print(cfunction Leda_integer_or(lo, 1)->integer); print("\n");
+    r := 16777217.0;
+    print(r.asInteger()); print("\n");
+    print((16777216.0 + 1.0).asInteger()); print("\n");
+    print((16777216.0 + 2.0).asInteger()); print("\n");
+    print((16777217).asReal().asInteger()); print("\n");
+    print((-12.75).asInteger()); print("\n");
+    print((-2147483648.0).asInteger()); print("\n");
+    a := [2147483647, -2147483648];
+    b := [16777217.0, 1.5];
+    n := lo;
+    for i := 1 to 2000 do bump(n);
+    print(n); print("\n");
+    print(a.at(1)); print("\n");
+    print(a.at(2)); print("\n");
+    print(b.at(1).asInteger()); print("\n");
+    print(b.at(2)); print("\n");
+end;

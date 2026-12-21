@@ -32,6 +32,7 @@
 #define memory_h
 
 #include <stdint.h>
+#include <stddef.h>
 
 // -----------------------------------------------------------------------------
 ///  ledaValue
@@ -50,8 +51,10 @@ struct ledaValue
 // If the result is less than memoryBase, then garbage collection
 // must take place
 
+#ifndef LEDA_GC_BOEHM
 extern struct ledaValue* memoryPointer;
 extern struct ledaValue* memoryBase;
+#endif
 
 // -----------------------------------------------------------------------------
 ///  Roots for the memory space
@@ -61,8 +64,24 @@ extern struct ledaValue* memoryBase;
 # define ROOTSTACKLIMIT 250
 extern struct ledaValue* rootStack[];
 extern int rootTop;
+static inline struct ledaValue* gc_pop_root(void)
+{
+    struct ledaValue* value = rootStack[--rootTop];
+#ifdef LEDA_GC_BOEHM
+    /* Inactive global slots would otherwise retain unreachable objects. */
+    rootStack[rootTop] = NULL;
+#endif
+    return value;
+}
 extern struct ledaValue* globalContext;
 extern struct ledaValue* currentContext;
+/* Nonmoving native activations are registered for their entire C lifetime.
+ * The collector must relocate their slots, not the activations themselves. */
+typedef struct GcStackFrame {
+    struct ledaValue* object;
+    struct GcStackFrame* previous;
+} GcStackFrame;
+extern GcStackFrame* gcStackFrames;
 
 
 // -----------------------------------------------------------------------------
@@ -70,10 +89,27 @@ extern struct ledaValue* currentContext;
 // -----------------------------------------------------------------------------
 
 void gcinit(int, int);
+void gc_report(void);
 struct ledaValue* gcollect(int);
 struct ledaValue* staticAllocate(int);
 
 struct ledaValue* gcalloc(int);
+
+#ifdef LEDA_GC_BOEHM
+int gc_can_allocate(size_t words);
+struct ledaValue* gcalloc_binary(int);
+#else
+static inline int gc_can_allocate(size_t words)
+{
+    return words <= (size_t)(memoryPointer - memoryBase);
+}
+static inline struct ledaValue* gcalloc_binary(int sz)
+{
+    struct ledaValue* value = gcalloc(sz);
+    value->size |= 2;
+    return value;
+}
+#endif
 
 int yyerror(char* s);
 

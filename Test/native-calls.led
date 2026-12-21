@@ -1,0 +1,84 @@
+{ Specialized numeric entries and boxed compatibility. }
+include "std.led";
+class unusualInteger of integer;
+    function plus(arg : integer)->integer;
+    begin return arg + 500; end;
+end;
+var order, remaining : integer;
+    saved : integer;
+    f : function(integer)->integer;
+
+function add(a : integer, b : integer)->integer;
+begin return a + b; end;
+function scale(a : real, b : real)->real;
+begin return (a + b) * 2.0; end;
+function mixed(a : integer, b : real)->real;
+begin return a.asReal() + b; end;
+function pass(a : integer)->integer;
+begin return a; end;
+function tick(a : integer)->integer;
+begin order := order * 10 + a; return a; end;
+function expose(a : integer)->integer;
+begin
+    saved := a;
+    if cfunction Leda_object_equals(a,a)->boolean then return a;
+    return 0;
+end;
+function aliasLocal(a : integer)->integer;
+var b : integer;
+begin
+    b := a;
+    if cfunction Leda_object_equals(a,b)->boolean then return b;
+    return 0;
+end;
+function recurse(n : integer)->integer;
+begin
+    if n = 0 then return 100;
+    return n + recurse(n - 1);
+end;
+function tail(a : integer)->integer;
+begin
+    if remaining = 0 then return a;
+    remaining := remaining - 1;
+    return tail(a);
+end;
+function hold(b : integer, a : integer)->integer;
+begin return a; end;
+function byref(byRef a : integer)->integer;
+begin a := a + 1; return a; end;
+function lazy(byName a : integer)->integer;
+begin return a + a; end;
+function captured(a : integer)->integer;
+var f : function()->integer;
+begin
+    f := function()->integer; begin return a; end;
+    return f();
+end;
+
+var x, y : integer;
+begin
+    print(add(100 + 1, 200 + 2) * 2); print("\n");
+    print(scale(1.25, 2.5) + mixed(3, 0.5)); print("\n");
+    order := 0;
+    print(add(tick(1), tick(2))); print("\n");
+    { The frontend stores this call's arguments in reverse source order. }
+    print(order); print("\n");
+    x := unusualInteger();
+    print(add(x, 2)); print("\n");
+    x := expose(100 + 23);
+    print(cfunction Leda_object_equals(x,saved)->boolean); print("\n");
+    y := aliasLocal(x);
+    print(cfunction Leda_object_equals(x,y)->boolean); print("\n");
+    print(aliasLocal(400+1)); print("\n");
+    f := pass;
+    y := f(x);
+    print(cfunction Leda_object_equals(x,y)->boolean); print("\n");
+    print(recurse(30)); print("\n");
+    remaining := 3000;
+    y := hold(tail(100 + 2), x);
+    print(cfunction Leda_object_equals(x,y)->boolean); print("\n");
+    print(remaining); print("\n");
+    print(byref(x)); print("\n");
+    print(lazy(x)); print("\n");
+    print(captured(400+2)); print("\n");
+end;

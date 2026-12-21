@@ -1,0 +1,25 @@
+{ Alternate between an inherited and overridden numeric entry. }
+include "std.led";
+class Worker;
+    function work(a : integer)->integer;
+    begin return a+1; end;
+end;
+class Derived of Worker;
+    function work(a : integer)->integer;
+    begin return a+2; end;
+end;
+var first, second : Worker;
+function relay(w : Worker, a : integer)->integer;
+begin return w.work(a); end;
+function run(limit : integer)->integer;
+var i, sum : integer;
+begin
+    sum := 0;
+    for i := 1 to limit do
+        sum := sum + relay(first,i+100) + relay(second,i+100);
+    return sum;
+end;
+begin
+    first := Worker(); second := Derived();
+    print(run(10000)); print("\n");
+end;
