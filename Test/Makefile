@@ -80,7 +80,7 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change native-interproc.ref native-interproc.log
 	@$(LC) --clp -m 1000 clp-search.led > clp-search.log
 	@diff --ignore-space-change clp-search.ref clp-search.log
-	@$(LC) --clp -m 10000 clp-domains-test.led > clp-domains.log
+	@$(LC) --clp -m 50000 clp-domains-test.led > clp-domains.log
 	@diff --ignore-space-change clp-domains.ref clp-domains.log
 	@sh ./clp-errors.sh $(LC)
 

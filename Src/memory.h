@@ -61,9 +61,16 @@ extern struct ledaValue* memoryBase;
 // -----------------------------------------------------------------------------
 //- These are traced down during memory management
 
-# define ROOTSTACKLIMIT 250
+/* Continuation-based CLP goals retain several roots per active choice point. */
+# define ROOTSTACKLIMIT 4096
 extern struct ledaValue* rootStack[];
 extern int rootTop;
+int yyerror(char* s);
+static inline void gc_push_root(struct ledaValue* value)
+{
+    if (rootTop >= ROOTSTACKLIMIT) yyerror("root stack overflow");
+    rootStack[rootTop++] = value;
+}
 static inline struct ledaValue* gc_pop_root(void)
 {
     struct ledaValue* value = rootStack[--rootTop];
@@ -110,9 +117,6 @@ static inline struct ledaValue* gcalloc_binary(int sz)
     return value;
 }
 #endif
-
-int yyerror(char* s);
-
 
 // -----------------------------------------------------------------------------
 #endif // memory_h

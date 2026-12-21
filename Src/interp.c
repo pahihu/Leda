@@ -326,7 +326,7 @@ static struct ledaValue* evaluateSpecial
     switch(index) {
         case 0:     // object equality
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -338,7 +338,7 @@ static struct ledaValue* evaluateSpecial
 
         case 1:     // string compare
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -357,7 +357,7 @@ static struct ledaValue* evaluateSpecial
 
         case 3:     // string concat
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -381,7 +381,7 @@ static struct ledaValue* evaluateSpecial
 
         case 4:     // integer equals
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -397,7 +397,7 @@ static struct ledaValue* evaluateSpecial
 
         case 5:     // integer add
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -409,7 +409,7 @@ static struct ledaValue* evaluateSpecial
 
         case 6:     // integer minus
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -421,7 +421,7 @@ static struct ledaValue* evaluateSpecial
 
         case 7:     // integer times
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -433,7 +433,7 @@ static struct ledaValue* evaluateSpecial
 
         case 8:     // integer division
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -450,7 +450,7 @@ static struct ledaValue* evaluateSpecial
 
         case 10:    // integer less
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -466,7 +466,7 @@ static struct ledaValue* evaluateSpecial
 
         case 11:    // integer or
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -478,7 +478,7 @@ static struct ledaValue* evaluateSpecial
 
         case 12:    // integer and
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
@@ -500,7 +500,7 @@ static struct ledaValue* evaluateSpecial
 
         case 15:        // allocate new object
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             NEXT_ARG();
             if (integerValue(a) < 0 || integerValue(a) > INT_MAX)
                 yyerror("object size out of range");
@@ -513,7 +513,7 @@ static struct ledaValue* evaluateSpecial
                 {
                     if (i > (result->size >> 2))
                         yyerror("too many object initializer values");
-                    rootStack[rootTop++] = result;
+                    gc_push_root(result);
                     a = EVAL_ARG();
                     result = gc_pop_root();
                     result->data[i++] = a;
@@ -524,7 +524,7 @@ static struct ledaValue* evaluateSpecial
 
         case 16:        // index at
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             undefCheck(1, a, "subscript base");
             NEXT_ARG();
             b = EVAL_ARG();
@@ -543,12 +543,12 @@ static struct ledaValue* evaluateSpecial
 
         case 17:    // index at put (evaluate base exactly once)
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             undefCheck(3, a, "subscript base");
             NEXT_ARG();
             b = EVAL_ARG();
             undefCheck(4, b, "subscript index");
-            rootStack[rootTop++] = b;
+            gc_push_root(b);
             {
                 struct ledaValue* c;
                 NEXT_ARG();
@@ -584,11 +584,11 @@ static struct ledaValue* evaluateSpecial
 
         case 20:    // string substring
             a = EVAL_ARG();
-            rootStack[rootTop++] = a;
+            gc_push_root(a);
             undefCheck(6, a, "substring base");
             NEXT_ARG();
             b = EVAL_ARG();
-            rootStack[rootTop++] = b;
+            gc_push_root(b);
             undefCheck(7, b, "substring start");
             {
                 NEXT_ARG();
@@ -788,7 +788,7 @@ static struct ledaValue* evaluateExpression
         case makeReference:
             arg = evaluateExpression(e->u.o.base);
             undefCheck(10, arg, e->u.a.symbol);
-            rootStack[rootTop++] = arg;
+            gc_push_root(arg);
             result = binaryValue(e->u.o.location);
             arg = gc_pop_root();
             result->data[0] = arg;
@@ -810,7 +810,7 @@ static struct ledaValue* evaluateExpression
                     undefCheck(11, arg,
                     e->u.a.left->u.a.symbol);
                 }
-                rootStack[rootTop++] = arg;
+                gc_push_root(arg);
                 result = evaluateExpression(e->u.a.right);
                 arg = gc_pop_root();
                 arg->data[e->u.a.left->u.o.location] = result;
@@ -818,7 +818,7 @@ static struct ledaValue* evaluateExpression
             else
             {
                 arg = evaluateExpression(e->u.a.left);
-                rootStack[rootTop++] = arg;
+                gc_push_root(arg);
                 result = evaluateExpression(e->u.a.right);
                 arg = gc_pop_root();
                 arg->data[0]->data[integerValue(arg)] = result;
@@ -834,7 +834,7 @@ static struct ledaValue* evaluateExpression
         case makeMethodContext:
             // get the context
             arg = evaluateExpression(e->u.o.base);
-            rootStack[rootTop++] = arg;
+            gc_push_root(arg);
             result = gcalloc(3);
             arg = gc_pop_root();
             undefCheck(12, arg, e->u.o.symbol);
@@ -861,7 +861,7 @@ static struct ledaValue* evaluateExpression
             }
             else
             {
-                rootStack[rootTop++] = result;
+                gc_push_root(result);
                 arg = evaluateExpression(e->u.l.context);
                 result = gc_pop_root();
                 undefCheck(14, arg, "<context>");
@@ -927,7 +927,7 @@ static struct ledaValue* evaluateExpression
                 // create the activation record
                 struct list* p = e->u.f.args;
 
-                rootStack[rootTop++] = context;
+                gc_push_root(context);
                 newContext = gcalloc(length(p) + 4);
                 context = gc_pop_root();
                 if (displayOperators)
@@ -944,7 +944,7 @@ static struct ledaValue* evaluateExpression
                 for (int i=4 ; p ; i++,p = p->next)
                 {
                     // tricky gc insurance
-                    rootStack[rootTop++] = newContext;
+                    gc_push_root(newContext);
                     arg = evaluateExpression
                     (
                         (struct expressionRecord*) p->value
@@ -989,7 +989,7 @@ static struct ledaValue* evaluateExpression
             }
 
             // then evaluate the statement
-            rootStack[rootTop++] = currentContext;
+            gc_push_root(currentContext);
             currentContext = arg->data[1];
             result = evaluateStatement((struct statementRecord*) arg->data[2]);
             currentContext = gc_pop_root();
@@ -1038,7 +1038,7 @@ static struct ledaValue* evaluateExpression
 
         case buildInstance:
             arg = evaluateExpression(e->u.n.table);
-            rootStack[rootTop++] = arg;
+            gc_push_root(arg);
             result = gcalloc(e->u.n.size);
             arg = gc_pop_root();
             undefCheck(20, arg, "build instance table");
@@ -1063,7 +1063,7 @@ static struct ledaValue* evaluateExpression
                     {
                         yyerror("filling instance too big\n");
                     }
-                    rootStack[rootTop++] = result;
+                    gc_push_root(result);
                     arg = evaluateExpression
                     (
                         (struct expressionRecord*)p->value
@@ -1092,7 +1092,7 @@ static struct ledaValue* evaluateExpression
             {
                 struct ledaValue* b = evaluateExpression(e->u.p.base);
                 undefCheck(30, b, "pattern base");
-                rootStack[rootTop++] = b;
+                gc_push_root(b);
                 struct ledaValue* a = evaluateExpression(e->u.p.class);
                 undefCheck(30, a, "pattern class");
                 b = gc_pop_root();
@@ -1108,8 +1108,8 @@ static struct ledaValue* evaluateExpression
                         int i = 2;
                         while (p)
                         {
-                            rootStack[rootTop++] = a;
-                            rootStack[rootTop++] = b;
+                            gc_push_root(a);
+                            gc_push_root(b);
                             arg = evaluateExpression
                             (
                                 (struct expressionRecord*) p->value
@@ -1302,7 +1302,7 @@ static struct ledaValue* evaluateStatement
                     // create the activation record
                     struct list* p = e->u.f.args;
 
-                    rootStack[rootTop++] = context;
+                    gc_push_root(context);
                     newContext = gcalloc(length(p) + 4);
                     context = gc_pop_root();
                     if (displayOperators)
@@ -1319,7 +1319,7 @@ static struct ledaValue* evaluateStatement
                     for (int i=4 ; p ; i++,p = p->next)
                     {
                         // tricky gc insurance
-                        rootStack[rootTop++] = newContext;
+                        gc_push_root(newContext);
                         struct ledaValue* arg = evaluateExpression
                         (
                             (struct expressionRecord*)p->value
@@ -1631,8 +1631,7 @@ void native_check_roots(void)
 }
 static void push(Value* v)
 {
-    native_check_roots();
-    rootStack[rootTop++] = v;
+    gc_push_root(v);
 }
 static Value* pop(void) { return gc_pop_root(); }
 static NativeNumber run_number(const NativeCode* boxed, NativeNumberCode numeric,

@@ -1,7 +1,7 @@
 include "std.led";
 include "clp-domains.led";
 
-const N := 5;
+const N := 8;
 var q : array[ClpInt];
     i, count : integer;
     x, young, old, adult, elder, working : ClpInterval;
@@ -28,7 +28,7 @@ begin
     for i := 1 to N do q.atPut(i, clpInt(1, N));
     count := 0;
     for queens(1) do count := count + 1;
-    print("5 queens " + count + "\n");
+    print("8 queens " + count + "\n");
     for i := 1 to N do print(q.at(i).size());
     print("\n");
 

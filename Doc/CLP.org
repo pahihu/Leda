@@ -63,8 +63,8 @@ analysis prevents scalar promotion of an address-taken slot.
 Leda, not in C:
 
 - =ClpInt=: finite integer domains, reversible removal and enumeration.
-  =clp-domains-test.led= prunes the remaining columns of a 5-queens
-  problem and obtains the independently known ten solutions.
+  =clp-domains-test.led= prunes the remaining columns of an 8-queens
+  problem and obtains the independently known 92 solutions.
 - =ClpInterval=: real interval intersection, reversible parent links
   for unified variables, and representative lookup. The age problem
   from the CLEDA paper gives [54,55], with bounds and aliases restored
@@ -86,6 +86,11 @@ Boolean values are not automatically evaluated in every polymorphic
 or generic context. Like the existing relation engine, search is
 depth-first and may be nonterminating; no fairness, tabling, automatic
 unification, or built-in real-arithmetic solver is provided.
+
+Deep continuation searches need additional live GC roots. The runtime
+root stack is bounded at 4096 entries (up from 250), and every internal
+root push checks its capacity before writing. This is not a guarantee of
+unbounded search depth.
 
 The regression suite runs both CLP examples against independent
 reference files in the interpreter and native C backend, plus forced
