@@ -1,0 +1,20 @@
+include "std.led";
+include "clp-linear.led";
+var s : LRStore;
+    x, y : LRExpr;
+    original : LRLink;
+    n : integer;
+begin
+    s := newLRStore(2); x := lrVar(s, 1); y := lrVar(s, 2);
+    if x+y = lrConst(s, 10.0) & x.between(0.0, 10.0) then begin
+        original := s.rows;
+        n := 0;
+        for x.bind(2.0) | y.bind(3.0) | x.bind(11.0) do begin
+            n := n+1;
+            print("branch " + x.bounds().asString() + " " + y.bounds().asString() + "\n");
+        end;
+        print("solutions " + n + "\n");
+        print("restored " + x.bounds().asString() + " " + y.bounds().asString() + "\n");
+        if ~(s.rows == original) then print("unexpected store mutation\n");
+    end;
+end;

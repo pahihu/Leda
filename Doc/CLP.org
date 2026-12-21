@@ -14,6 +14,7 @@ From =Test/= after =make=:
 ../platforms/linux/opt/lc --clp clp-search.led
 ../platforms/linux/opt/lc --clp clp-domains-test.led
 ../platforms/linux/opt/lc --clp clp-fd-test.led
+../platforms/linux/opt/lc --clp -m 100000 clp-linear-test.led
 ../platforms/linux/opt/lc --clp clp-syntax.led
 # The same frontend supports C99 output:
 ../platforms/linux/opt/lc --clp -C /tmp/clp.c clp-domains-test.led
@@ -124,6 +125,79 @@ end;
   72 four-colorings of the paper's five-region map, and all 92 eight-queen
   solutions using posted row and diagonal constraints.
 
+=Test/clp-linear.led= is a separate persistent linear-real constraint
+solver, implemented entirely in CLEDA. It uses Fourier-Motzkin elimination
+on sparse linear inequalities, not merely interval narrowing. For example:
+
+#+begin_src text
+include "std.led";
+include "clp-linear.led";
+var s : LRStore;
+    x, y : LRExpr;
+begin
+    s := newLRStore(2);
+    x := lrVar(s, 1); y := lrVar(s, 2);
+    if x+y = lrConst(s, 10.0) & x-y = lrConst(s, 2.0) then
+        print(x.bounds().asString() + " " + y.bounds().asString() + "\n");
+    // [6, 6] [4, 4]
+end;
+#+end_src
+
+- Create a store with a fixed number of variables (1 through 16).
+  =lrVar(s,i)= refers to variable i of that store; repeated calls with
+  the same index refer to the same mathematical variable.
+  =lrConst(s,v)= constructs a constant expression. Expressions support
+  addition and subtraction with another expression, multiplication and
+  division by a real constant, unary minus and =shift(k)= for addition
+  of a real constant. Multiplication of two variable expressions is not
+  supported.
+- =, <, <=, >, >= and <> post persistent constraints between expressions
+  of the same store. Equality posts two non-strict inequalities;
+  disequality searches two strict alternatives. =between(lo,hi)=
+  posts inclusive bounds and =bind(v)= posts an equality to a constant.
+  Negation, failure and backtracking undo constraint postings.
+- =bounds()= projects the entire current constraint system onto an
+  expression and returns =LRBounds=, with =hasLower=, =hasUpper=,
+  =lower=, =upper=, =lowerOpen= and =upperOpen=. Unbounded endpoints are
+  indicated by the presence flags, not by floating-point infinity values.
+  For example, the sum of two individually unbounded variables can be
+  fixed by an equation. Projection does not modify the store.
+- Each post constructs an immutable candidate row list and eliminates
+  variables to check feasibility before trailing the store's row pointer.
+  The original constraints stay active; a future post or projection
+  considers the whole system. No extra C primitive or solver-specific
+  runtime storage is needed.
+- The diagnostic =LRStore.status= after posting, and =LRBounds.status=
+  after projection, are 1 for success, 0 for inconsistent constraints,
+  and -1 for an invalid expression, incompatible store, arithmetic
+  failure or resource limit. A failed post leaves the previous graph
+  intact. The store diagnostic is intentionally not reversible and is
+  the result of the last attempted posting, not a property of the graph.
+  A -1 failure is *not* proof of unsatisfiability; inspect the diagnostic
+  before treating a failed branch as such. Fields of store, expression
+  and internal row/term objects are implementation state; do not mutate
+  them directly.
+- This is a bounded numerical solver, not exact CLP(R). The elimination
+  algorithm may grow exponentially; at most 512 nonconstant rows are
+  retained at any stage (including projection). Normal floating-point
+  rounding can change near-degenerate feasibility and endpoint results.
+  Nonfinite computations and multiplication/division underflow to zero
+  are rejected where checked; this does not guarantee sound results for
+  ill-conditioned or extreme-scale systems. Use moderate, well-scaled
+  coefficients. There are no nonlinear constraints, integer restrictions,
+  or objective optimization.
+- =clp-linear-test.led= exercises simultaneous equations, indirect
+  inequality propagation, strict endpoints, infeasibility, disjunctive
+  search, correlated projection, invalid input, and reversible
+  restoration. A smaller regression runs with forced garbage collection.
+  An optional independent exact-rational oracle checks feasible/infeasible
+  systems and projected bounds for 32 generated bounded models. Run from
+  =Test/= with Python 3 (no third-party packages):
+
+#+begin_src sh
+python3 clp-linear-check.py ../platforms/linux/opt/lc
+#+end_src
+
 These are deliberately small solvers, not a full general CLP(R) or CLP(FD)
 package. The finite-domain implementation uses explicit lists and whole
 graph scans, not compressed ranges, global constraints, or a work queue.
@@ -152,5 +226,5 @@ unbounded search depth.
 
 The regression suite runs the CLP examples and revised-syntax tests
 against independent reference files in the interpreter and native C
-backend. It also checks backtracking of a small finite-domain model
-under forced collection.
+backend. It also checks backtracking of small finite-domain and linear-real
+models under forced collection.

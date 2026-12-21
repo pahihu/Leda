@@ -1,0 +1,7 @@
+parse ok, starting execution
+branch [2, 2] [8, 8]
+branch [7, 7] [3, 3]
+solutions 2
+restored [0, 10] [0, 10]
+
+execution ended normally

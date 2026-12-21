@@ -78,7 +78,7 @@ pack:
 	    Test/README.org Test/Makefile Test/*.led Test/chap17input \
 	    Test/concordanceInput Test/ref Test/amd64.ref \
 	    Test/native-run.sh Test/native-benchmark.py Test/native-semantics.ref AGENTS.md \
-	    Test/clp-search.ref Test/clp-domains.ref Test/clp-errors.sh Test/clp-fd.ref Test/clp-fd-gc.ref Test/clp-syntax.ref \
+	    Test/clp-search.ref Test/clp-domains.ref Test/clp-errors.sh Test/clp-fd.ref Test/clp-fd-gc.ref Test/clp-syntax.ref Test/clp-linear.ref Test/clp-linear-gc.ref Test/clp-linear-check.py \
 	    Test/native-unbox.sh Test/native-unbox.ref \
 	    Test/native-locals.sh Test/native-locals.ref \
 	    Test/native-calls.sh Test/native-calls.ref \

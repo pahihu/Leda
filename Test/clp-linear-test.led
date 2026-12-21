@@ -1,0 +1,91 @@
+include "std.led";
+include "clp-linear.led";
+
+var s, other : LRStore;
+    x, y, z, t, p : LRExpr;
+    original : LRLink;
+    n, i : integer;
+
+begin
+    s := newLRStore(3);
+    x := lrVar(s, 1); y := lrVar(s, 2); z := lrVar(s, 3);
+    print("unbounded " + x.bounds().asString() + "\n");
+    if x+y = lrConst(s, 10.0) & x-y = lrConst(s, 2.0) & z = x*2.0 then
+        print("solution " + x.bounds().asString() + " " + y.bounds().asString()
+            + " " + z.bounds().asString() + "\n");
+    original := s.rows;
+    if z.bind(11.0) then print("unexpected solution\n")
+    else print("contradiction " + s.status + "\n");
+    if ~(original == s.rows) then print("unexpected store mutation\n");
+    print("retained " + z.bounds().asString() + "\n");
+    print("projection " + (x+y+z).bounds().asString() + "\n");
+    other := newLRStore(1);
+    if x = lrVar(other, 1) then print("unexpected mixed store\n")
+    else print("mixed store " + s.status + "\n");
+    if x/0.0 = y then print("unexpected division\n")
+    else print("invalid division " + s.status + "\n");
+
+    s := newLRStore(3);
+    x := lrVar(s, 1); y := lrVar(s, 2); z := lrVar(s, 3);
+    if x.between(0.0, 10.0) & y = x*2.0 & z = y.shift(1.0)
+       & z <= lrConst(s, 13.0) then
+        print("propagate " + x.bounds().asString() + " " + y.bounds().asString()
+            + " " + z.bounds().asString() + "\n");
+    original := s.rows;
+    n := 0;
+    for (z.bind(3.0) | z.bind(9.0) | z.bind(17.0)) do begin
+        n := n+1;
+        print("branch " + x.bounds().asString() + " " + y.bounds().asString() + "\n");
+    end;
+    print("branches " + n + " restored " + x.bounds().asString() + "\n");
+    if ~(original == s.rows) then print("unexpected store mutation\n");
+    if y > lrConst(s, 10.0) & x < lrConst(s, 6.0) then
+        print("open " + x.bounds().asString() + "\n");
+    if x.bind(5.0) | x.bind(6.0) then print("unexpected endpoint\n");
+    n := 0;
+    for x <> lrConst(s, 5.5) do begin
+        n := n+1; print("split " + x.bounds().asString() + "\n");
+    end;
+    print("splits " + n + " restored " + x.bounds().asString() + "\n");
+
+    s := newLRStore(3);
+    x := lrVar(s, 1); y := lrVar(s, 2); z := lrVar(s, 3);
+    if x < y & y <= z & z <= x then print("unexpected strict cycle\n")
+    else print("strict cycle rejected\n");
+    if defined(s.rows) then print("unexpected residual cycle\n");
+    if x+y <= lrConst(s, 1.0) & x-y <= lrConst(s, 1.0)
+       & x >= lrConst(s, 2.0) then print("unexpected linear conflict\n")
+    else print("linear conflict rejected\n");
+    if defined(s.rows) then print("unexpected residual conflict\n");
+    if (x-x).bind(0.0) then print("constant " + (x-x).bounds().asString() + "\n");
+    if (x-x).bind(1.0) then print("unexpected constant\n");
+
+    { Correlated unbounded variables must still have a fixed sum. }
+    s := newLRStore(2); x := lrVar(s, 1); y := lrVar(s, 2);
+    if x+y = lrConst(s, 10.0) then
+        print("correlation " + x.bounds().asString() + " "
+            + (x+y).bounds().asString() + "\n");
+    original := s.rows;
+    if ~(x.bind(3.0)) then print("unexpected negation\n");
+    if ~(original == s.rows) then print("unexpected negation mutation\n");
+    if x.bind(3.0) & y.bind(8.0) then print("unexpected conjunction\n");
+    if ~(original == s.rows) then print("unexpected conjunction mutation\n");
+    print("restored unbounded " + x.bounds().asString() + "\n");
+    if (x*0.0).bind(0.0) then print("zero scale " + (x*0.0).bounds().asString() + "\n");
+    p := x;
+    for i := 1 to 40 do p := p*10000000000.0;
+    if p = y then print("unexpected overflow\n")
+    else print("overflow " + s.status + "\n");
+    if x = lrVar(s, 3) then print("unexpected variable\n")
+    else print("invalid variable " + s.status + "\n");
+    other := newLRStore(17);
+    t := lrVar(other, 1);
+    if t.bind(1.0) then print("unexpected model size\n")
+    else print("model size " + other.status + "\n");
+
+    { Temperature conversion: 5 F = 9 C + 160, in scaled form to
+      avoid rounding the constant 9/5. }
+    s := newLRStore(2); x := lrVar(s, 1); y := lrVar(s, 2);
+    if y*5.0 = (x*9.0).shift(160.0) & x.bind(100.0) then
+        print("Fahrenheit " + y.bounds().asString() + "\n");
+end;

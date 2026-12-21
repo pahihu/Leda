@@ -1,0 +1,28 @@
+parse ok, starting execution
+unbounded (-inf, inf)
+solution [6, 6] [4, 4] [12, 12]
+contradiction 0
+retained [12, 12]
+projection [22, 22]
+mixed store -1
+invalid division -1
+propagate [0, 6] [0, 12] [1, 13]
+branch [1, 1] [2, 2]
+branch [4, 4] [8, 8]
+branches 2 restored [0, 6]
+open (5, 6)
+split (5, 5.5)
+split (5.5, 6)
+splits 2 restored (5, 6)
+strict cycle rejected
+linear conflict rejected
+constant [0, 0]
+correlation (-inf, inf) [10, 10]
+restored unbounded (-inf, inf)
+zero scale [0, 0]
+overflow -1
+invalid variable -1
+model size -1
+Fahrenheit [212, 212]
+
+execution ended normally

@@ -1,0 +1,369 @@
+{ A small, bounded linear real constraint solver for --clp.
+  Expressions and rows are immutable. Only the store's row-list pointer
+  is trailed. Fourier-Motzkin elimination decides feasibility and
+  projects an expression onto an interval, including open endpoints.
+  All arithmetic uses Leda reals; not an exact rational solver. }
+
+class LRTerm;
+var index : integer;
+    coefficient : real;
+    next : LRTerm;
+end;
+
+function lrFinite(x : real)->boolean;
+begin return x-x = 0.0; end;
+
+function lrTermsFinite(p : LRTerm)->boolean;
+begin
+    while defined(p) do begin
+        if ~lrFinite(p.coefficient) then return false;
+        p := p.next;
+    end;
+    return true;
+end;
+
+{ Detect overflow/nonfinite values and products that underflow to zero.
+  Ordinary rounding and nonzero subnormal results still use Leda reals. }
+function lrProductSafe(a, b : real)->boolean;
+var c : real;
+begin
+    c := a*b;
+    return lrFinite(c) & (c <> 0.0 | a = 0.0 | b = 0.0);
+end;
+
+function lrScaleSafe(p : LRTerm, k : real)->boolean;
+begin
+    while defined(p) do begin
+        if ~lrProductSafe(p.coefficient, k) then return false;
+        p := p.next;
+    end;
+    return true;
+end;
+
+{ Sorted sparse vectors with zero coefficients omitted. }
+function lrMerge(p, q : LRTerm, a, b : real)->LRTerm;
+var i : integer;
+    c : real;
+    rest : LRTerm;
+begin
+    if ~defined(p) & ~defined(q) then return NIL;
+    if ~defined(q) | (defined(p) & p.index < q.index) then begin
+        i := p.index; c := a*p.coefficient;
+        rest := lrMerge(p.next, q, a, b);
+    end else if ~defined(p) | q.index < p.index then begin
+        i := q.index; c := b*q.coefficient;
+        rest := lrMerge(p, q.next, a, b);
+    end else begin
+        i := p.index; c := a*p.coefficient + b*q.coefficient;
+        rest := lrMerge(p.next, q.next, a, b);
+    end;
+    if c = 0.0 then return rest;
+    return LRTerm(i, c, rest);
+end;
+
+function lrCoefficient(p : LRTerm, i : integer)->real;
+begin
+    while defined(p) do begin
+        if p.index = i then return p.coefficient;
+        if p.index > i then return 0.0;
+        p := p.next;
+    end;
+    return 0.0;
+end;
+
+function lrWithout(p : LRTerm, i : integer)->LRTerm;
+begin
+    if ~defined(p) then return NIL;
+    if p.index = i then return p.next;
+    if p.index > i then return p;
+    return LRTerm(p.index, p.coefficient, lrWithout(p.next, i));
+end;
+
+{ lhs <= rhs (strict: lhs < rhs). }
+class LRRow;
+var lhs : LRTerm;
+    rhs : real;
+    strict : boolean;
+end;
+
+class LRLink;
+var row : LRRow;
+    next : LRLink;
+end;
+
+{ status: 1 feasible; 0 inconsistent; -1 invalid/numeric/resource limit. }
+class LRSystem;
+var rows : LRLink;
+    count : integer;
+    status : integer;
+
+    function add(row : LRRow);
+    begin
+        if status <> 1 then return;
+        if ~lrFinite(row.rhs) | ~lrTermsFinite(row.lhs) then
+            status := -1
+        else if ~defined(row.lhs) then begin
+            if row.rhs < 0.0 | (row.strict & row.rhs = 0.0) then
+                status := 0;
+        end else if count >= 512 then
+            status := -1
+        else begin
+            rows := LRLink(row, rows); count := count+1;
+        end;
+    end;
+end;
+
+function lrSystem(rows : LRLink)->LRSystem;
+var s : LRSystem;
+begin
+    s := LRSystem(NIL, 0, 1);
+    while defined(rows) do begin
+        s.add(rows.row); rows := rows.next;
+    end;
+    return s;
+end;
+
+{ Pair positive and negative coefficients to eliminate variable i.
+  Multipliers are positive, so strictness is the disjunction of the
+  parent rows. Remove the pivot explicitly, avoiding a rounding residue. }
+function lrEliminate(s : LRSystem, i : integer)->LRSystem;
+var out : LRSystem;
+    p, positive, negative, q, r : LRLink;
+    a, b : real;
+    lhs, left, right : LRTerm;
+    strict : boolean;
+begin
+    if s.status <> 1 then return s;
+    out := LRSystem(NIL, 0, 1);
+    p := s.rows;
+    while defined(p) do begin
+        a := lrCoefficient(p.row.lhs, i);
+        if a > 0.0 then positive := LRLink(p.row, positive)
+        else if a < 0.0 then negative := LRLink(p.row, negative)
+        else out.add(p.row);
+        p := p.next;
+    end;
+    q := positive;
+    while defined(q) & out.status = 1 do begin
+        a := lrCoefficient(q.row.lhs, i);
+        r := negative;
+        while defined(r) & out.status = 1 do begin
+            b := -lrCoefficient(r.row.lhs, i);
+            left := lrWithout(q.row.lhs, i);
+            right := lrWithout(r.row.lhs, i);
+            if ~lrScaleSafe(left, b) | ~lrScaleSafe(right, a)
+               | ~lrProductSafe(b, q.row.rhs) | ~lrProductSafe(a, r.row.rhs)
+            then begin out.status := -1; return out; end;
+            lhs := lrMerge(left, right, b, a);
+            strict := q.row.strict | r.row.strict;
+            out.add(LRRow(lhs, b*q.row.rhs + a*r.row.rhs, strict));
+            r := r.next;
+        end;
+        q := q.next;
+    end;
+    return out;
+end;
+
+function lrReduce(s : LRSystem, n : integer)->LRSystem;
+var i : integer;
+begin
+    for i := 1 to n do begin
+        s := lrEliminate(s, i);
+        if s.status <> 1 then return s;
+    end;
+    return s;
+end;
+
+class LRBounds;
+var status : integer;
+    hasLower, hasUpper : boolean;
+    lower, upper : real;
+    lowerOpen, upperOpen : boolean;
+
+    function asString()->string;
+    var s : string;
+    begin
+        if status = 0 then return "empty";
+        if status = -1 then return "unavailable";
+        if lowerOpen | ~hasLower then s := "(" else s := "[";
+        if hasLower then s := s + lower else s := s + "-inf";
+        s := s + ", ";
+        if hasUpper then s := s + upper else s := s + "inf";
+        if upperOpen | ~hasUpper then return s + ")";
+        return s + "]";
+    end;
+end;
+
+function lrProject(s : LRSystem, i : integer)->LRBounds;
+var result : LRBounds;
+    p : LRLink;
+    a, v : real;
+begin
+    result := LRBounds(s.status, false, false, 0.0, 0.0, false, false);
+    if s.status <> 1 then return result;
+    p := s.rows;
+    while defined(p) do begin
+        a := lrCoefficient(p.row.lhs, i);
+        if a = 0.0 then begin result.status := -1; return result; end;
+        v := p.row.rhs / a;
+        if v = 0.0 then v := 0.0; { canonicalize signed zero }
+        if ~lrFinite(v) | (v = 0.0 & p.row.rhs <> 0.0) then begin result.status := -1; return result; end;
+        if a > 0.0 then begin
+            if ~result.hasUpper | v < result.upper then begin
+                result.hasUpper := true; result.upper := v;
+                result.upperOpen := p.row.strict;
+            end else if v = result.upper & p.row.strict then
+                result.upperOpen := true;
+        end else begin
+            if ~result.hasLower | v > result.lower then begin
+                result.hasLower := true; result.lower := v;
+                result.lowerOpen := p.row.strict;
+            end else if v = result.lower & p.row.strict then
+                result.lowerOpen := true;
+        end;
+        p := p.next;
+    end;
+    if result.hasLower & result.hasUpper then
+        if result.lower > result.upper |
+           (result.lower = result.upper & (result.lowerOpen | result.upperOpen))
+        then result.status := 0;
+    return result;
+end;
+
+class LRStore;
+var variables : integer;
+    rows : LRLink;
+    status : integer; { last posting diagnostic, deliberately not trailed }
+
+    function post(first, second : LRRow)->boolean;
+    var candidate : LRLink;
+        s : LRSystem;
+    begin
+        if variables < 1 | variables > 16 then begin status := -1; return false; end;
+        candidate := LRLink(first, rows);
+        if defined(second) then candidate := LRLink(second, candidate);
+        s := lrSystem(candidate);
+        candidate := s.rows; { discard constant tautologies, enforce input cap }
+        s := lrReduce(s, variables);
+        status := s.status;
+        if status <> 1 then return false;
+        rows <- candidate;
+        return true;
+    end;
+end;
+
+function newLRStore(n : integer)->LRStore;
+begin return LRStore(n, NIL, 1); end;
+
+class LRExpr;
+var store : LRStore;
+    terms : LRTerm;
+    bias : real;
+    valid : boolean;
+
+    function good()->boolean;
+    begin
+        return valid & defined(store) & lrFinite(bias) & lrTermsFinite(terms);
+    end;
+
+    function plus(other : LRExpr)->LRExpr;
+    var ok : boolean;
+    begin
+        ok := valid & other.valid & store == other.store;
+        return LRExpr(store, lrMerge(terms, other.terms, 1.0, 1.0),
+                      bias+other.bias, ok);
+    end;
+
+    function minus(other : LRExpr)->LRExpr;
+    var ok : boolean;
+    begin
+        ok := valid & other.valid & store == other.store;
+        return LRExpr(store, lrMerge(terms, other.terms, 1.0, -1.0),
+                      bias-other.bias, ok);
+    end;
+
+    function times(k : real)->LRExpr;
+    var ok : boolean;
+    begin
+        ok := good() & lrFinite(k) & lrScaleSafe(terms, k) & lrProductSafe(bias, k);
+        return LRExpr(store, lrMerge(terms, NIL, k, 0.0), bias*k, ok);
+    end;
+
+    function divide(k : real)->LRExpr;
+    begin
+        if k = 0.0 | ~lrFinite(k) then return LRExpr(store, NIL, 0.0, false);
+        return times(1.0/k);
+    end;
+
+    function negation()->LRExpr;
+    begin return times(-1.0); end;
+
+    function shift(k : real)->LRExpr;
+    begin return LRExpr(store, terms, bias+k, valid); end;
+
+    function compare(other : LRExpr, strict, equal, reverse : boolean)->boolean;
+    var d : LRExpr;
+        first, second : LRRow;
+    begin
+        if reverse then d := other.minus(self) else d := minus(other);
+        if ~d.good() then begin store.status := -1; return false; end;
+        first := LRRow(d.terms, -d.bias, strict);
+        if equal then second := LRRow(lrMerge(d.terms, NIL, -1.0, 0.0), d.bias, false);
+        return store.post(first, second);
+    end;
+
+    function equals(other : LRExpr)->boolean;
+    begin return compare(other, false, true, false); end;
+
+    function lessEqual(other : LRExpr)->boolean;
+    begin return compare(other, false, false, false); end;
+
+    function less(other : LRExpr)->boolean;
+    begin return compare(other, true, false, false); end;
+
+    function greaterEqual(other : LRExpr)->boolean;
+    begin return compare(other, false, false, true); end;
+
+    function greater(other : LRExpr)->boolean;
+    begin return compare(other, true, false, true); end;
+
+    { Disequality is a disjunction of two open half-spaces. }
+    function notEquals(other : LRExpr)->boolean;
+    begin return less(other) | greater(other); end;
+
+    function between(lo, hi : real)->boolean;
+    begin
+        return greaterEqual(LRExpr(store, NIL, lo, true))
+             & lessEqual(LRExpr(store, NIL, hi, true));
+    end;
+
+    function bind(v : real)->boolean;
+    begin return equals(LRExpr(store, NIL, v, true)); end;
+
+    function bounds()->LRBounds;
+    var s : LRSystem;
+        i : integer;
+        p : LRTerm;
+    begin
+        if ~good() | store.variables < 1 | store.variables > 16 then
+            return LRBounds(-1, false, false, 0.0, 0.0, false, false);
+        { Introduce a fresh projection variable t = expression; eliminate
+          original variables. Do not write to the persistent store. }
+        i := store.variables+1;
+        p := LRTerm(i, 1.0, NIL);
+        s := lrSystem(store.rows);
+        s.add(LRRow(lrMerge(p, terms, 1.0, -1.0), bias, false));
+        s.add(LRRow(lrMerge(p, terms, -1.0, 1.0), -bias, false));
+        return lrProject(lrReduce(s, store.variables), i);
+    end;
+end;
+
+function lrVar(s : LRStore, i : integer)->LRExpr;
+var ok : boolean;
+begin
+    ok := i >= 1 & i <= s.variables;
+    return LRExpr(s, LRTerm(i, 1.0, NIL), 0.0, ok);
+end;
+
+function lrConst(s : LRStore, v : real)->LRExpr;
+begin return LRExpr(s, NIL, v, true); end;
