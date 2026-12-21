@@ -24,11 +24,16 @@ SOURCES =	\
     interp.c	\
     native.c    \
     types.c	\
-    memory.c
+    $(GC_SOURCE)
 
 ###-----------------------------------------------------------------------------
 ### Name of executable
 ###-----------------------------------------------------------------------------
+ifeq ($(GC),boehm)
+GC_SOURCE = memory_boehm.c
+else
+GC_SOURCE = memory.c
+endif
 PRODUCT = lc
 
 ###-----------------------------------------------------------------------------
@@ -50,7 +55,7 @@ postbuild: native-runtime
 $(OBJDIR)/native-runtime.o: interp.c interp.h lc.h memory.h native_runtime.h numeric.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -DLEDA_NATIVE_RUNTIME -c interp.c -o $@
 
-$(NATIVE_LIBRARY): $(OBJDIR)/native-runtime.o $(OBJDIR)/memory.c.o
+$(NATIVE_LIBRARY): $(OBJDIR)/native-runtime.o $(OBJDIR)/$(GC_SOURCE).o
 	$(AR) rcs $@ $^
 	$(RANLIB) $@
 

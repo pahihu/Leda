@@ -72,7 +72,7 @@ pack:
 	    Makefile .gitignore COPYING README.org index.org \
 	    Make \
 	    Src/Makefile Src/gram.y Src/lexer.l Src/*.c Src/*.h \
-	    Doc/Makefile Doc/ReleaseNotes.org Doc/NativeRelease.org \
+	    Doc/Makefile Doc/ReleaseNotes.org Doc/NativeRelease.org Doc/BoehmBenchmark.csv \
 	    Doc/cprog.sty Doc/refmanual.tex Doc/grammar.tex Doc/std.tex \
 	    Doc/trouble.tex \
 	    Test/README.org Test/Makefile Test/*.led Test/chap17input \
@@ -83,7 +83,7 @@ pack:
 	    Test/native-calls.sh Test/native-calls.ref \
 	    Test/native-arrays.sh Test/native-arrays.ref Test/native-array-storage.c \
 	    Test/native-fields.sh Test/native-fields.ref Test/native-field-storage.c \
-	    Test/native-interproc.sh Test/native-interproc.ref Test/native-interproc-runtime.c Test/native-interproc-deep.ref \
+	    Test/native-interproc.sh Test/native-interproc.ref Test/native-interproc-runtime.c Test/native-gc-runtime.c Test/native-interproc-deep.ref \
 	    Test/numeric-errors.sh Test/native-real-bits.sh Test/numeric4.ref Test/numeric8.ref \
 	    Test/ref64 Test/amd64-64.ref
 

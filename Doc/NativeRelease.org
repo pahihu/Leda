@@ -4,8 +4,8 @@
   The C99 backend now supports numeric expressions, private numeric locals,
   guarded numeric parameters and results, adaptive array backing, numeric
   object fields and interprocedural scalar transfers. All optimizations
-  retain the boxed calling convention and the moving collector for general
-  objects. The array and field sidecars are private implementation details.
+  retain the boxed calling convention and support the default moving
+  collector for general objects. The array and field sidecars are private implementation details.
   The interpreter remains available; generated C is not an interpreter.
 
   The tuned backend exposes small scalar operations and method guards to
@@ -179,3 +179,103 @@
   retained. This checklist describes a candidate, not an already tagged
   release. The source archive includes the licence, source README, build
   files, regression inputs and benchmark driver; it excludes build products.
+
+* Optional Boehm-Demers-Weiser collector
+
+  The original exact two-space collector remains the default. Build an
+  independent nonmoving conservative collector variant with =make GC=boehm=.
+  It requires the BDWGC development package (e.g. =libgc-dev= on Debian,
+  =brew install bdw-gc= on macOS, or the appropriate =gc= package for the
+  MSYS/MinGW compiler's architecture). The build uses =pkg-config bdw-gc=
+  if available; override =BOEHM_CFLAGS= and =BOEHM_LIBS= for custom installs.
+
+  #+BEGIN_SRC sh
+  make GC=copying
+  make GC=boehm
+  make GC=boehm test
+  make GC=boehm test-native
+  make GC=boehm test-gc
+  #+END_SRC
+
+  The Boehm objects, compiler and runtime archive reside in
+  =platforms/<host>/opt-boehm=, or =<target>-boehm= for other targets.
+  Native applications must link the matching archive with the Boehm library,
+  after the generated C and archive (e.g. =-lgc=). On MSYS, use the same
+  BUILDENV, compiler, word width and compatible GC library for every step.
+
+  Boehm scans the native stack and registers and uses traced uncollectable
+  storage for the static arena. Binary objects use a typed allocation that
+  traces only their class/reference-target slot, not numerical words or
+  sidecar data. Explicit roots and activation-frame lifetime checks remain
+  in place for compatibility with the copying collector; inactive root
+  slots are cleared for Boehm. Nonmoving collection does not make an
+  escaping C-stack activation valid after return. Existing escape analysis
+  and stack-frame size bounds remain necessary.
+
+  =-m= specifies words per semispace for copying, but only a minimum
+  initial heap reservation for Boehm, which can expand its heap. The static
+  Leda arena keeps its original size limit. Boehm's free-byte estimate
+  controls opportunistic numeric sidecars; it is not a guarantee of
+  allocation without collection. Thus equal =-m= values do not impose
+  equal memory limits. =LEDA_GC_STRESS=1= forces a collection every 32
+  managed allocations in Boehm for testing (not for performance runs).
+  =LEDA_GC_TRACE=1= prints collection events and the final total heap/arena
+  reservation, including static storage. This is not live bytes or RSS.
+
+  Example comparison from the repository root (adjust paths for MSYS/macOS):
+
+  #+BEGIN_SRC sh
+  make benchmark-native BENCH_ARGS="--compare boehm=$PWD/platforms/linux/opt-boehm --compare-ldflags boehm=-lgc --compare-interpreters --repeats 7 --warmups 2 --batch 2 --csv ../../boehm-benchmark.csv"
+  #+END_SRC
+
+  If linking needs multiple flags, quote the entire NAME=FLAGS argument
+  within BENCH_ARGS. The CSV includes all four execution modes, GC counts,
+  final reserved heap/arena bytes, sample timings and output digests.
+  Collection tracing is separate from timing; forced-GC stress is disabled
+  in both measurement modes.
+
+** Linux AMD64 collector comparison (BDWGC 8.2.8)
+
+   GCC 14.2.0, -O2, AMD EPYC 9V74 shared Linux host, 64-bit words,
+   7 samples after 2 warm-ups, 2 executions per sample. All 64 rows
+   (eight workloads, two requests, four execution modes) matched
+   the copying interpreter's output, including separate trace runs.
+   The full timings, counts, reservations and hashes are in
+   [[file:BoehmBenchmark.csv][BoehmBenchmark.csv]].
+
+   | Request words | Workload | Copy native ms | Boehm native ms | Copy interp ms | Boehm interp ms | Copy native GC | Boehm native GC |
+   |---------------+----------+----------------+-----------------+----------------+-----------------+----------------+-----------------|
+   | 1000 | locals | 30.42 | 59.39 | 78.05 | 142.67 | 9374 | 503 |
+   | 1000 | dense-array | 7.84 | 10.36 | 39.91 | 59.94 | 720 | 35 |
+   | 1000 | sparse-array | 5.55 | 6.89 | 24.45 | 39.44 | 444 | 23 |
+   | 1000 | array-offset | 5.35 | 8.65 | 23.88 | 40.11 | 721 | 29 |
+   | 1000 | fields | 4.08 | 7.64 | 9.01 | 13.33 | 625 | 34 |
+   | 1000 | calls | 2.97 | 4.19 | 6.08 | 10.89 | 312 | 17 |
+   | 1000 | dispatch | 3.54 | 5.91 | 8.23 | 12.65 | 468 | 24 |
+   | 1000 | boxed | 22.79 | 44.23 | 37.53 | 68.36 | 5454 | 294 |
+   | 200000 | locals | 33.35 | 58.27 | 81.28 | 135.94 | 43 | 54 |
+   | 200000 | dense-array | 10.23 | 11.21 | 36.13 | 55.69 | 2 | 3 |
+   | 200000 | sparse-array | 5.55 | 7.08 | 22.11 | 34.45 | 1 | 2 |
+   | 200000 | array-offset | 5.79 | 7.32 | 20.73 | 34.23 | 2 | 3 |
+   | 200000 | fields | 4.86 | 7.42 | 10.46 | 13.69 | 2 | 3 |
+   | 200000 | calls | 3.50 | 4.64 | 6.94 | 10.20 | 1 | 1 |
+   | 200000 | dispatch | 4.45 | 5.54 | 8.10 | 11.83 | 2 | 2 |
+   | 200000 | boxed | 19.59 | 38.69 | 35.74 | 58.50 | 24 | 32 |
+
+   Native Boehm elapsed time is 1.61x and 1.41x copying (geometric mean
+   over the eight workloads for the 1000 and 200000 word requests),
+   respectively. Interpreter ratios are 1.65x and 1.53x. Boehm is slower
+   in every measured workload despite many fewer collections with the
+   small heap request. For the larger request the collection counts
+   generally converge; the local/boxed allocation workloads remain slower.
+
+   The final native copying arena reservation is 22,400 bytes for the
+   small request versus 196,608 bytes for Boehm (about 8.8x). For the
+   larger request the corresponding reservations are 3,206,400 and
+   1,597,440 bytes. These values include static Leda storage and are not
+   peak RSS, live bytes, or equal memory caps; Boehm uses one growable
+   heap while the copying collector reserves two fixed spaces. Timings
+   include process startup and DLL/shared-library initialization.
+   Retain copying as the default. Boehm is useful for experimentation,
+   nonmoving references and heap growth, but this implementation is not
+   a performance upgrade for the tested workloads.

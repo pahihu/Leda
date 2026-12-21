@@ -186,7 +186,7 @@ static struct ledaValue* binaryValue(LedaInt i)
     }
     else
     {
-        result = gcalloc(2);
+        result = gcalloc_binary(2);
     }
     result->size = 10; // 2 << 2 + 02
     memset(&result->data[2], 0, sizeof(result->data[2]));
@@ -259,8 +259,7 @@ static struct ledaValue* newIntegerConstant(LedaInt i)
 // Real values occupy one word: single precision on 32-bit, double on 64-bit.
 static struct ledaValue* newRealConstant(LedaReal r)
 {
-    struct ledaValue* result = gcalloc(2);
-    result->size |= 02; // turn on binary flag
+    struct ledaValue* result = gcalloc_binary(2);
     result->data[0] = realClass;
     result->data[1] = globalContext;
     memset(&result->data[2], 0, sizeof(result->data[2]));
@@ -286,7 +285,7 @@ static struct ledaValue* newStringConstant(char* p)
     }
     else
     {
-        result = gcalloc(2);
+        result = gcalloc_binary(2);
     }
     result->size = 10; // 2 << 2 + 02
     result->data[0] = stringClass;
@@ -330,7 +329,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             if (a == b)
                 result = trueObject;
             else
@@ -342,7 +341,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             result = newIntegerConstant
             (
                 strcmp((char*) a->data[2],
@@ -361,7 +360,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             {
                 char* buffer =
                     (char*)malloc
@@ -385,7 +384,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             if (integerValue(a) == integerValue(b))
             {
                 result = trueObject;
@@ -401,7 +400,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             result = newIntegerConstant
             (
                 wrappedInteger((LedaUInt)integerValue(a) + (LedaUInt)integerValue(b))
@@ -413,7 +412,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             result = newIntegerConstant
             (
                 wrappedInteger((LedaUInt)integerValue(a) - (LedaUInt)integerValue(b))
@@ -425,7 +424,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             result = newIntegerConstant
             (
                 wrappedInteger((LedaUInt)integerValue(a) * (LedaUInt)integerValue(b))
@@ -437,7 +436,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             result = newIntegerConstant(integerDivide(integerValue(a), integerValue(b)));
             break;
 
@@ -454,7 +453,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             if (integerValue(a) < integerValue(b))
             {
                 result = trueObject;
@@ -470,7 +469,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             result = newIntegerConstant
             (
                 integerValue(a) | integerValue(b)
@@ -482,7 +481,7 @@ static struct ledaValue* evaluateSpecial
             rootStack[rootTop++] = a;
             NEXT_ARG();
             b = EVAL_ARG();
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             result = newIntegerConstant
             (
                 integerValue(a) & integerValue(b)
@@ -506,7 +505,7 @@ static struct ledaValue* evaluateSpecial
             if (integerValue(a) < 0 || integerValue(a) > INT_MAX)
                 yyerror("object size out of range");
             result = gcalloc((int)integerValue(a));
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
             // now fill in any argument values
             {
                 int i = 0;
@@ -516,7 +515,7 @@ static struct ledaValue* evaluateSpecial
                         yyerror("too many object initializer values");
                     rootStack[rootTop++] = result;
                     a = EVAL_ARG();
-                    result = rootStack[--rootTop];
+                    result = gc_pop_root();
                     result->data[i++] = a;
                     NEXT_ARG();
                 }
@@ -530,7 +529,7 @@ static struct ledaValue* evaluateSpecial
             NEXT_ARG();
             b = EVAL_ARG();
             undefCheck(2, b, "subscript index");
-            a = rootStack[--rootTop];
+            a = gc_pop_root();
 #ifdef LEDA_NATIVE_RUNTIME
             if (integerValue(b) < 0 || integerValue(b) > native_vector_size(a))
                 yyerror("object subscript out of range");
@@ -554,8 +553,8 @@ static struct ledaValue* evaluateSpecial
                 struct ledaValue* c;
                 NEXT_ARG();
                 c = EVAL_ARG();
-                b = rootStack[--rootTop];
-                a = rootStack[--rootTop];
+                b = gc_pop_root();
+                a = gc_pop_root();
 #ifdef LEDA_NATIVE_RUNTIME
                 if (integerValue(b) < 0 || integerValue(b) > native_vector_size(a))
                     yyerror("object subscript out of range");
@@ -596,8 +595,8 @@ static struct ledaValue* evaluateSpecial
                 struct ledaValue* c = EVAL_ARG();
                 undefCheck(8, c, "substring length");
                 LedaInt count = integerValue(c);
-                b = rootStack[--rootTop];
-                a = rootStack[--rootTop];
+                b = gc_pop_root();
+                a = gc_pop_root();
                 LedaInt start = integerValue(b);
                 const char* q = (const char*)a->data[2];
                 size_t len = strlen(q);
@@ -791,7 +790,7 @@ static struct ledaValue* evaluateExpression
             undefCheck(10, arg, e->u.a.symbol);
             rootStack[rootTop++] = arg;
             result = binaryValue(e->u.o.location);
-            arg = rootStack[--rootTop];
+            arg = gc_pop_root();
             result->data[0] = arg;
             break;
 
@@ -813,7 +812,7 @@ static struct ledaValue* evaluateExpression
                 }
                 rootStack[rootTop++] = arg;
                 result = evaluateExpression(e->u.a.right);
-                arg = rootStack[--rootTop];
+                arg = gc_pop_root();
                 arg->data[e->u.a.left->u.o.location] = result;
             }
             else
@@ -821,7 +820,7 @@ static struct ledaValue* evaluateExpression
                 arg = evaluateExpression(e->u.a.left);
                 rootStack[rootTop++] = arg;
                 result = evaluateExpression(e->u.a.right);
-                arg = rootStack[--rootTop];
+                arg = gc_pop_root();
                 arg->data[0]->data[integerValue(arg)] = result;
             }
             if (displayOperators)
@@ -837,7 +836,7 @@ static struct ledaValue* evaluateExpression
             arg = evaluateExpression(e->u.o.base);
             rootStack[rootTop++] = arg;
             result = gcalloc(3);
-            arg = rootStack[--rootTop];
+            arg = gc_pop_root();
             undefCheck(12, arg, e->u.o.symbol);
             undefCheck(13, arg->data[0], "method table");
             if (displayOperators)
@@ -864,7 +863,7 @@ static struct ledaValue* evaluateExpression
             {
                 rootStack[rootTop++] = result;
                 arg = evaluateExpression(e->u.l.context);
-                result = rootStack[--rootTop];
+                result = gc_pop_root();
                 undefCheck(14, arg, "<context>");
             }
             if (displayOperators)
@@ -930,7 +929,7 @@ static struct ledaValue* evaluateExpression
 
                 rootStack[rootTop++] = context;
                 newContext = gcalloc(length(p) + 4);
-                context = rootStack[--rootTop];
+                context = gc_pop_root();
                 if (displayOperators)
                 {
                     printf
@@ -950,7 +949,7 @@ static struct ledaValue* evaluateExpression
                     (
                         (struct expressionRecord*) p->value
                     );
-                    newContext = rootStack[--rootTop];
+                    newContext = gc_pop_root();
                     newContext->data[i] = arg;
                     if (displayOperators)
                     {
@@ -993,7 +992,7 @@ static struct ledaValue* evaluateExpression
             rootStack[rootTop++] = currentContext;
             currentContext = arg->data[1];
             result = evaluateStatement((struct statementRecord*) arg->data[2]);
-            currentContext = rootStack[--rootTop];
+            currentContext = gc_pop_root();
             break;
 
         case evalReference:
@@ -1041,7 +1040,7 @@ static struct ledaValue* evaluateExpression
             arg = evaluateExpression(e->u.n.table);
             rootStack[rootTop++] = arg;
             result = gcalloc(e->u.n.size);
-            arg = rootStack[--rootTop];
+            arg = gc_pop_root();
             undefCheck(20, arg, "build instance table");
             result->data[0] = arg;
             result->data[1] = globalContext;
@@ -1069,7 +1068,7 @@ static struct ledaValue* evaluateExpression
                     (
                         (struct expressionRecord*)p->value
                     );
-                    result = rootStack[--rootTop];
+                    result = gc_pop_root();
                     result->data[i] = arg;
                     if (displayOperators)
                     {
@@ -1096,7 +1095,7 @@ static struct ledaValue* evaluateExpression
                 rootStack[rootTop++] = b;
                 struct ledaValue* a = evaluateExpression(e->u.p.class);
                 undefCheck(30, a, "pattern class");
-                b = rootStack[--rootTop];
+                b = gc_pop_root();
                 // get the class of the value
                 arg = b->data[0];
                 result = falseObject;
@@ -1115,8 +1114,8 @@ static struct ledaValue* evaluateExpression
                             (
                                 (struct expressionRecord*) p->value
                             );
-                            b = rootStack[--rootTop];
-                            a = rootStack[--rootTop];
+                            b = gc_pop_root();
+                            a = gc_pop_root();
                             arg->data[0]->data[integerValue(arg)] =
                                 b->data[i++];
                             p = p->next;
@@ -1305,7 +1304,7 @@ static struct ledaValue* evaluateStatement
 
                     rootStack[rootTop++] = context;
                     newContext = gcalloc(length(p) + 4);
-                    context = rootStack[--rootTop];
+                    context = gc_pop_root();
                     if (displayOperators)
                     {
                         printf
@@ -1325,7 +1324,7 @@ static struct ledaValue* evaluateStatement
                         (
                             (struct expressionRecord*)p->value
                         );
-                        newContext = rootStack[--rootTop];
+                        newContext = gc_pop_root();
                         newContext->data[i] = arg;
                         if (displayOperators)
                         {
@@ -1542,6 +1541,7 @@ void beginInterpreter
     a = evaluateStatement(firstStatement);
 
     printf("\nexecution ended normally\n");
+    gc_report();
 }
 
 
@@ -1634,7 +1634,7 @@ static void push(Value* v)
     native_check_roots();
     rootStack[rootTop++] = v;
 }
-static Value* pop(void) { return rootStack[--rootTop]; }
+static Value* pop(void) { return gc_pop_root(); }
 static NativeNumber run_number(const NativeCode* boxed, NativeNumberCode numeric,
                                NativeNumber* params)
 {
@@ -1672,6 +1672,7 @@ void native_start(const NativeCode* entry)
     printf("parse ok, starting execution\n");
     run(entry);
     printf("\nexecution ended normally\n");
+    gc_report();
 }
 Value* native_int(LedaInt n) { return newIntegerConstant(n); }
 Value* native_real(LedaReal n) { return newRealConstant(n); }
@@ -1801,9 +1802,8 @@ static void vector_store(Value* v, int index, NativeNumber n)
         /* Do not introduce a collection or an out-of-memory failure solely
          * to create a shadow on an already crowded heap. Box in that case. */
         if (words <= INT_MAX && words <= (size_t)(INTPTR_MAX >> 2) &&
-            words + 2 <= (size_t)(memoryPointer - memoryBase)) {
-            payload = gcalloc((int)words);
-            payload->size |= 2;
+            gc_can_allocate(words + 2)) {
+            payload = gcalloc_binary((int)words);
             v->data[payload_slot] = payload;
         }
     }
@@ -1826,7 +1826,7 @@ Value* native_vector_allocate(NativeExpr size, NativeNumberExpr const* values)
     if (n < 0 || n > INT_MAX) yyerror("object size out of range");
     Value* v;
     if (n <= INT_MAX - 2 && n <= (INTPTR_MAX >> 2) - 2 &&
-        (size_t)n + 4 <= (size_t)(memoryPointer - memoryBase)) {
+        gc_can_allocate((size_t)n + 4)) {
         v = gcalloc((int)n + 2);
         v->data[v->size >> 2] = &vector_marker;
     } else v = gcalloc((int)n);
@@ -2387,7 +2387,7 @@ Value* native_field_instance(NativeExpr table, const NativeFieldLayout* layout,
     int size = layout->size;
     Value* obj;
     if (size <= INT_MAX - 3 && size <= (INTPTR_MAX >> 2) - 3 &&
-        (size_t)size + 5 <= (size_t)(memoryPointer - memoryBase)) {
+        gc_can_allocate((size_t)size + 5)) {
         obj = gcalloc(size + 3);
         obj->data[size + 3] = &field_marker;
         obj->data[size + 1] = (Value*)layout;

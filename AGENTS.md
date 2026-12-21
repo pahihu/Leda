@@ -106,7 +106,11 @@
   binary payload or expose static metadata as Leda objects.
 - `Src/interp.c` shares value constructors and C primitives between the
   interpreter and the parser-free runtime (compiled with
-  `LEDA_NATIVE_RUNTIME`). `Src/memory.c` is the common moving collector.
+  `LEDA_NATIVE_RUNTIME`). `Src/memory.c` is the default common moving collector.
+  `Src/memory_boehm.c` is an optional nonmoving collector; keep it in
+  a separate build directory, trace the static arena and binary reference
+  targets, and clear inactive explicit root slots. Keep moving-collector
+  root discipline and frame escape checks in shared runtime code.
   Values that survive allocating calls must be rooted; reload moved
   pointers after allocation. Preserve argument evaluation order and
   by-name/by-reference semantics. Never cast C function pointers to

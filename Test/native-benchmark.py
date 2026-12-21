@@ -67,9 +67,11 @@ def trace_output(output):
     # immediately after a printed value without a trailing newline.
     count = output.count(b"finished gc\n")
     filtered = output.replace(b"doing gc\n", b"").replace(b"finished gc\n", b"")
+    reserved = next((int(line.split()[-1]) for line in filtered.splitlines()
+                     if line.startswith(b"gc reserved bytes ")), None)
     filtered = b"".join(line for line in filtered.splitlines(keepends=True)
-                        if not line.startswith(b"space one "))
-    return count, filtered
+                        if not line.startswith((b"space one ", b"boehm heap ", b"gc reserved bytes ")))
+    return count, reserved, filtered
 
 
 def main():
@@ -78,6 +80,11 @@ def main():
                         help="current platforms/<host>/<target> directory")
     parser.add_argument("--compare", action="append", default=[], metavar="NAME=BUILD_DIR",
                         help="additional built checkout, same host/word width")
+    parser.add_argument("--compare-ldflags", action="append", default=[],
+                        metavar="NAME=FLAGS",
+                        help="override linker flags for a comparison build")
+    parser.add_argument("--compare-interpreters", action="store_true",
+                        help="also time the interpreter of each comparison build")
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--cflags", default="-O2")
     parser.add_argument("--ldflags", default="")
@@ -100,14 +107,21 @@ def main():
     cc, cflags, ldflags = map(shlex.split, (args.cc, args.cflags, args.ldflags))
     env = os.environ.copy()
     env.pop("LEDA_GC_TRACE", None)
+    env.pop("LEDA_GC_STRESS", None)
     trace_env = dict(env, LEDA_GC_TRACE="1")
     builds = {"native": (args.build_dir.resolve(), TEST.parent / "Src")}
     for item in args.compare:
         name, sep, path = item.partition("=")
-        if not sep or not name or not path or name in builds or name == "interp":
+        if not sep or not name or not path or name in builds or name.startswith("interp"):
             parser.error("--compare must be a unique NAME=BUILD_DIR")
         build = Path(path).resolve()
         builds[name] = (build, build.parents[2] / "Src")
+    compare_flags = {}
+    for item in args.compare_ldflags:
+        name, sep, flags = item.partition("=")
+        if not sep or name == "native" or name not in builds or name in compare_flags:
+            parser.error("--compare-ldflags must name a unique comparison build")
+        compare_flags[name] = shlex.split(flags)
     widths = {}
     for name, (build, include) in builds.items():
         lc = build / ("lc" + args.exe)
@@ -122,7 +136,7 @@ def main():
     print(f"repeats={args.repeats}, warmups={args.warmups}, batch={args.batch}, "
           "timing excludes C generation/linking and GC tracing", flush=True)
     print(f"{'heap':>7} {'workload':<13} {'mode':<12} {'median ms':>10} "
-          f"{'min ms':>9} {'max ms':>9} {'GC':>8} {'exe bytes':>10}", flush=True)
+          f"{'min ms':>9} {'max ms':>9} {'GC':>8} {'heap bytes':>11} {'exe bytes':>10}", flush=True)
     records = []
     with tempfile.TemporaryDirectory(prefix="leda-bench-") as directory:
         temp = Path(directory)
@@ -137,6 +151,11 @@ def main():
                 commands = {"interp": interpreter}
                 measures = {"interp": (None, None, None)}
                 for index, (name, (build, include)) in enumerate(builds.items()):
+                    if args.compare_interpreters and name != "native":
+                        interp_name = "interp-" + name
+                        commands[interp_name] = runner + [str(build / ("lc" + args.exe)),
+                                                           "-m", str(heap), source]
+                        measures[interp_name] = (None, None, None)
                     generated = temp / f"case{index}.c"
                     binary = temp / f"case{index}{args.exe}"
                     lc = build / ("lc" + args.exe)
@@ -144,7 +163,7 @@ def main():
                                                   str(generated), source], env, args.timeout)
                     _, link_time = execute(cc + ["-std=c99", "-I" + str(include)] + cflags +
                                            [str(generated), str(build / "libleda.a")] +
-                                           ldflags + ["-o", str(binary)], env, args.timeout)
+                                           compare_flags.get(name, ldflags) + ["-o", str(binary)], env, args.timeout)
                     commands[name] = runner + [str(binary)]
                     measures[name] = (gen_time, link_time, binary.stat().st_size)
                 samples = {name: [] for name in commands}
@@ -161,10 +180,10 @@ def main():
                         if round_no >= args.warmups:
                             samples[name].append(total * 1000 / args.batch)
                 for name in commands:
-                    gc = None
-                    if name != "interp" or args.interpreter_gc:
+                    gc = reserved = None
+                    if not name.startswith("interp") or args.interpreter_gc:
                         trace, _ = execute(commands[name], trace_env, args.timeout)
-                        gc, clean = trace_output(trace)
+                        gc, reserved, clean = trace_output(trace)
                         verify(clean, expected, f"{case}/{name}/trace")
                     timings = samples[name]
                     gen_time, link_time, size = measures[name]
@@ -172,10 +191,11 @@ def main():
                     print(f"{heap:7d} {case:<13} {name:<12} {median:10.3f} "
                           f"{min(timings):9.3f} {max(timings):9.3f} "
                           f"{str(gc) if gc is not None else '-':>8} "
+                          f"{str(reserved) if reserved is not None else '-':>11} "
                           f"{str(size) if size is not None else '-':>10}", flush=True)
                     records.append(dict(heap_words=heap, workload=case, mode=name,
                                         median_ms=median, min_ms=min(timings), max_ms=max(timings),
-                                        gc_collections=gc, executable_bytes=size,
+                                        gc_collections=gc, gc_reserved_bytes=reserved, executable_bytes=size,
                                         generate_ms=None if gen_time is None else gen_time * 1000,
                                         link_ms=None if link_time is None else link_time * 1000,
                                         samples_ms=";".join(f"{n:.6f}" for n in timings),

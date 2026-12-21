@@ -349,3 +349,12 @@ struct ledaValue* gcalloc(int sz)
     memoryPointer->size = (intptr_t)sz << 2;
     return memoryPointer;
 }
+
+// Report reserved arena bytes, not process RSS or live-object bytes.
+void gc_report(void)
+{
+    if (traceGC)
+        printf("gc reserved bytes %zu\n",
+               ((size_t)(staticTop - staticBase) + 2 * (size_t)spaceSize)
+               * sizeof(struct ledaValue));
+}

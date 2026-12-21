@@ -96,12 +96,14 @@ static Value* test(void)
 
     /* Do not collect just to allocate a sidecar when the heap is crowded:
      * allow the usual scalar boxing path to collect and keep the result. */
+#ifndef LEDA_GC_BOEHM
     gcollect(0);
     globalContext->data[8] = native_vector_allocate(size, (NativeNumberExpr const[]){NULL});
     gcalloc((int)(memoryPointer - memoryBase) - 2);
     native_vector_put(base, zero, large_int);
     CHECK(peek(zero).kind == NATIVE_BOXED);
     CHECK(native_number_as_int(peek(zero)) == INTPTR_MIN);
+#endif
 
     /* A noncached boxed index may move during RHS evaluation. */
     gcollect(0);

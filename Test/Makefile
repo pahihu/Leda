@@ -83,7 +83,7 @@ regression: $(OBJDIR)/lc$(EXE)
 GC_LOG = gc-$(TARGET).log
 .PHONY: gc-stress
 gc-stress: $(OBJDIR)/lc$(EXE)
-	@$(LC) -do -m 1000 amd64.led > $(GC_LOG) 2>&1 || { tail -60 $(GC_LOG); exit 1; }
+	@LEDA_GC_STRESS=1 $(LC) -do -m 1000 amd64.led > $(GC_LOG) 2>&1 || { tail -60 $(GC_LOG); exit 1; }
 	@grep -q '^execution ended normally$$' $(GC_LOG)
 	@grep -q '^finished gc$$' $(GC_LOG)
 	@echo "GC stress: `grep -c '^finished gc$$' $(GC_LOG)` completed collections; PASS ($(GC_LOG))"
@@ -98,9 +98,11 @@ include $(P_DIR)/Make/Makefile.build
 ###-----------------------------------------------------------------------------
 
 # Reuse the interpreter suite and reference outputs, including input redirection.
-NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
+NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS) $(GC_LDLIBS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
 .PHONY: native-regression
 native-regression:
+	$(CC) $(CFLAGS) -I../Src native-gc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-gc-runtime$(EXE)
+	$(RUNNER) $(OBJDIR)/native-gc-runtime$(EXE)
 	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-locals.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
@@ -108,30 +110,30 @@ native-regression:
 	@sh ./native-arrays.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-fields.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-interproc.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) -o $(OBJDIR)/native-array-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-array-storage$(EXE)
 	$(RUNNER) $(OBJDIR)/native-array-storage$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) -o $(OBJDIR)/native-field-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-field-storage$(EXE)
 	$(RUNNER) $(OBJDIR)/native-field-storage$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-interproc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) -o $(OBJDIR)/native-interproc-runtime$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-interproc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(RUNNER) $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
 	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-semantics.led > native-semantics.log
 	diff --ignore-space-change native-semantics.ref native-semantics.log
-	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 amd64.led > native-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 amd64.led > native-gc.log
 	grep -q '^finished gc$$' native-gc.log
 	grep -q '^execution ended normally$$' native-gc.log
-	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 native-calls.led > native-calls-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-calls.led > native-calls-gc.log
 	grep -q '^finished gc$$' native-calls-gc.log
 	grep -q '^execution ended normally$$' native-calls-gc.log
-	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 native-arrays.led > native-arrays-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-arrays.led > native-arrays-gc.log
 	grep -q '^finished gc$$' native-arrays-gc.log
 	grep -q '^execution ended normally$$' native-arrays-gc.log
-	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 native-fields.led > native-fields-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-fields.led > native-fields-gc.log
 	grep -q '^finished gc$$' native-fields-gc.log
 	grep -q '^execution ended normally$$' native-fields-gc.log
 	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-interproc-deep.led > native-interproc-deep.log
 	diff --ignore-space-change native-interproc-deep.ref native-interproc-deep.log
-	$(NATIVE_ENV) LEDA_GC_TRACE=1 sh ./native-run.sh -m 1000 native-interproc-deep.led > native-interproc-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-interproc-deep.led > native-interproc-gc.log
 	grep -q '^finished gc$$' native-interproc-gc.log
 	grep -q '^execution ended normally$$' native-interproc-gc.log
 	@echo "Native C regression and GC stress: PASS"
@@ -147,4 +149,4 @@ PYTHON ?= python3
 BENCH_ARGS ?=
 .PHONY: benchmark-native
 benchmark-native:
-	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)
+	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS) $(GC_LDLIBS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)

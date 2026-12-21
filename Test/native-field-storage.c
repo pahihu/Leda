@@ -64,6 +64,7 @@ static Value* test(void)
     native_field_assign(base, 4, large_int, "field");
     CHECK(peek(4).kind == NATIVE_BOXED);
     /* Heap pressure may force normal boxing, without losing the receiver. */
+#ifndef LEDA_GC_BOEHM
     gcollect(0);
     globalContext->data[8] = native_field_instance(table, &layout,
         (NativeNumberExpr const[]){NULL});
@@ -71,6 +72,7 @@ static Value* test(void)
     native_field_assign(base, 2, large_int, "field");
     CHECK(peek(2).kind == NATIVE_BOXED);
     CHECK(native_number_as_int(peek(2)) == INTPTR_MIN);
+#endif
     /* Ordinary objects never acquire a sidecar retroactively. */
     globalContext->data[8] = native_instance(table, 4, (NativeExpr const[]){NULL});
     native_field_assign(base, 2, large_int, "field");

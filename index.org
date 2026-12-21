@@ -175,3 +175,14 @@
   =Doc/NativeRelease.org= for benchmark options and the release checklist.
   Regenerate generated C with the matching compiler/runtime headers
   when upgrading the native backend.
+
+* Alternative garbage collector
+
+  The default copying collector requires no external GC library.
+  With the Boehm GC development package installed, =make GC=boehm=
+  builds the optional conservative, nonmoving collector in a separate
+  =platforms/<host>/opt-boehm= directory. Run =make GC=boehm test=,
+  =make GC=boehm test-native= and =make GC=boehm test-gc=.
+  A generated native program linked against the Boehm runtime archive must
+  also link libgc. See [[file:Doc/NativeRelease.org][Native C performance and release notes]]
+  for dependencies, linker overrides, memory-size semantics and benchmarks.
