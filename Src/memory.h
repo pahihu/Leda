@@ -63,6 +63,13 @@ extern struct ledaValue* rootStack[];
 extern int rootTop;
 extern struct ledaValue* globalContext;
 extern struct ledaValue* currentContext;
+/* Nonmoving native activations are registered for their entire C lifetime.
+ * The collector must relocate their slots, not the activations themselves. */
+typedef struct GcStackFrame {
+    struct ledaValue* object;
+    struct GcStackFrame* previous;
+} GcStackFrame;
+extern GcStackFrame* gcStackFrames;
 
 
 // -----------------------------------------------------------------------------

@@ -64,6 +64,7 @@ struct ledaValue* rootStack[ROOTSTACKLIMIT];
 int rootTop = 0;
 struct ledaValue* globalContext;
 struct ledaValue* currentContext;
+GcStackFrame* gcStackFrames;
 
 
 // -----------------------------------------------------------------------------
@@ -111,6 +112,7 @@ void gcinit(int staticsz, int dynamicsz)
         );
     }
     inSpaceOne = 1;
+    gcStackFrames = NULL;
 }
 
 
@@ -286,6 +288,11 @@ struct ledaValue* gcollect(int sz)
     for (int i = 0; i < rootTop; i++)
     {
         rootStack[i] = gc_move(rootStack[i]);
+    }
+    for (GcStackFrame* f = gcStackFrames; f; f = f->previous)
+    {
+        for (int i = (int)(f->object->size >> 2); i >= 0; --i)
+            f->object->data[i] = gc_move(f->object->data[i]);
     }
     if (displayOperators || traceGC)
     {

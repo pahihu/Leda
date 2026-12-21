@@ -73,7 +73,7 @@ static NativeNumber numeric_arg(void) { ++numeric_calls; gcollect(0); return pay
 static Value* boxed_override(void) { return currentContext->data[4]; }
 static NativeNumber numeric_override(NativeNumber* p) { return p[0]; }
 static const NativeCode expected = {boxed_override,identity,"1"};
-static const NativeCode override = {boxed_override,numeric_override,"1"};
+static const NativeCode override = {boxed_override,numeric_override,"1",1};
 static const NativeCode mismatch = {boxed_override,numeric_override,"0"};
 static Value* virtual_tail(void)
 {
@@ -82,11 +82,40 @@ static Value* virtual_tail(void)
         (NativeNumberExpr const[]){numeric_arg,NULL},1);
 }
 static const NativeCode virtual_tail_code = {virtual_tail};
+/* A heap child may outlive its stack caller. Its private dynamic link
+ * must not retain a stack address, even when the child is explicitly saved. */
+static Value* escape_child(void)
+{
+    globalContext->data[10] = currentContext;
+    gcollect(0);
+    return currentContext->data[4];
+}
+static const NativeCode child_code = {escape_child};
+static NativeNumber stack_body(NativeNumber* p)
+{
+    (void)p;
+#if defined(__GNUC__) || defined(__clang__)
+    CHECK(gcStackFrames && gcStackFrames->object == currentContext);
+#endif
+    gcollect(0);
+    CHECK(currentContext->data[4] == globalContext->data[8]);
+    Value* v = native_direct_call(context(), &child_code, 1,
+                                  (NativeExpr const[]){boxed_arg,NULL},0);
+    CHECK(native_number_as_int(native_fast_boxed(v)) == 1001);
+    CHECK(currentContext->data[4] == globalContext->data[8]);
+    CHECK(globalContext->data[10]->data[2] == globalContext);
+    return native_fast_boxed(currentContext->data[4]);
+}
+static NativeNumber collect_payload(void)
+{
+    gcollect(0);
+    return payload();
+}
 static NativeNumber test_number(void)
 {
     globalContext->data[8] = native_int(1001);
     int top = rootTop;
-    NativeNumber n = native_direct_number_call(context(), first, 1,
+    NativeNumber n = native_direct_stack_number_call(context(), first, 1,
         (NativeNumberExpr const[]){payload,NULL});
     CHECK(failed == 1 && remaining == 0 && n.kind == NATIVE_INTEGER && n.u.i == INTPTR_MIN);
     CHECK(rootTop == top && currentContext == globalContext);
@@ -108,6 +137,13 @@ static NativeNumber test_number(void)
     CHECK(native_number_as_int(native_fast_boxed(v)) == 1001);
     CHECK(numeric_calls == 2 && boxed_calls == 2);
     CHECK(rootTop == top && currentContext == globalContext);
+    n = native_direct_stack_number_call(context(), stack_body, 2,
+        (NativeNumberExpr const[]){boxed,collect_payload,NULL});
+    CHECK(n.kind == NATIVE_BOXED && n.u.box == globalContext->data[8]);
+    CHECK(!gcStackFrames && currentContext == globalContext);
+    gcollect(0);
+    CHECK(globalContext->data[10]->data[2] == globalContext);
+    CHECK(rootTop == top);
     failed = 0;
     puts("Native tail-transfer runtime payloads, roots and mixed arguments: PASS");
     return native_number_boxed(NULL);

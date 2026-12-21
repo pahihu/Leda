@@ -64,7 +64,18 @@
   per-dispatch payload buffers and keep boxed roots in the incoming frame.
   Nested dispatches restore the outer dispatch, and all exits restore
   active parameter/local arrays. Do not retain moving pointers in the
-  numeric buffers or change closure/ordinary method descriptor layouts.
+  numeric buffers or change closure layout. Static descriptor extensions
+  require rebuilding generated C with the matching runtime.
+- Non-tail numeric calls with a proven nonescaping activation, and the
+  verified array peek entry, may use bounded C-stack frame storage. Register
+  each external frame with the collector before evaluating the first argument
+  and relocate every slot in place. Never store a stack address in a heap
+  frame's dynamic link: skip stack parents there and restore the actual caller
+  in the C call wrapper. Clear retired stack roots after tail arguments are
+  transferred. Tail transfers themselves still allocate heap frames, so no
+  alloca occurs inside the trampoline. Keep escaping frames, locals objects
+  potentially referenced by by-reference values, and oversized frames on
+  the heap. Match descriptor eligibility for dynamic overrides.
 - Standard array backing can hold contiguous native payloads and byte tags
   in an ordinary GC-managed binary sidecar. The two private backing slots
   must not change the logical primitive index range; the generic array
@@ -74,7 +85,11 @@
   Guard actual at/atPut descriptors and run their original bounds checks.
   Computed wrapper indices may use the transient numeric representation;
   root any boxed index across RHS evaluation and materialize the original
-  slot for identity-observing reads.
+  slot for identity-observing reads. A bounds fast path is permitted only
+  after recognizing the exact between/lessEqual/less/equals/boolean
+  short-circuit graph and guarding the canonical integer operands plus all
+  participating descriptors. On any mismatch run the original condition
+  exactly once, including its dynamic dispatch and diagnostics.
   Peek without materializing only when the scalar is immediately consumed,
   with the receiver-method guard checked before exposing a scalar; box
   the original slot on failure. Root the backing during materialization,

@@ -123,6 +123,45 @@
   The generated executables grew roughly 13-18 percent due to the
   expanded descriptors and the inlined boxed offset fast path.
 
+* Array bounds and nonescaping activation frames
+  Recognize the standard array wrapper's actual comparison graph:
+  between calls lessEqual twice using short-circuit boolean and;
+  lessEqual calls primitive less and equals through boolean or.
+  Guard canonical integer operands, the four integer descriptors, both
+  boolean classes and their and/or descriptors. Otherwise evaluate the
+  original condition exactly once, preserving overrides and diagnostics.
+  The underlying primitive still checks the backing object's logical bounds.
+
+  Non-tail numeric entries already proven nonescaping, and the verified
+  array peek entry, can use bounded C-stack activation storage with GCC
+  and Clang. A linked GC root list scans those nonmoving frames and updates
+  all moving references. Heap dynamic links skip stack frames; call wrappers
+  restore the actual stack caller separately. Tail transfers allocate heap
+  frames as before and release dead stack-frame roots after transferring
+  arguments. Locals objects remain managed because references to them may
+  escape. Other compilers and oversized frames use the heap fallback.
+  The extended static NativeCode descriptor requires a clean rebuild.
+
+  Linux AMD64/GCC 14.2, -O2, five samples, one warmup, two executions per
+  sample; shared host while validation was running. Compared with 076979e.
+  All benchmark outputs agreed with the interpreter.
+
+  | Heap | Workload | Before ms | After ms | Before GC | After GC |
+  |------+----------+-----------+----------+-----------+----------|
+  | 1000 | dense-array | 28.954 | 10.408 | 6832 | 720 |
+  | 1000 | array-offset | 19.161 | 8.652 | 5999 | 721 |
+  | 1000 | dispatch | 4.242 | 3.361 | 645 | 468 |
+  | 1000 | calls | 3.262 | 3.391 | 545 | 312 |
+  | 200000 | dense-array | 26.056 | 10.488 | 27 | 2 |
+  | 200000 | array-offset | 17.198 | 6.716 | 17 | 2 |
+  | 200000 | dispatch | 4.632 | 5.053 | 2 | 2 |
+  | 200000 | calls | 3.702 | 4.438 | 2 | 1 |
+
+  Array workloads show clear gains. Ordinary calls reduce collection
+  counts at small heaps but do not yet show consistent wall-time gains.
+  The next allocation opportunity is reuse of tail-transfer frames, not
+  unbounded alloca in a trampoline loop.
+
 * Release checklist
   + [ ] Linux AMD64: make release-check
   + [ ] Linux AMD64: make test-sanitize; make test-native-sanitize

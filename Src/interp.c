@@ -2079,6 +2079,35 @@ static Value* method_table(Value** receiver, int diagnostic)
     undefCheck(diagnostic, table, "method table");
     return table;
 }
+/* Only the fully verified standard comparison graph is replaced.
+ * All checks are nonallocating: on any mismatch the original condition
+ * evaluates exactly once, with its normal dispatch, order and diagnostics. */
+int native_array_bounds(Value* array, NativeNumber index, const NativeBoundsPlan* p,
+                        NativeExpr fallback)
+{
+    if (!array || native_vector_size(array) < 3) return native_true(fallback());
+    Value* lo = array->data[2], *hi = array->data[3];
+    Value* cls = native_integer_class;
+    if (!lo || !hi || lo->data[0] != cls || hi->data[0] != cls ||
+        (index.kind != NATIVE_INTEGER &&
+         (index.kind != NATIVE_BOXED || !index.u.box || index.u.box->data[0] != cls)))
+        return native_true(fallback());
+    Value* tc = trueObject->data[0], *fc = falseObject->data[0];
+    if (tc != trueClass || fc != falseClass ||
+        globalContext->data[p->true_slot] != trueObject ||
+        globalContext->data[p->false_slot] != falseObject ||
+        cls->data[p->between] != (Value*)p->between_code ||
+        cls->data[p->less_equal] != (Value*)p->le_code ||
+        cls->data[p->less] != (Value*)p->less_code ||
+        cls->data[p->equal] != (Value*)p->equal_code ||
+        tc->data[p->logical_or] != (Value*)p->true_or ||
+        fc->data[p->logical_or] != (Value*)p->false_or ||
+        tc->data[p->logical_and] != (Value*)p->true_and ||
+        fc->data[p->logical_and] != (Value*)p->false_and)
+        return native_true(fallback());
+    LedaInt i = native_fast_as_int(index);
+    return integerValue(lo) <= i && i <= integerValue(hi);
+}
 Value* native_method_context(Value* base, int slot, char* symbol)
 {
     undefCheck(12, base, symbol);
@@ -2102,25 +2131,53 @@ Value* native_method_call(Value* context, int slot, int count,
     return native_direct_call(context, (const NativeCode*)table->data[slot],
                               count, args, tail);
 }
+/* A native stack activation's class slot is otherwise unused. Its
+ * address must never survive in an escaping heap frame's dynamic link.
+ * Non-tail call wrappers restore the actual stack caller explicitly. */
+static Value native_stack_marker;
+static int stack_activation(Value* frame)
+{
+    return frame && frame->data[0] == &native_stack_marker;
+}
+static Value* heap_parent(Value* frame)
+{
+    while (stack_activation(frame)) frame = frame->data[2];
+    return frame;
+}
+static Value* stack_caller(void)
+{
+    return stack_activation(currentContext) ? currentContext : NULL;
+}
+static void retire_stack_activation(void)
+{
+    if (stack_activation(currentContext)) {
+        /* Arguments have already been transferred. Do not retain dead
+         * roots for the remainder of an arbitrarily long tail chain. */
+        int size = (int)(currentContext->size >> 2);
+        memset(currentContext->data + 1, 0, (size_t)size * sizeof(Value*));
+    }
+}
 Value* native_direct_call(Value* context, const NativeCode* code, int count,
                           NativeExpr const* args, int tail)
 {
     undefCheck(15, context, "context");
     if (!code) yyerror("empty native function");
+    Value* caller = stack_caller();
     push(context);
     Value* frame = gcalloc(count + 4);
     frame->data[1] = pop();
-    frame->data[2] = tail ? currentContext->data[2] : currentContext;
+    frame->data[2] = heap_parent(tail ? currentContext->data[2] : currentContext);
     for (int i = 0; i < count; ++i) {
         push(frame);
         Value* v = args[i]();
         frame = pop();
         frame->data[i + 4] = v;
     }
+    if (tail) retire_stack_activation();
     currentContext = frame;
     if (tail) { dispatch->boxed = code; return NULL; }
     Value* result = run(code);
-    currentContext = currentContext->data[2];
+    currentContext = caller ? caller : currentContext->data[2];
     return result;
 }
 /* Maintain the same GC-traced frame and evaluation order as the boxed
@@ -2132,7 +2189,7 @@ static void number_frame(Value* context, int count,
     push(context);
     Value* frame = gcalloc(count + 4);
     frame->data[1] = pop();
-    frame->data[2] = tail ? currentContext->data[2] : currentContext;
+    frame->data[2] = heap_parent(tail ? currentContext->data[2] : currentContext);
     for (int i = 0; i < count; ++i) {
         push(frame);
         NativeNumber n = args[i]();
@@ -2141,16 +2198,52 @@ static void number_frame(Value* context, int count,
         if (n.kind == NATIVE_BOXED) n.u.box = NULL;
         params[i] = n;
     }
+    if (tail) retire_stack_activation();
     currentContext = frame;
 }
 NativeNumber native_direct_number_call(Value* context, NativeNumberCode code, int count,
                                        NativeNumberExpr const* args)
 {
+    Value* caller = stack_caller();
     NativeNumber params[count + 1];
     number_frame(context, count, args, params, 0);
     NativeNumber result = run_number(NULL, code, params);
-    currentContext = currentContext->data[2];
+    currentContext = caller ? caller : currentContext->data[2];
     return result;
+}
+/* Only a generated, nonescaping numeric entry may enter this path. alloca
+ * occurs once per ordinary C invocation, never in the tail trampoline.
+ * Restrict allocation size and keep the portable heap fallback. */
+NativeNumber native_direct_stack_number_call(Value* context, NativeNumberCode code, int count,
+                                             NativeNumberExpr const* args)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    if (count >= 0 && count <= 32) {
+        undefCheck(15, context, "context");
+        Value* caller = stack_caller();
+        Value* frame = __builtin_alloca(((size_t)count + 6) * sizeof(Value*));
+        memset(frame, 0, ((size_t)count + 6) * sizeof(Value*));
+        frame->size = (intptr_t)(count + 4) << 2;
+        frame->data[0] = &native_stack_marker;
+        frame->data[1] = context;
+        frame->data[2] = heap_parent(currentContext);
+        GcStackFrame root = {frame, gcStackFrames};
+        gcStackFrames = &root;
+        NativeNumber params[count + 1];
+        for (int i = 0; i < count; ++i) {
+            NativeNumber n = args[i]();
+            frame->data[i + 4] = n.kind == NATIVE_BOXED ? n.u.box : NULL;
+            if (n.kind == NATIVE_BOXED) n.u.box = NULL;
+            params[i] = n;
+        }
+        currentContext = frame;
+        NativeNumber result = run_number(NULL, code, params);
+        currentContext = caller ? caller : currentContext->data[2];
+        gcStackFrames = root.previous;
+        return result;
+    }
+#endif
+    return native_direct_number_call(context, code, count, args);
 }
 Value* native_direct_number_tail(Value* context, NativeNumberCode code, int count,
                                  NativeNumberExpr const* args)
@@ -2191,6 +2284,8 @@ NativeNumber native_method_number_call(Value* context, int slot, const NativeCod
     NativeNumberCode entry = is_vector(context) ? NULL : compatible_entry(actual, expected, code);
     if (!entry)
         return native_fast_boxed(native_direct_call(context, actual, count, boxed, 0));
+    if (actual->stack_safe)
+        return native_direct_stack_number_call(context, entry, count, args);
     return native_direct_number_call(context, entry, count, args);
 }
 Value* native_method_number_tail(Value* context, int slot, const NativeCode* expected,
@@ -2213,17 +2308,36 @@ NativeNumber native_method_peek_call(Value* context, int slot, const NativeCode*
     const NativeCode* actual = (const NativeCode*)method_table(&context, 17)->data[slot];
     if (actual != expected || is_vector(context))
         return native_fast_boxed(native_direct_call(context, actual, 1, args, 0));
+    Value* caller = stack_caller();
+#if defined(__GNUC__) || defined(__clang__)
+    if (actual->stack_safe) {
+        Value* frame = __builtin_alloca(7 * sizeof(Value*));
+        memset(frame, 0, 7 * sizeof(Value*));
+        frame->size = (intptr_t)5 << 2;
+        frame->data[0] = &native_stack_marker;
+        frame->data[1] = context;
+        frame->data[2] = heap_parent(currentContext);
+        GcStackFrame root = {frame, gcStackFrames};
+        gcStackFrames = &root;
+        frame->data[4] = args[0]();
+        currentContext = frame;
+        NativeNumber result = code(kind, guard_slot, guard);
+        currentContext = caller ? caller : frame->data[2];
+        gcStackFrames = root.previous;
+        return result;
+    }
+#endif
     push(context);
     Value* frame = gcalloc(5);
     frame->data[1] = pop();
-    frame->data[2] = currentContext;
+    frame->data[2] = heap_parent(currentContext);
     push(frame);
     Value* index = args[0]();
     frame = pop();
     frame->data[4] = index;
     currentContext = frame;
     NativeNumber result = code(kind, guard_slot, guard);
-    currentContext = currentContext->data[2];
+    currentContext = caller ? caller : currentContext->data[2];
     return result;
 }
 Value* native_thunk(Value* closure)

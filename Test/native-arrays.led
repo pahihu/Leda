@@ -9,6 +9,14 @@ class specialReal of real;
     function times(arg : real)->real;
     begin return arg + 10.0; end;
 end;
+class rejectingIndex of integer;
+    function between(low, high : integer)->boolean;
+    begin print("index override "); return false; end;
+end;
+class rejectingBound of integer;
+    function lessEqual(arg : integer)->boolean;
+    begin print("bound override "); return false; end;
+end;
 class specialArray of array[integer];
     function at(index : integer)->integer;
     begin return index + 900; end;
@@ -91,6 +99,17 @@ begin
     b := specialArray(1, 4, raw);
     print(b.at(2) + 1); print("\n");
     b.atPut(2, 101+1);
+
+    { An index or bound with an overridden comparison must use the
+      original method, even when the array itself is a standard array. }
+    print(defined(a.at(rejectingIndex()))); print("\n");
+    a.atPut(rejectingIndex(), 999);
+    print("store ignored\n");
+    b := newArray[integer](1, 4);
+    b.lowerBound := rejectingBound();
+    print(defined(b.at(1))); print("\n");
+    b.atPut(1, 999);
+    print("store ignored\n");
 
     { Keep unboxed elements alive over repeated collections, then expose one. }
     a.atPut(3, 700+1); r.atPut(1, 3.25);

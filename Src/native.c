@@ -21,6 +21,8 @@ static int array_put_id = -1, array_put_slot = -1;
 static int array_at_id = -1, array_at_slot = -1;
 static const struct expressionRecord* transfer_store, *array_read;
 static unsigned char* array_allocs;
+static const struct expressionRecord* bounds_conditions[2];
+static int bounds_slots[6], bounds_codes[8], bounds_globals[2];
 
 
 /* Pointer identity matters: statements form cyclic graphs and recursive
@@ -452,6 +454,119 @@ static void analyze_arrays(struct symbolTableRecord* syms)
         }
     }
 }
+/* Recognize the actual short-circuit comparison graph, rather than a
+ * name or file/line number. The runtime guards every participating method
+ * table entry and both canonical boolean objects. */
+static const struct expressionRecord* single_return(const struct statementRecord* entry, int frame)
+{
+    const struct statementRecord* s = skip_null(entry);
+    if (frame) {
+        if (!s || s->statementType != makeLocalsStatement || s->u.k.size) return NULL;
+        s = skip_null(s->next);
+    }
+    return s && s->statementType == returnStatement ? s->u.r.e : NULL;
+}
+static int method_slot(const struct expressionRecord* e, int count)
+{
+    return e && e->operator == doFunctionCall && e->u.f.fun->operator == makeMethodContext &&
+           length(e->u.f.args) == count ? e->u.f.fun->u.o.location : -1;
+}
+static const struct expressionRecord* method_base(const struct expressionRecord* e)
+{
+    return e->u.f.fun->u.o.base;
+}
+static const struct expressionRecord* method_arg(const struct expressionRecord* e)
+{
+    return (const struct expressionRecord*)e->u.f.args->value;
+}
+static int compare_slots(const struct expressionRecord* e, int receiver, int arg)
+{
+    int slot = method_slot(e, 1);
+    return slot >= 0 && frame_offset(method_base(e), receiver) &&
+           frame_offset(method_arg(e), arg) ? slot : -1;
+}
+static const struct expressionRecord* thunk_body(const struct expressionRecord* e)
+{
+    if (!e || e->operator != makeClosure || e->u.l.context->operator != getCurrentContext) return NULL;
+    return single_return(e->u.l.code, 0);
+}
+static const struct statementRecord* table_code(struct ledaValue* table, int slot)
+{
+    return table && slot >= 5 && slot <= (table->size >> 2) ?
+        (const struct statementRecord*)table->data[slot] : NULL;
+}
+static int primitive_compare(const struct statementRecord* entry, int op)
+{
+    const struct expressionRecord* e = single_return(entry, 1);
+    return e && e->operator == doSpecialCall && e->u.c.index == op &&
+           length(e->u.c.args) == 2 &&
+           frame_offset((const struct expressionRecord*)e->u.c.args->value, 1) &&
+           frame_offset((const struct expressionRecord*)e->u.c.args->next->value, 4);
+}
+static int global_return(const struct statementRecord* entry, int slot)
+{
+    const struct expressionRecord* e = single_return(entry, 1);
+    return e && e->operator == getGlobalOffset && e->u.o.location == slot;
+}
+static int thunk_return(const struct statementRecord* entry)
+{
+    const struct expressionRecord* e = single_return(entry, 1);
+    return e && e->operator == evalThunk && frame_offset(e->u.o.base, 4);
+}
+static int bound_field(const struct expressionRecord* e, int field)
+{
+    return e->operator == getOffset && e->u.o.location == field && frame_offset(e->u.o.base, 1);
+}
+static void analyze_bounds(struct symbolTableRecord* syms)
+{
+    struct ledaValue* it = integerType->u.c.staticTable, *tt = NULL, *ft = NULL;
+    int tg = -1, fg = -1;
+    for (struct list* p = syms->firstSymbol; p; p = p->next) {
+        struct symbolRecord* s = (struct symbolRecord*)p->value;
+        if (s->styp == classDefSymbol && !strcmp(s->name, "True")) tt = checkClass(s->u.c.typ)->u.c.staticTable;
+        if (s->styp == classDefSymbol && !strcmp(s->name, "False")) ft = checkClass(s->u.c.typ)->u.c.staticTable;
+        if (s->styp == varSymbol && !strcmp(s->name, "true")) tg = s->u.v.location;
+        if (s->styp == varSymbol && !strcmp(s->name, "false")) fg = s->u.v.location;
+    }
+    if (!it || !tt || !ft || tg < 0 || fg < 0) return;
+    for (int put = 0; put <= 1; ++put) {
+        int id = put ? array_put_id : array_at_id;
+        if (id < 0) continue;
+        const struct statementRecord* start = skip_null(functions.items[id]);
+        const struct statementRecord* cond = skip_null(start->next);
+        const struct expressionRecord* e = cond->u.c.expr;
+        int between = method_slot(e, 2);
+        if (between < 0 || !frame_offset(method_base(e), put ? 5 : 4) ||
+            !bound_field(method_arg(e), 3) ||
+            !bound_field((const struct expressionRecord*)e->u.f.args->next->value, 2)) continue;
+        const struct statementRecord* b = table_code(it, between);
+        const struct expressionRecord* be = single_return(b, 1);
+        int and = method_slot(be, 1);
+        if (and < 0) continue;
+        int le = compare_slots(method_base(be), 5, 1);
+        if (le < 0 || compare_slots(thunk_body(method_arg(be)), 1, 4) != le) continue;
+        const struct statementRecord* l = table_code(it, le);
+        const struct expressionRecord* le_e = single_return(l, 1);
+        int or = method_slot(le_e, 1);
+        if (or < 0) continue;
+        int less = compare_slots(method_base(le_e), 1, 4);
+        int equal = compare_slots(thunk_body(method_arg(le_e)), 1, 4);
+        const struct statementRecord* lt = table_code(it, less), *eq = table_code(it, equal);
+        const struct statementRecord* to = table_code(tt, or), *fo = table_code(ft, or);
+        const struct statementRecord* ta = table_code(tt, and), *fa = table_code(ft, and);
+        if (!primitive_compare(lt, 10) || !primitive_compare(eq, 4) ||
+            !global_return(to, tg) || !thunk_return(fo) ||
+            !thunk_return(ta) || !global_return(fa, fg)) continue;
+        int slots[6] = {between,le,less,equal,or,and};
+        if ((bounds_conditions[0] || bounds_conditions[1]) &&
+            memcmp(bounds_slots, slots, sizeof(slots))) continue;
+        memcpy(bounds_slots, slots, sizeof(slots));
+        const struct statementRecord* methods[8] = {b,l,lt,eq,to,fo,ta,fa};
+        for (int j = 0; j < 8; ++j) bounds_codes[j] = code(methods[j]);
+        bounds_globals[0] = tg; bounds_globals[1] = fg;
+        bounds_conditions[put] = e;
+    }
+}
 /* Only declared, unqualified signatures with by-value parameters qualify.
  * Ordinary object parameters travel boxed in their original frame slots.
  * A procedure may specialize its numeric inputs without changing its
@@ -786,8 +901,8 @@ static void number_call(const struct expressionRecord* e, int target, int tail)
                 e->u.f.fun->u.o.location, target, target, length(e->u.f.args));
         args(e->u.f.args);
         fputs(",(NativeNumberExpr const[]){", out);
-    } else fprintf(out, "native_direct_number_%s(e%d(),nf%d,%d,(NativeNumberExpr const[]){",
-            tail ? "tail" : "call", expr(e->u.f.fun->u.l.context), target, length(e->u.f.args));
+    } else fprintf(out, "native_direct_%s(e%d(),nf%d,%d,(NativeNumberExpr const[]){",
+            tail ? "number_tail" : "stack_number_call", expr(e->u.f.fun->u.l.context), target, length(e->u.f.args));
     int index = 0;
     for (struct list* p = e->u.f.args; p; p = p->next, ++index) {
         char adapter = !numeric_parameter(target, index) ? 'b' :
@@ -1031,6 +1146,15 @@ static void jump(Nodes* v, const struct statementRecord* s, int count, int numer
         exit_function(count, numeric);
     }
 }
+static void emit_condition(const struct expressionRecord* e)
+{
+    if (e == bounds_conditions[0] || e == bounds_conditions[1]) {
+        fputs("native_array_bounds(currentContext->data[1],", out);
+        if (e == bounds_conditions[1]) fputs("native_fast_param_load(1)", out);
+        else fputs("native_fast_boxed(currentContext->data[4])", out);
+        fprintf(out, ",&bounds_plan,e%d)", expr(e));
+    } else fprintf(out, "native_fast_true(e%d())", expr(e));
+}
 static void emit_function(int id)
 {
     Nodes v = graph(functions.items[id]);
@@ -1081,7 +1205,7 @@ static void emit_function(int id)
             exit_function(count, numeric);
             continue;
         case conditionalStatement:
-            fprintf(out, "if (native_fast_true(e%d())) { ", expr(s->u.c.expr));
+            fputs("if (", out); emit_condition(s->u.c.expr); fputs(") { ", out);
             jump(&v, s->next, count, numeric); fputs("} else { ", out);
             jump(&v, s->u.c.falsePart, count, numeric); fputs("}\n", out); continue;
         case nullStatement: break;
@@ -1103,8 +1227,9 @@ static void emit_peek_function(void)
     fprintf(out, "static inline NativeNumber pf%d(NativeNumberKind kind,int slot,const NativeCode* expected) {\n"
                  " native_check_roots(); native_locals(0); fileName = ", array_at_id);
     quote(cond->fileName);
-    fprintf(out, "; linenumber = %d;\n if (native_fast_true(e%d())) { fileName = ",
-            cond->lineNumber, expr(cond->u.c.expr));
+    fprintf(out, "; linenumber = %d;\n if (", cond->lineNumber);
+    emit_condition(cond->u.c.expr);
+    fputs(") { fileName = ", out);
     quote(yes->fileName);
     int scalar_index = numeric_op((struct expressionRecord*)p->next->value).arity != 0;
     fprintf(out, "; linenumber = %d; return %s(e%d,%c%d,kind,slot,expected); }\n fileName = ",
@@ -1158,6 +1283,7 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
         else scan_expr(expressions.items[e++]);
     }
     analyze_locals(syms);
+    analyze_bounds(syms);
     /* Only emit argument adapters actually referenced by a numeric call. */
     unsigned char* number_args = calloc(expressions.count, 1);
     array_allocs = calloc(expressions.count, 1);
@@ -1217,8 +1343,15 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
                          "static const NativeCode c%d = {f%d,nf%d,\"", i, i, i, i);
             for (int j = 0; j < local_plans[i].numeric_params; ++j)
                 fputc(numeric_parameter(i, j) ? '1' : '0', out);
-            fputs("\"};\n", out);
-        } else fprintf(out, "static const NativeCode c%d = {f%d,NULL,NULL};\n", i, i);
+            fputs("\",1};\n", out);
+        } else fprintf(out, "static const NativeCode c%d = {f%d,NULL,NULL,%d};\n", i, i, i == array_at_id);
+    }
+    if (bounds_conditions[0] || bounds_conditions[1]) {
+        fputs("static const NativeBoundsPlan bounds_plan = {", out);
+        for (int j = 0; j < 6; ++j) fprintf(out, "%d,", bounds_slots[j]);
+        fprintf(out, "%d,%d,", bounds_globals[0], bounds_globals[1]);
+        for (int j = 0; j < 8; ++j) fprintf(out, "&c%d,", bounds_codes[j]);
+        fputs("};\n", out);
     }
     if (array_at_id >= 0)
         fprintf(out, "static inline NativeNumber pf%d(NativeNumberKind,int,const NativeCode*);\n", array_at_id);

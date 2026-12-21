@@ -23,7 +23,16 @@ struct NativeCode {
     NativeExpr run;
     NativeNumberCode numeric;
     const char* signature;
+    int stack_safe; /* generated nonescaping activation proof */
 };
+typedef struct {
+    int between, less_equal, less, equal, logical_or, logical_and;
+    int true_slot, false_slot;
+    const NativeCode *between_code, *le_code, *less_code, *equal_code;
+    const NativeCode *true_or, *false_or, *true_and, *false_and;
+} NativeBoundsPlan;
+int native_array_bounds(Value* array, NativeNumber index, const NativeBoundsPlan* plan,
+                        NativeExpr fallback);
 typedef NativeNumber (*NativeReadCode)(NativeNumberKind, int, const NativeCode*);
 /* Static descriptor: logical last slot and dense shadow indices (-1 for
  * nonnumeric slots). The descriptor outlives all instances. */
@@ -59,6 +68,8 @@ NativeNumber native_param_load(int index);
 Value* native_param_box(int index);
 NativeNumber native_direct_number_call(Value* context, NativeNumberCode code, int count,
                                        NativeNumberExpr const* args);
+NativeNumber native_direct_stack_number_call(Value* context, NativeNumberCode code, int count,
+                                             NativeNumberExpr const* args);
 extern NativeNumber* native_local_values;
 NativeNumber native_local_load(int index, int slot);
 Value* native_local_box(int index, int slot);
