@@ -24,10 +24,10 @@ AS_DEPEND = $(CC) $(CPPFLAGS) $(CPPFLAGS_$*) -M -MG > _tmp.depend
 ###-----------------------------------------------------------------------------
 ### Compilation flags
 ###-----------------------------------------------------------------------------
-CFLAGS_debug = -g -Wall -fno-inline -I. -I$(OBJDIR)
-CFLAGS_opt = -O2 -Wall -I. -I$(OBJDIR)
+CFLAGS_debug = -g -Wall -Wno-unused-function -fno-inline -I. -I$(OBJDIR)
+CFLAGS_opt = -O2 -Wall -Wno-unused-function -I. -I$(OBJDIR)
 
-CXXFLAGS_debug = -g -Wall -fno-inline -Wno-self-assign -Wno-parentheses-equality
-CXXFLAGS_opt = -O2 -Wall
+CXXFLAGS_debug = -g -Wall -Wno-unused-function -fno-inline -Wno-self-assign -Wno-parentheses-equality
+CXXFLAGS_opt = -O2 -Wall -Wno-unused-function
 
 ###-----------------------------------------------------------------------------
