@@ -1,0 +1,256 @@
+{ Finite-tree unification for --clp, entirely in Leda.
+  Use the constructors below; compound arguments are immutable.
+  Only variable links and alias ranks are changed, using <- so that the
+  ordinary CLEDA trail restores them. NIL is not a logical variable. }
+
+const FTVariable := 0;
+      FTAtom := 1;
+      FTInteger := 2;
+      FTCompound := 3;
+
+class FTArgs[T : object];
+var item : T;
+    next : FTArgs[T];
+end;
+
+class FTWork[T : object];
+var left : T;
+    right : T;
+    next : FTWork[T];
+end;
+
+{ A shared memo holder: recursive copies mutate the same ordinary object
+  instead of forwarding a reference parameter through recursive methods. }
+class FTMemory[T : object];
+var entries : FTWork[T];
+end;
+
+class FTTerm;
+var kind : integer;
+    rank : integer;
+    name : string;
+    number : integer;
+    binding : FTTerm;
+    args : FTArgs[FTTerm];
+
+    { No path compression: traversing a binding never changes the trail. }
+    function walk()->FTTerm;
+    var p : FTTerm;
+    begin
+        p := self;
+        while p.kind = FTVariable & defined(p.binding) do p := p.binding;
+        return p;
+    end;
+
+    function unbound()->boolean;
+    begin return walk().kind = FTVariable; end;
+
+    { Iterative occurs/ground check. A NIL needle asks whether there is
+      any unbound variable. Visit a shared compound node only once. }
+    function containsVariable(needle : FTTerm)->boolean;
+    var todo, seen, p, a : FTArgs[FTTerm];
+        t : FTTerm;
+    begin
+        todo := FTArgs[FTTerm](self, NIL);
+        while defined(todo) do begin
+            t := todo.item.walk(); todo := todo.next;
+            if t.kind = FTVariable then begin
+                if ~defined(needle) | t == needle then return true;
+            end else if t.kind = FTCompound then begin
+                p := seen;
+                while defined(p) & ~(p.item == t) do p := p.next;
+                if ~defined(p) then begin
+                    seen := FTArgs[FTTerm](t, seen);
+                    a := t.args;
+                    while defined(a) do begin
+                        todo := FTArgs[FTTerm](a.item, todo);
+                        a := a.next;
+                    end;
+                end;
+            end;
+        end;
+        return false;
+    end;
+
+    function ground()->boolean;
+    begin return ~containsVariable(NIL); end;
+
+    { Reversible union by rank on distinct, unbound representatives.
+      In a tie retain the left representative. }
+    function aliasRoot(other : FTTerm);
+    begin
+        if rank < other.rank then binding <- other
+        else begin
+            other.binding <- self;
+            if rank = other.rank then rank <- rank+1;
+        end;
+    end;
+
+    { Compare a pair of finite trees without C recursion. In unification
+      mode bind variables, otherwise require the same variable identity.
+      A failed comparison may have made earlier reversible assignments;
+      the encompassing CLEDA predicate checkpoint restores all of them. }
+    function compare(other : FTTerm, unify : boolean)->boolean;
+    var pending, visited, v, pairs : FTWork[FTTerm];
+        a, b : FTTerm;
+        p, q : FTArgs[FTTerm];
+    begin
+        if ~defined(other) then return false;
+        pending := FTWork[FTTerm](self, other, NIL);
+        while defined(pending) do begin
+            a := pending.left.walk(); b := pending.right.walk();
+            pending := pending.next;
+            if a == b then begin end
+            else if a.kind = FTVariable | b.kind = FTVariable then begin
+                if ~unify then return false;
+                if a.kind = FTVariable & b.kind = FTVariable then a.aliasRoot(b)
+                else if a.kind = FTVariable then begin
+                    if b.containsVariable(a) then return false;
+                    a.binding <- b;
+                end else begin
+                    if a.containsVariable(b) then return false;
+                    b.binding <- a;
+                end;
+            end else if a.kind <> b.kind then return false
+            else if a.kind = FTInteger then begin
+                if a.number <> b.number then return false;
+            end else if a.kind = FTAtom then begin
+                if a.name <> b.name then return false;
+            end else if a.kind = FTCompound then begin
+                if a.name <> b.name then return false;
+                { Already scheduled subtrees need not be compared again.
+                  Nodes are immutable, and their variable equations are
+                  already on the work list or have been processed. }
+                v := visited;
+                while defined(v) & ~((v.left == a & v.right == b)
+                    | (v.left == b & v.right == a)) do v := v.next;
+                if ~defined(v) then begin
+                    visited := FTWork[FTTerm](a, b, visited);
+                    p := a.args; q := b.args; pairs := NIL;
+                    while defined(p) & defined(q) do begin
+                        pairs := FTWork[FTTerm](p.item, q.item, pairs);
+                        p := p.next; q := q.next;
+                    end;
+                    if defined(p) | defined(q) then return false;
+                    { Push in reverse, so the first argument is compared first. }
+                    while defined(pairs) do begin
+                        pending := FTWork[FTTerm](pairs.left, pairs.right, pending);
+                        pairs := pairs.next;
+                    end;
+                end;
+            end else return false;
+        end;
+        return true;
+    end;
+
+    function equals(other : FTTerm)->boolean;
+    begin return compare(other, true); end;
+
+    { Test current structural identity without binding variables. }
+    function identical(other : FTTerm)->boolean;
+    begin return compare(other, false); end;
+
+    { Negation as failure, NOT a delayed disequality constraint. }
+    function notEquals(other : FTTerm)->boolean;
+    begin return ~equals(other); end;
+
+    { Copy a dereferenced term, preserving shared variables and subtrees.
+      The memo is local to this copy and is not part of the CLP store. }
+    function copyWith(memo : FTMemory[FTTerm])->FTTerm;
+    var t, fresh : FTTerm;
+        p, reversed, copied : FTArgs[FTTerm];
+        v : FTWork[FTTerm];
+    begin
+        t := walk();
+        v := memo.entries;
+        while defined(v) do begin
+            if v.left == t then return v.right;
+            v := v.next;
+        end;
+        if t.kind = FTVariable then
+            fresh := FTTerm(FTVariable, 0, t.name, 0, NIL, NIL)
+        else if t.kind = FTCompound then begin
+            p := t.args;
+            while defined(p) do begin
+                reversed := FTArgs[FTTerm](p.item.copyWith(memo), reversed);
+                p := p.next;
+            end;
+            while defined(reversed) do begin
+                copied := FTArgs[FTTerm](reversed.item, copied);
+                reversed := reversed.next;
+            end;
+            fresh := FTTerm(FTCompound, 0, t.name, 0, NIL, copied);
+        end else return t; { immutable atoms and integers }
+        memo.entries := FTWork[FTTerm](t, fresh, memo.entries);
+        return fresh;
+    end;
+
+    function freshCopy()->FTTerm;
+    begin return copyWith(FTMemory[FTTerm](NIL)); end;
+
+    function asString()->string;
+    var t : FTTerm;
+        p : FTArgs[FTTerm];
+        s : string;
+    begin
+        t := walk();
+        if t.kind = FTVariable then return "?" + t.name;
+        if t.kind = FTInteger then return t.number.asString();
+        if t.kind = FTAtom then return t.name;
+        s := t.name + "("; p := t.args;
+        while defined(p) do begin
+            s := s + p.item.asString();
+            p := p.next;
+            if defined(p) then s := s + ",";
+        end;
+        return s + ")";
+    end;
+end;
+
+function ftVar(name : string)->FTTerm;
+begin return FTTerm(FTVariable, 0, name, 0, NIL, NIL); end;
+
+function ftAtom(name : string)->FTTerm;
+begin return FTTerm(FTAtom, 0, name, 0, NIL, NIL); end;
+
+function ftInt(n : integer)->FTTerm;
+begin return FTTerm(FTInteger, 0, "", n, NIL, NIL); end;
+
+function ftArg(t : FTTerm, more : FTArgs[FTTerm])->FTArgs[FTTerm];
+begin return FTArgs[FTTerm](t, more); end;
+
+function ftCompound(name : string, args : FTArgs[FTTerm])->FTTerm;
+begin
+    if ~defined(args) then return ftAtom(name);
+    return FTTerm(FTCompound, 0, name, 0, NIL, args);
+end;
+
+function ftUnary(name : string, a : FTTerm)->FTTerm;
+begin return ftCompound(name, ftArg(a, NIL)); end;
+
+function ftBinary(name : string, a, b : FTTerm)->FTTerm;
+begin return ftCompound(name, ftArg(a, ftArg(b, NIL))); end;
+
+function ftNil()->FTTerm;
+begin return ftAtom("nil"); end;
+
+function ftCons(a, b : FTTerm)->FTTerm;
+begin return ftBinary("cons", a, b); end;
+
+{ Relational append, including generation of all splits of a ground list.
+  Fresh local variables are allocated for each recursive clause. }
+function ftAppend(a, b, c : FTTerm)->boolean;
+var head, tail, rest : FTTerm;
+begin
+    head := ftVar("head"); tail := ftVar("tail"); rest := ftVar("rest");
+    return (a = ftNil() & b = c)
+         | (a = ftCons(head, tail) & c = ftCons(head, rest)
+              & ftAppend(tail, b, rest));
+end;
+
+function ftMember(x, xs : FTTerm)->boolean;
+var head, tail : FTTerm;
+begin
+    head := ftVar("head"); tail := ftVar("tail");
+    return xs = ftCons(head, tail) & (x = head | ftMember(x, tail));
+end;

@@ -1,0 +1,42 @@
+parse ok, starting execution
+alias pair(7,7)
+ground
+committed 7
+direct occurs rejected
+indirect occurs rejected
+compound cycle rejected
+restored ?X ?Y
+partial failure ?X
+zero arity atom
+triple rollback ?X ?Y
+negated unification ?X ?Y
+nonunifiable constants
+copy variable sharing
+fresh copy pair(9,9) original pair(?X,?X)
+copy DAG sharing
+copy alias sharing
+copy DAG dup(p(23,23),p(23,23))
+copy independent
+structural identity
+choice 1 1
+choice 2 2
+choices 2 restored ?X ?Y
+rank union joined joined
+split nil + cons(a,cons(b,cons(c,nil)))
+split cons(a,nil) + cons(b,cons(c,nil))
+split cons(a,cons(b,nil)) + cons(c,nil)
+split cons(a,cons(b,cons(c,nil))) + nil
+splits 4 restored ?A ?B
+member a
+member b
+member c
+members 3 restored ?X
+study john prolog
+study john mary
+study john john
+study restored ?X ?Y
+deep 200 matched
+deep occurs rejected
+shared DAG matched
+
+execution ended normally

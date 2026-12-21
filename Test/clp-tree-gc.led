@@ -1,0 +1,31 @@
+include "std.led";
+include "clp-tree.led";
+var x,y,a,b,list,p : FTTerm;
+    count : integer;
+begin
+    x := ftVar("X"); y := ftVar("Y");
+    list := ftCons(ftAtom("a"),ftCons(ftAtom("b"),ftNil()));
+    p := ftBinary("pair",x,y);
+    count := 0;
+    for x = y & (x = ftUnary("cycle",y) | ftMember(y,list)) do begin
+        count := count+1;
+        print("binding " + p.asString() + "\n");
+    end;
+    print("solutions " + count + " restored " + p.asString() + "\n");
+    if x.rank <> 0 | y.rank <> 0 then print("unexpected alias rank\n");
+    a := ftVar("A"); b := ftVar("B"); count := 0;
+    for ftAppend(a,b,list) do begin
+        count := count+1; print("split " + a.asString() + " + " + b.asString() + "\n");
+    end;
+    print("splits " + count + " restored " + a.asString() + " " + b.asString() + "\n");
+    if ~(a.walk() == a & b.walk() == b) then print("unexpected alias link\n");
+    a := ftBinary("p",x,x); p := ftBinary("dup",a,a);
+    b := p.freshCopy();
+    if b.args.item == b.args.next.item &
+       b.args.item.args.item == b.args.item.args.next.item then
+        print("copy sharing preserved\n") else print("unexpected copy sharing\n");
+    for b.args.item.args.item = ftAtom("c") do
+        print("copy " + b.asString() + "\n");
+    print("copy restored " + b.asString() + "\n");
+    if ~p.ground() & ~b.ground() then print("copy and original unbound\n");
+end;

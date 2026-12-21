@@ -15,6 +15,7 @@ From =Test/= after =make=:
 ../platforms/linux/opt/lc --clp clp-domains-test.led
 ../platforms/linux/opt/lc --clp clp-fd-test.led
 ../platforms/linux/opt/lc --clp -m 100000 clp-linear-test.led
+../platforms/linux/opt/lc --clp -m 100000 clp-tree-test.led
 ../platforms/linux/opt/lc --clp clp-syntax.led
 # The same frontend supports C99 output:
 ../platforms/linux/opt/lc --clp -C /tmp/clp.c clp-domains-test.led
@@ -198,6 +199,84 @@ end;
 python3 clp-linear-check.py ../platforms/linux/opt/lc
 #+end_src
 
+=Test/clp-tree.led= implements first-order finite-tree unification as
+another user-level CLEDA domain. Unlike the simple enumeration-variable
+unification predicate in the paper, it also unifies two unbound variables,
+binds variables to compound terms and checks for occurrences before binding.
+
+#+begin_src text
+include "std.led";
+include "clp-tree.led";
+var x, y, xs : FTTerm;
+begin
+    x := ftVar("X"); y := ftVar("Y");
+    xs := ftCons(ftAtom("a"),ftCons(ftAtom("b"),ftNil()));
+    for ftAppend(x,y,xs) do
+        print(x.asString() + " + " + y.asString() + "\n");
+    // nil + cons(a,cons(b,nil))
+    // cons(a,nil) + cons(b,nil)
+    // cons(a,cons(b,nil)) + nil
+end;
+#+end_src
+
+- =ftVar(name)= creates a fresh logical variable. The name is a display
+  label only; two calls with the same label create distinct variables.
+  =ftAtom(name)= and =ftInt(n)= construct atomic terms of distinct kinds.
+  =ftCompound(name,args)= constructs a functor of arbitrary arity, with
+  arguments built by =ftArg(term,more)= terminated by NIL. A zero-arity
+  functor is an atom. =ftUnary=, =ftBinary=, =ftCons= and =ftNil= are
+  convenience constructors; lists are ordinary =cons/2= and =nil= terms.
+  NIL itself is not a term; use it only as an argument-list terminator.
+- The overloaded ~=~ operator performs structural unification, matching
+  functor name, arity, atom and integer value. Distinct unbound variables
+  are joined by reversible union by rank. Binding a variable to a term
+  first performs the occurs check on dereferenced subterms, rejecting
+  both direct and indirect cyclic terms. Failure and backtracking undo
+  all partial bindings and rank changes; a successful committed query
+  retains them. There is deliberately no destructive path compression.
+- =walk()= follows variable aliases and bindings; =unbound()= tests
+  whether the representative is a free variable; =ground()= tests
+  whether the entire term contains no free variables. =identical(t)=
+  compares current structures without binding, treating two distinct
+  unbound variables as different. Object identity ~==~ still compares
+  the actual objects, not their dereferenced structures.
+- =freshCopy()= copies a dereferenced term with fresh variables while
+  retaining variable sharing and shared compound subtrees. Use it when
+  reusing a term template; separate invocations of a recursive predicate
+  normally allocate their own fresh local variables instead.
+  =asString()= prints atoms, integers, free variables prefixed by a
+  question mark, and named compounds in functional notation. It is
+  diagnostic notation, not a parser or a unique serialization.
+- =ftAppend(a,b,c)= and =ftMember(x,xs)= are ordinary recursive Boolean
+  predicates using conjunction, disjunction and unification. They
+  support multi-directional list relations and enumerate solutions by
+  the existing depth-first engine. The test also reproduces the three
+  =mayStudy= answers in section 3.1 of the CLEDA paper.
+- Term construction must use the library constructors with defined
+  arguments. Do not mutate internal kind, rank, binding or argument
+  fields directly. Unification, dereferencing and occurs/ground checks
+  use iterative work lists; visited-node/pair lists avoid recomparing
+  shared subtrees. The simple visited lists can take quadratic time on
+  large structures. Rendering and copying recurse over the term and
+  are still subject to ordinary execution-stack limits. Rendering a
+  shared DAG expands its occurrences, so its output may be large.
+- Disequality ~<>~ means negation of unifiability *now*: it succeeds
+  only when unification fails, rolling back speculative bindings.
+  It is not a delayed finite-tree disequality constraint. There is
+  no rational-tree support, automatic Prolog syntax, cut or fair search.
+
+The fixed reference tests cover reversible alias rank, failed deep
+occurs checks, repeated variables, mismatching functors and arities,
+fresh copies, list splits, membership, the paper's relational program,
+200-deep terms and a shared binary DAG. The smaller model is tested
+under forced collection. An optional Python-standard-library symbolic
+oracle checks 96 generated term pairs and their most general unifier
+(up to renaming), including restoration after search:
+
+#+begin_src sh
+python3 clp-tree-check.py ../platforms/linux/opt/lc
+#+end_src
+
 These are deliberately small solvers, not a full general CLP(R) or CLP(FD)
 package. The finite-domain implementation uses explicit lists and whole
 graph scans, not compressed ranges, global constraints, or a work queue.
@@ -216,7 +295,7 @@ of legacy deterministic Boolean methods retain the inherited Boolean ABI
 and evaluate their return expression to the first solution.
 Boolean values are not automatically evaluated in every polymorphic
 or generic context. Like the existing relation engine, search is
-depth-first and may be nonterminating; no fairness, tabling, automatic
+depth-first and may be nonterminating; no fairness, tabling, implicit language-level
 unification, or built-in real-arithmetic solver is provided.
 
 Deep continuation searches need additional live GC roots. The runtime
@@ -226,5 +305,5 @@ unbounded search depth.
 
 The regression suite runs the CLP examples and revised-syntax tests
 against independent reference files in the interpreter and native C
-backend. It also checks backtracking of small finite-domain and linear-real
-models under forced collection.
+backend. It also checks backtracking of small finite-domain, linear-real and
+finite-tree models under forced collection.

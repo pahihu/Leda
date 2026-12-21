@@ -1,0 +1,14 @@
+parse ok, starting execution
+binding pair(a,a)
+binding pair(b,b)
+solutions 2 restored pair(?X,?Y)
+split nil + cons(a,cons(b,nil))
+split cons(a,nil) + cons(b,nil)
+split cons(a,cons(b,nil)) + nil
+splits 3 restored ?A ?B
+copy sharing preserved
+copy dup(p(c,c),p(c,c))
+copy restored dup(p(?X,?X),p(?X,?X))
+copy and original unbound
+
+execution ended normally

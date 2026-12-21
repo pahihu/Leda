@@ -1,0 +1,117 @@
+include "std.led";
+include "clp-tree.led";
+var x,y,z,a,b,c,p,q,copy,list : FTTerm;
+    n,i : integer;
+
+function student(x : FTTerm)->boolean;
+begin return x = ftAtom("john"); end;
+
+function likes(x,y : FTTerm)->boolean;
+begin
+    return (x = ftAtom("mary") & y = ftAtom("pascal"))
+         | (x = ftAtom("mary") & y = ftAtom("prolog"))
+         | (x = ftAtom("john") & y = ftAtom("prolog"))
+         | (x = ftAtom("john") & likes(y, ftAtom("prolog")));
+end;
+
+function mayStudy(x,y : FTTerm)->boolean;
+begin return student(x) & likes(x,y); end;
+
+begin
+    x := ftVar("X"); y := ftVar("Y"); z := ftVar("Z");
+    if x = y & z = ftBinary("pair", x, y) & x = ftInt(7) then
+        print("alias " + z.asString() + "\n");
+    if z.ground() then print("ground\n");
+    if x = ftInt(8) then print("unexpected binding\n");
+    print("committed " + y.asString() + "\n");
+
+    x := ftVar("X"); y := ftVar("Y");
+    if x = ftUnary("f",x) then print("unexpected cycle\n")
+    else print("direct occurs rejected\n");
+    if x = y & y = ftUnary("f",x) then print("unexpected alias cycle\n")
+    else print("indirect occurs rejected\n");
+    if x = ftUnary("f",y) & y = ftUnary("g",x) then print("unexpected compound cycle\n")
+    else print("compound cycle rejected\n");
+    print("restored " + x.asString() + " " + y.asString() + "\n");
+    if x.rank <> 0 | y.rank <> 0 then print("unexpected alias rank\n");
+    if ftBinary("pair",x,ftInt(1)) = ftBinary("pair",ftInt(2),ftInt(3))
+       then print("unexpected compound match\n");
+    print("partial failure " + x.asString() + "\n");
+    if ftBinary("pair",x,x) = ftBinary("pair",ftInt(1),ftInt(2))
+       then print("unexpected repeated variable\n");
+    if ftUnary("f",x) = ftBinary("f",ftInt(1),ftInt(2))
+       then print("unexpected arity\n");
+    if ftUnary("f",x) = ftUnary("g",ftInt(1)) then print("unexpected functor\n");
+    if ftAtom("1") = ftInt(1) then print("unexpected term kind\n");
+    if x.identical(y) | x.identical(ftVar("X")) then print("unexpected identity\n");
+    if ftCompound("atom",NIL).identical(ftAtom("atom")) then print("zero arity atom\n");
+    if ftCompound("triple",ftArg(x,ftArg(y,ftArg(ftInt(3),NIL))))
+       = ftCompound("triple",ftArg(ftInt(1),ftArg(ftInt(2),ftArg(ftInt(4),NIL))))
+       then print("unexpected triple match\n");
+    print("triple rollback " + x.asString() + " " + y.asString() + "\n");
+    if x <> y then print("unexpected nonunifiable\n");
+    print("negated unification " + x.asString() + " " + y.asString() + "\n");
+    if ftInt(1) <> ftInt(2) then print("nonunifiable constants\n");
+
+    p := ftBinary("pair",x,x); copy := p.freshCopy();
+    if p.identical(copy) then print("unexpected copy identity\n");
+    if copy.args.item == copy.args.next.item then print("copy variable sharing")
+    else print("unexpected copy variable sharing"); print("\n");
+    if copy = ftBinary("pair",ftInt(1),ftInt(2)) then print("unexpected split copy variable\n");
+    if copy = ftBinary("pair",ftInt(9),ftInt(9)) then
+        print("fresh copy " + copy.asString() + " original " + p.asString() + "\n");
+    if p.ground() then print("unexpected ground original\n");
+    z := ftVar("Z"); a := ftVar("A"); b := ftVar("B");
+    if z = a then begin
+        p := ftBinary("p",z,a); q := ftBinary("dup",p,p);
+        copy := q.freshCopy();
+        if copy.args.item == copy.args.next.item then print("copy DAG sharing\n")
+        else print("unexpected copy DAG sharing\n");
+        if copy.args.item.args.item == copy.args.item.args.next.item then
+            print("copy alias sharing\n") else print("unexpected copy alias sharing\n");
+        if copy.args.item.args.item = ftInt(23) then
+            print("copy DAG " + copy.asString() + "\n");
+        if ~q.ground() & copy.ground() then print("copy independent\n");
+    end;
+    if ftBinary("pair",ftInt(1),ftInt(2)).identical(
+        ftBinary("pair",ftInt(1),ftInt(2))) then print("structural identity\n");
+
+    n := 0;
+    for x = y & (x = ftInt(1) | y = ftInt(2)) do begin
+        n := n+1; print("choice " + x.asString() + " " + y.asString() + "\n");
+    end;
+    print("choices " + n + " restored " + x.asString() + " " + y.asString() + "\n");
+    if x.rank <> 0 | y.rank <> 0 then print("unexpected rank after search\n");
+    a := ftVar("A"); b := ftVar("B"); c := ftVar("C"); z := ftVar("Z");
+    for a = b & c = z & a = c & b = ftAtom("joined") do
+        print("rank union " + a.asString() + " " + z.asString() + "\n");
+    if a.rank <> 0 | b.rank <> 0 | c.rank <> 0 | z.rank <> 0
+       | ~(a.walk() == a & b.walk() == b & c.walk() == c & z.walk() == z)
+       then print("unexpected rank union rollback\n");
+
+    list := ftCons(ftAtom("a"),ftCons(ftAtom("b"),ftCons(ftAtom("c"),ftNil())));
+    a := ftVar("A"); b := ftVar("B"); n := 0;
+    for ftAppend(a,b,list) do begin
+        n := n+1; print("split " + a.asString() + " + " + b.asString() + "\n");
+    end;
+    print("splits " + n + " restored " + a.asString() + " " + b.asString() + "\n");
+    n := 0;
+    for ftMember(x,list) do begin n := n+1; print("member " + x.asString() + "\n"); end;
+    print("members " + n + " restored " + x.asString() + "\n");
+
+    for mayStudy(x,y) do print("study " + x.asString() + " " + y.asString() + "\n");
+    print("study restored " + x.asString() + " " + y.asString() + "\n");
+
+    { Deep independent trees, and a shared DAG with exponentially many
+      paths but only 21 compound pairs. No recursive unification stack. }
+    p := ftInt(0); q := ftInt(0);
+    for i := 1 to 200 do begin p := ftUnary("s",p); q := ftUnary("s",q); end;
+    if p = q & p.ground() then print("deep 200 matched\n");
+    p := x;
+    for i := 1 to 200 do p := ftUnary("s",p);
+    if x = p then print("unexpected deep occurrence\n")
+    else print("deep occurs rejected\n");
+    p := ftInt(0); q := ftInt(0);
+    for i := 1 to 20 do begin p := ftBinary("fork",p,p); q := ftBinary("fork",q,q); end;
+    if p = q & p.ground() then print("shared DAG matched\n");
+end;

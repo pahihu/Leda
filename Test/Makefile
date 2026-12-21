@@ -92,6 +92,10 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-linear.ref clp-linear.log
 	@$(LC) --clp -m 3000 clp-linear-gc.led > clp-linear-gc-result.log
 	@diff --ignore-space-change clp-linear-gc.ref clp-linear-gc-result.log
+	@$(LC) --clp -m 100000 clp-tree-test.led > clp-tree.log
+	@diff --ignore-space-change clp-tree.ref clp-tree.log
+	@$(LC) --clp -m 3000 clp-tree-gc.led > clp-tree-gc-result.log
+	@diff --ignore-space-change clp-tree-gc.ref clp-tree-gc-result.log
 	@sh ./clp-errors.sh $(LC)
 
 # Verify that the diagnostic run really collected and finished normally.
@@ -114,6 +118,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-linear-stress.log > clp-linear-stress-result.log
 	@grep -Ev '^$$' clp-linear-gc.ref > clp-linear-stress-expected.log
 	@diff --ignore-space-change clp-linear-stress-expected.log clp-linear-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-tree-gc.led > clp-tree-stress.log 2>&1
+	@grep -q '^finished gc$$' clp-tree-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-tree-stress.log > clp-tree-stress-result.log
+	@grep -Ev '^$$' clp-tree-gc.ref > clp-tree-stress-expected.log
+	@diff --ignore-space-change clp-tree-stress-expected.log clp-tree-stress-result.log
 	@echo "GC stress: `grep -c '^finished gc$$' $(GC_LOG)` completed collections; PASS ($(GC_LOG))"
 
 TOCLEAN = log amd64.log gc-opt.log gc-debug.log gc-sanitize.log
@@ -177,12 +186,18 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-linear-stress.log > clp-linear-stress-result.log
 	@grep -Ev '^$$' clp-linear-gc.ref > clp-linear-stress-expected.log
 	@diff --ignore-space-change clp-linear-stress-expected.log clp-linear-stress-result.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 3000 clp-tree-gc.led > clp-tree-stress.log
+	@grep -q '^finished gc$$' clp-tree-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-tree-stress.log > clp-tree-stress-result.log
+	@grep -Ev '^$$' clp-tree-gc.ref > clp-tree-stress-expected.log
+	@diff --ignore-space-change clp-tree-stress-expected.log clp-tree-stress-result.log
 	@echo "Native C regression and GC stress: PASS"
 
 TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log native-calls.log native-calls-gc.log native-arrays.log native-arrays-gc.log
 
 TOCLEAN += native-fields.log native-fields-gc.log
 
+TOCLEAN += clp-tree.log clp-tree-gc-result.log clp-tree-stress.log clp-tree-stress-expected.log clp-tree-stress-result.log
 TOCLEAN += clp-linear.log clp-linear-gc-result.log clp-linear-stress.log clp-linear-stress-expected.log clp-linear-stress-result.log
 TOCLEAN += clp-fd.log clp-fd-gc-result.log clp-fd-stress.log clp-fd-stress-result.log clp-fd-stress-expected.log clp-syntax.log
 TOCLEAN += clp-search.log clp-domains.log clp-gc.log native-interproc.log native-interproc-deep.log native-interproc-gc.log
