@@ -12,9 +12,19 @@
 static int failed = 1;
 static Value* base(void) { return globalContext->data[8]; }
 static Value* size(void) { return native_int(4); }
+static Value* big_size(void) { return native_int(64); }
+static NativeNumber boxed_index(void) { return native_fast_boxed(native_int(32)); }
 static Value* zero(void) { return native_int(0); }
 static Value* one(void) { return native_int(1); }
 static Value* two(void) { return native_int(2); }
+static NativeNumber scalar_two(void) {
+    NativeNumber n = {NATIVE_INTEGER, {.i = 2}};
+    return n;
+}
+static NativeNumber collecting_value(void) {
+    gcollect(0);
+    return native_number_real(7.5);
+}
 static NativeNumber large_int(void) { return native_number_int(INTPTR_MIN); }
 static NativeNumber fraction(void) { return native_number_real(1.25); }
 static NativeNumber nil_value(void) { return native_number_boxed(NULL); }
@@ -43,6 +53,14 @@ static Value* test(void)
     CHECK(n.kind == NATIVE_REAL && n.u.r == (LedaReal)1.25);
     n = peek(two);
     CHECK(n.kind == NATIVE_BOXED && n.u.box == NULL);
+
+    native_vector_put_number(base, scalar_two, collecting_value);
+    n = native_vector_peek_number(base, scalar_two, NATIVE_BOXED, 0, NULL);
+    CHECK(n.kind == NATIVE_REAL && n.u.r == (LedaReal)7.5);
+    globalContext->data[11] = native_vector_get_number(base, scalar_two);
+    gcollect(0);
+    CHECK(native_vector_get_number(base, scalar_two) == globalContext->data[11]);
+    CHECK(read(two) == globalContext->data[11]);
 
     /* A real with the sign bit alone is copied bit for bit through GC. */
     native_vector_put(base, two, negative_zero);
@@ -84,6 +102,13 @@ static Value* test(void)
     native_vector_put(base, zero, large_int);
     CHECK(peek(zero).kind == NATIVE_BOXED);
     CHECK(native_number_as_int(peek(zero)) == INTPTR_MIN);
+
+    /* A noncached boxed index may move during RHS evaluation. */
+    gcollect(0);
+    globalContext->data[8] = native_vector_allocate(big_size, (NativeNumberExpr const[]){NULL});
+    native_vector_put_number(base, boxed_index, collecting_value);
+    n = native_vector_peek_number(base, boxed_index, NATIVE_BOXED, 0, NULL);
+    CHECK(native_number_as_real(n) == (LedaReal)7.5);
 
     /* A regular primitive allocation must keep the original boxed layout. */
     globalContext->data[8] = native_special(15, (NativeExpr const[]){size,NULL});

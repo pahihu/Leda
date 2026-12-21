@@ -49,7 +49,11 @@
 - Direct calls to eligible declared global functions and guarded methods
   may use a parallel numeric entry. Require by-value parameters, a numeric
   result (or a procedure with numeric inputs), and a non-escaping frame;
-  do not promote shared parameter helpers. Other by-value arguments are
+  do not promote shared parameter helpers. Compatible overrides may use
+  the numeric entry recorded on their static descriptor only when the
+  full argument-representation signature matches; otherwise use the boxed
+  callbacks. Resolve the actual descriptor before argument evaluation.
+  Other by-value arguments are
   boxed using distinct callbacks. Preserve the existing boxed entry,
   traced argument slots and method guard before evaluating arguments.
   Parameter forwarding at ordinary calls/stores requires exactly one
@@ -68,6 +72,9 @@
   Only transfer fresh numeric values or a proven terminal parameter;
   copy existing variables/elements as boxes to preserve aliases and NIL.
   Guard actual at/atPut descriptors and run their original bounds checks.
+  Computed wrapper indices may use the transient numeric representation;
+  root any boxed index across RHS evaluation and materialize the original
+  slot for identity-observing reads.
   Peek without materializing only when the scalar is immediately consumed,
   with the receiver-method guard checked before exposing a scalar; box
   the original slot on failure. Root the backing during materialization,

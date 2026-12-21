@@ -81,6 +81,48 @@
   with the preceding unboxed version on these workloads); these sizes
   include the static runtime and linker overhead.
 
+* Further array and virtual dispatch tuning
+  Standard array wrappers retain their original bounds conditions but can
+  pass a computed index to the primitive without boxing. Reads that expose
+  object identity materialize the original backing slot; arithmetic-only
+  peeks still check the receiver method. Boxed indices remain rooted over
+  value evaluation. The benchmark includes =array-offset= to exercise
+  offsets outside the small-integer cache.
+
+  Static code descriptors also record an optional numeric entry and its
+  argument-representation signature. A compatible override can enter the
+  numeric calling convention directly (including tail transfers);
+  incompatible or unavailable entries retain the boxed calling convention.
+  Ordinary method lookup resolves the descriptor once, before evaluating
+  arguments. The =dispatch= benchmark alternates two implementations.
+  Recompile generated C against the matching runtime header and library;
+  previously compiled objects with the old descriptor layout must not be
+  linked into the new runtime.
+
+  Linux AMD64/GCC 14.2, -O2, seven retained samples, two warmups and
+  two executions per sample, compared with ff25a89. These measurements
+  were taken on a shared host while verification was running; small timing
+  differences are not conclusive. All benchmark outputs agreed.
+
+  | Heap | Workload | Before ms | After ms | Before GC | After GC |
+  |------+----------+-----------+----------+-----------+----------|
+  | 1000 | dense-array | 35.693 | 30.066 | 6832 | 6832 |
+  | 1000 | sparse-array | 21.889 | 22.924 | 4545 | 4545 |
+  | 1000 | array-offset | 23.328 | 21.637 | 6250 | 5999 |
+  | 1000 | dispatch | 4.342 | 4.136 | 740 | 645 |
+  | 1000 | calls | 4.072 | 3.624 | 545 | 545 |
+  | 200000 | dense-array | 31.953 | 28.064 | 27 | 27 |
+  | 200000 | sparse-array | 19.085 | 16.071 | 18 | 18 |
+  | 200000 | array-offset | 18.292 | 14.759 | 18 | 17 |
+  | 200000 | dispatch | 5.795 | 5.501 | 3 | 2 |
+  | 200000 | calls | 4.178 | 4.376 | 2 | 2 |
+
+  Noncached array offsets and compatible virtual calls reduce collection
+  counts. Timing gains are workload-dependent; sparse access at the
+  small heap and calls at the large heap were slower in these runs.
+  The generated executables grew roughly 13-18 percent due to the
+  expanded descriptors and the inlined boxed offset fast path.
+
 * Release checklist
   + [ ] Linux AMD64: make release-check
   + [ ] Linux AMD64: make test-sanitize; make test-native-sanitize

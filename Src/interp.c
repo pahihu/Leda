@@ -1874,6 +1874,56 @@ NativeNumber native_vector_peek(NativeExpr base, NativeExpr index,
         return native_number_boxed(native_vector_read_slot(v, (int)k));
     return n;
 }
+/* Computed indices can cross the primitive boundary as a transient
+ * number. Preserve an actual boxed index across RHS evaluation (including
+ * a collecting or mutating RHS), and retain the original bounds check. */
+static LedaInt vector_index(NativeNumber n, int diagnostic)
+{
+    if (n.kind == NATIVE_BOXED) undefCheck(diagnostic, n.u.box, "subscript index");
+    return native_fast_as_int(n);
+}
+Value* native_vector_get_number(NativeExpr base, NativeNumberExpr index)
+{
+    Value* v = base();
+    undefCheck(1, v, "subscript base");
+    push(v);
+    NativeNumber i = index();
+    LedaInt k = vector_index(i, 2);
+    v = pop();
+    if (k < 0 || k > native_vector_size(v)) yyerror("object subscript out of range");
+    return native_vector_read_slot(v, (int)k);
+}
+Value* native_vector_put_number(NativeExpr base, NativeNumberExpr index, NativeNumberExpr value)
+{
+    Value* v = base();
+    undefCheck(3, v, "subscript base");
+    push(v);
+    NativeNumber i = index();
+    if (i.kind == NATIVE_BOXED) undefCheck(4, i.u.box, "subscript index");
+    native_fast_push(i);
+    NativeNumber n = value();
+    native_fast_pop(&i);
+    v = pop();
+    LedaInt k = vector_index(i, 4);
+    if (k < 0 || k > native_vector_size(v)) yyerror("object subscript out of range");
+    vector_store(v, (int)k, n);
+    return NULL;
+}
+NativeNumber native_vector_peek_number(NativeExpr base, NativeNumberExpr index,
+                                       NativeNumberKind kind, int slot, const NativeCode* expected)
+{
+    Value* v = base();
+    undefCheck(1, v, "subscript base");
+    push(v);
+    NativeNumber i = index();
+    LedaInt k = vector_index(i, 2);
+    v = pop();
+    if (k < 0 || k > native_vector_size(v)) yyerror("object subscript out of range");
+    NativeNumber n = vector_load(v, (int)k);
+    if (expected && n.kind != NATIVE_BOXED && !native_fast_method(n, kind, slot, expected))
+        return native_fast_boxed(native_vector_read_slot(v, (int)k));
+    return n;
+}
 /* Non-escaping locals have a C-stack numeric representation. When a
  * value is observed as an object, materialize it once in the existing
  * GC-traced locals object. Never keep a moving pointer in the C array. */
@@ -2015,16 +2065,26 @@ Value* native_closure(Value* context, const NativeCode* code)
     value->data[2] = (Value*)code;
     return value;
 }
+/* A non-NULL class slot is already boxed. Only raw backing objects
+ * can have a scalar in slot zero. Resolve once before argument evaluation. */
+static Value* method_table(Value** receiver, int diagnostic)
+{
+    Value* context = *receiver;
+    Value* table = context->data[0];
+    if (!table && is_vector(context)) {
+        push(context);
+        table = native_vector_read_slot(context, 0);
+        *receiver = pop();
+    }
+    undefCheck(diagnostic, table, "method table");
+    return table;
+}
 Value* native_method_context(Value* base, int slot, char* symbol)
 {
     undefCheck(12, base, symbol);
-    Value* table = base->data[0];
-    if (is_vector(base)) {
-        push(base);
-        table = native_vector_read_slot(base, 0);
-        base = pop();
-    }
-    undefCheck(13, table, "method table");
+    Value* table = method_table(&base, 13);
+    /* Resolving a raw scalar table may allocate. Such a value is not a
+     * valid method table, but keep the receiver rooted on that path. */
     return native_closure(base, (const NativeCode*)table->data[slot]);
 }
 Value* native_call(NativeExpr fun, int count, NativeExpr const* args, int tail)
@@ -2038,13 +2098,7 @@ Value* native_method_call(Value* context, int slot, int count,
                           NativeExpr const* args, int tail)
 {
     undefCheck(16, context, "context");
-    Value* table = context->data[0];
-    if (is_vector(context)) {
-        push(context);
-        table = native_vector_read_slot(context, 0);
-        context = pop();
-    }
-    undefCheck(17, table, "method table");
+    Value* table = method_table(&context, 17);
     return native_direct_call(context, (const NativeCode*)table->data[slot],
                               count, args, tail);
 }
@@ -2113,43 +2167,52 @@ Value* native_direct_number_tail(Value* context, NativeNumberCode code, int coun
     dispatch->next = next;
     return NULL;
 }
+/* An override can use its numeric entry exactly when its parameter
+ * representation agrees with the statically selected entry. No class
+ * pointer or dynamic object is cached, and mismatches evaluate the
+ * original boxed callbacks. */
+static NativeNumberCode compatible_entry(const NativeCode* actual,
+                                          const NativeCode* expected,
+                                          NativeNumberCode code)
+{
+    if (actual == expected) return code;
+    if (actual && actual->numeric && actual->signature && expected->signature &&
+        (actual->signature == expected->signature ||
+         !strcmp(actual->signature, expected->signature)))
+        return actual->numeric;
+    return NULL;
+}
 NativeNumber native_method_number_call(Value* context, int slot, const NativeCode* expected,
                                        NativeNumberCode code, int count,
                                        NativeExpr const* boxed, NativeNumberExpr const* args)
 {
     undefCheck(16, context, "context");
-    if (is_vector(context))
-        return native_number_boxed(native_method_call(context, slot, count, boxed, 0));
-    undefCheck(17, context->data[0], "method table");
-    if (context->data[0]->data[slot] != (Value*)expected)
-        return native_number_boxed(native_method_call(context, slot, count, boxed, 0));
-    return native_direct_number_call(context, code, count, args);
+    const NativeCode* actual = (const NativeCode*)method_table(&context, 17)->data[slot];
+    NativeNumberCode entry = is_vector(context) ? NULL : compatible_entry(actual, expected, code);
+    if (!entry)
+        return native_fast_boxed(native_direct_call(context, actual, count, boxed, 0));
+    return native_direct_number_call(context, entry, count, args);
 }
 Value* native_method_number_tail(Value* context, int slot, const NativeCode* expected,
                                 NativeNumberCode code, int count,
                                 NativeExpr const* boxed, NativeNumberExpr const* args,
                                 int fallback_tail)
 {
-    /* Newly recognized terminal calls had a non-tail boxed expression
-     * before specialization. Preserve that fallback on an override. */
     undefCheck(16, context, "context");
-    if (is_vector(context))
-        return native_method_call(context, slot, count, boxed, fallback_tail);
-    undefCheck(17, context->data[0], "method table");
-    if (context->data[0]->data[slot] != (Value*)expected)
-        return native_method_call(context, slot, count, boxed, fallback_tail);
-    return native_direct_number_tail(context, code, count, args);
+    const NativeCode* actual = (const NativeCode*)method_table(&context, 17)->data[slot];
+    NativeNumberCode entry = is_vector(context) ? NULL : compatible_entry(actual, expected, code);
+    if (!entry)
+        return native_direct_call(context, actual, count, boxed, fallback_tail);
+    return native_direct_number_tail(context, entry, count, args);
 }
 NativeNumber native_method_peek_call(Value* context, int slot, const NativeCode* expected,
                                      NativeReadCode code, NativeExpr const* args,
                                      NativeNumberKind kind, int guard_slot, const NativeCode* guard)
 {
     undefCheck(16, context, "context");
-    if (is_vector(context))
-        return native_number_boxed(native_method_call(context, slot, 1, args, 0));
-    undefCheck(17, context->data[0], "method table");
-    if (context->data[0]->data[slot] != (Value*)expected)
-        return native_number_boxed(native_method_call(context, slot, 1, args, 0));
+    const NativeCode* actual = (const NativeCode*)method_table(&context, 17)->data[slot];
+    if (actual != expected || is_vector(context))
+        return native_fast_boxed(native_direct_call(context, actual, 1, args, 0));
     push(context);
     Value* frame = gcalloc(5);
     frame->data[1] = pop();

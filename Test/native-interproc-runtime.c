@@ -62,6 +62,26 @@ static Value* bridge(void)
         (NativeNumberExpr const[]){boxed,NULL});
 }
 static const NativeCode bridge_code = {bridge};
+/* A receiver with a compatible numeric override must not evaluate the
+ * boxed callback. An incompatible signature must use it exactly once.
+ * Exercise both direct and trampoline transfers with forced GC. */
+static int boxed_calls, numeric_calls;
+static Value* receiver(void) { return globalContext->data[9]; }
+static Value* table(void) { return globalContext->data[5]; }
+static Value* boxed_arg(void) { ++boxed_calls; return native_int(1001); }
+static NativeNumber numeric_arg(void) { ++numeric_calls; gcollect(0); return payload(); }
+static Value* boxed_override(void) { return currentContext->data[4]; }
+static NativeNumber numeric_override(NativeNumber* p) { return p[0]; }
+static const NativeCode expected = {boxed_override,identity,"1"};
+static const NativeCode override = {boxed_override,numeric_override,"1"};
+static const NativeCode mismatch = {boxed_override,numeric_override,"0"};
+static Value* virtual_tail(void)
+{
+    return native_method_number_tail(receiver(),5,&expected,identity,1,
+        (NativeExpr const[]){boxed_arg,NULL},
+        (NativeNumberExpr const[]){numeric_arg,NULL},1);
+}
+static const NativeCode virtual_tail_code = {virtual_tail};
 static NativeNumber test_number(void)
 {
     globalContext->data[8] = native_int(1001);
@@ -72,6 +92,22 @@ static NativeNumber test_number(void)
     CHECK(rootTop == top && currentContext == globalContext);
     Value* v = native_direct_call(context(), &bridge_code, 0, (NativeExpr const[]){NULL}, 0);
     CHECK(v == globalContext->data[8] && rootTop == top);
+    globalContext->data[9] = native_instance(table, 1, (NativeExpr const[]){NULL});
+    native_method(5,5,&override);
+    n = native_method_number_call(receiver(),5,&expected,identity,1,
+        (NativeExpr const[]){boxed_arg,NULL}, (NativeNumberExpr const[]){numeric_arg,NULL});
+    CHECK(n.kind == NATIVE_INTEGER && n.u.i == INTPTR_MIN);
+    v = native_direct_call(context(), &virtual_tail_code, 0, (NativeExpr const[]){NULL}, 0);
+    CHECK(native_number_as_int(native_fast_boxed(v)) == INTPTR_MIN);
+    CHECK(numeric_calls == 2 && boxed_calls == 0);
+    native_method(5,5,&mismatch);
+    n = native_method_number_call(receiver(),5,&expected,identity,1,
+        (NativeExpr const[]){boxed_arg,NULL}, (NativeNumberExpr const[]){numeric_arg,NULL});
+    CHECK(n.kind == NATIVE_BOXED && native_number_as_int(n) == 1001);
+    v = native_direct_call(context(), &virtual_tail_code, 0, (NativeExpr const[]){NULL}, 0);
+    CHECK(native_number_as_int(native_fast_boxed(v)) == 1001);
+    CHECK(numeric_calls == 2 && boxed_calls == 2);
+    CHECK(rootTop == top && currentContext == globalContext);
     failed = 0;
     puts("Native tail-transfer runtime payloads, roots and mixed arguments: PASS");
     return native_number_boxed(NULL);

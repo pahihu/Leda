@@ -20,8 +20,10 @@ CASES = {
     "locals": "native-bench-locals.led",
     "dense-array": "native-array-dense.led",
     "sparse-array": "native-array-sparse.led",
+    "array-offset": "native-array-offset.led",
     "fields": "native-field-loop.led",
     "calls": "native-interproc-loop.led",
+    "dispatch": "native-dispatch-loop.led",
     "boxed": "native-bench-boxed.led",
 }
 TEST = Path(__file__).resolve().parent

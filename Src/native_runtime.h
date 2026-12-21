@@ -6,7 +6,7 @@
 #include <string.h>
 typedef struct ledaValue Value;
 typedef Value* (*NativeExpr)(void);
-typedef struct { NativeExpr run; } NativeCode;
+typedef struct NativeCode NativeCode;
 /* Numeric expressions and per-activation shadows; never stored in the Leda heap or boxed ABI. */
 typedef enum { NATIVE_BOXED, NATIVE_INTEGER, NATIVE_REAL } NativeNumberKind;
 typedef struct {
@@ -17,6 +17,13 @@ typedef struct {
  * ordinary GC-traced frame slot, not in this C stack array. */
 typedef NativeNumber (*NativeNumberExpr)(void);
 typedef NativeNumber (*NativeNumberCode)(NativeNumber*);
+/* Optional numeric entry and exact parameter representation signature.
+ * Older generated C descriptors initialize only run and remain boxed. */
+struct NativeCode {
+    NativeExpr run;
+    NativeNumberCode numeric;
+    const char* signature;
+};
 typedef NativeNumber (*NativeReadCode)(NativeNumberKind, int, const NativeCode*);
 /* Static descriptor: logical last slot and dense shadow indices (-1 for
  * nonnumeric slots). The descriptor outlives all instances. */
@@ -28,6 +35,10 @@ NativeNumber native_field_peek(NativeExpr base, int index, char* symbol,
                                NativeNumberKind kind, int slot, const NativeCode* expected);
 Value* native_vector_allocate(NativeExpr size, NativeNumberExpr const* values);
 Value* native_vector_put(NativeExpr base, NativeExpr index, NativeNumberExpr value);
+Value* native_vector_get_number(NativeExpr base, NativeNumberExpr index);
+Value* native_vector_put_number(NativeExpr base, NativeNumberExpr index, NativeNumberExpr value);
+NativeNumber native_vector_peek_number(NativeExpr base, NativeNumberExpr index,
+                                       NativeNumberKind kind, int slot, const NativeCode* expected);
 NativeNumber native_vector_peek(NativeExpr base, NativeExpr index,
                                  NativeNumberKind kind, int slot, const NativeCode* expected);
 NativeNumber native_method_number_call(Value* context, int slot, const NativeCode* expected,
@@ -110,6 +121,15 @@ extern Value* native_true_object;
 extern Value* native_false_object;
 extern Value* native_integer_table[20];
 
+/* A present value in the prefix common to every heap layout needs no
+ * shadow lookup. The final three slots may be private trailer data;
+ * NIL (including a deferred scalar) and those slots use the checked path. */
+static inline Value* native_fast_offset(Value* base, int slot, char* symbol)
+{
+    if (base && slot >= 0 && slot <= (base->size >> 2) - 3 && base->data[slot])
+        return base->data[slot];
+    return native_offset(base, slot, symbol);
+}
 static inline NativeNumber native_fast_boxed(Value* v)
 {
     NativeNumber n;

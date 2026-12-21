@@ -19,7 +19,7 @@ static FILE* out;
 static struct typeRecord* array_class;
 static int array_put_id = -1, array_put_slot = -1;
 static int array_at_id = -1, array_at_slot = -1;
-static const struct expressionRecord* transfer_store;
+static const struct expressionRecord* transfer_store, *array_read;
 static unsigned char* array_allocs;
 
 
@@ -448,7 +448,7 @@ static void analyze_arrays(struct symbolTableRecord* syms)
         } else {
             /* The false branch is a pure return (normally NIL). It is
              * evaluated with the ordinary boxed expression helper. */
-            array_at_id = id; array_at_slot = s->u.f.location;
+            array_at_id = id; array_at_slot = s->u.f.location; array_read = body;
         }
     }
 }
@@ -601,7 +601,7 @@ static void analyze_locals(struct symbolTableRecord* syms)
     if (array_put_id >= 0 && local_plans[array_put_id].numeric_params < 0) {
         array_put_id = -1; transfer_store = NULL;
     }
-    if (array_at_id >= 0 && local_plans[array_at_id].escapes) array_at_id = -1;
+    if (array_at_id >= 0 && local_plans[array_at_id].escapes) { array_at_id = -1; array_read = NULL; }
 }
 /* 1-based dense index; zero means use the original boxed frame access. */
 static int promoted(const struct expressionRecord* e)
@@ -935,7 +935,7 @@ static void emit_expr(int id)
     case getCurrentContext: fputs("currentContext", out); break;
     case getGlobalOffset: fprintf(out, "globalContext->data[%d]", e->u.o.location); break;
     case getOffset: case makeReference: case makeMethodContext:
-        fprintf(out, "%s(e%d(),%d,", e->operator == getOffset ? "native_offset" :
+        fprintf(out, "%s(e%d(),%d,", e->operator == getOffset ? "native_fast_offset" :
             e->operator == makeReference ? "native_reference" : "native_method_context",
             expr(e->u.o.base), e->u.o.location);
         quote(e->u.o.symbol); fputc(')', out); break;
@@ -976,10 +976,16 @@ static void emit_expr(int id)
             fprintf(out, "native_vector_allocate(e%d,(NativeNumberExpr const[]){", expr((struct expressionRecord*)p->value));
             for (p = p->next; p; p = p->next) fprintf(out, "a%d,", expr((struct expressionRecord*)p->value));
             fputs("NULL})", out);
+        } else if (e == array_read && numeric_op((struct expressionRecord*)e->u.c.args->next->value).arity) {
+            struct list* p = e->u.c.args;
+            fprintf(out, "native_vector_get_number(e%d,n%d)", expr((struct expressionRecord*)p->value),
+                    expr((struct expressionRecord*)p->next->value));
         } else if (e->u.c.index == 17 && length(e->u.c.args) == 3) {
             struct list* p = e->u.c.args;
             const struct expressionRecord* v = (struct expressionRecord*)p->next->next->value;
-            fprintf(out, "native_vector_put(e%d,e%d,%c%d)", expr((struct expressionRecord*)p->value),
+            int scalar_index = e == transfer_store && numeric_op((struct expressionRecord*)p->next->value).arity;
+            fprintf(out, "%s(e%d,%c%d,%c%d)", scalar_index ? "native_vector_put_number" : "native_vector_put",
+                    expr((struct expressionRecord*)p->value), scalar_index ? 'n' : 'e',
                     expr((struct expressionRecord*)p->next->value),
                     e == transfer_store && parameter(v) >= 0 ? 'n' : 'a', expr(v));
         } else {
@@ -1100,8 +1106,10 @@ static void emit_peek_function(void)
     fprintf(out, "; linenumber = %d;\n if (native_fast_true(e%d())) { fileName = ",
             cond->lineNumber, expr(cond->u.c.expr));
     quote(yes->fileName);
-    fprintf(out, "; linenumber = %d; return native_vector_peek(e%d,e%d,kind,slot,expected); }\n fileName = ",
-            yes->lineNumber, expr((struct expressionRecord*)p->value),
+    int scalar_index = numeric_op((struct expressionRecord*)p->next->value).arity != 0;
+    fprintf(out, "; linenumber = %d; return %s(e%d,%c%d,kind,slot,expected); }\n fileName = ",
+            yes->lineNumber, scalar_index ? "native_vector_peek_number" : "native_vector_peek",
+            expr((struct expressionRecord*)p->value), scalar_index ? 'n' : 'e',
             expr((struct expressionRecord*)p->next->value));
     quote(no->fileName);
     fprintf(out, "; linenumber = %d; return native_fast_boxed(", no->lineNumber);
@@ -1203,9 +1211,14 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
         if (has_number(expressions.items[i])) fprintf(out, "static inline NativeNumber n%d(void);\n", i);
     }
     for (int i = 0; i < functions.count; ++i) {
-        fprintf(out, "static Value* f%d(void);\nstatic const NativeCode c%d = {f%d};\n", i, i, i);
-        if (local_plans[i].numeric_params >= 0)
-            fprintf(out, "static NativeNumber nf%d(NativeNumber*);\n", i);
+        fprintf(out, "static Value* f%d(void);\n", i);
+        if (local_plans[i].numeric_params >= 0) {
+            fprintf(out, "static NativeNumber nf%d(NativeNumber*);\n"
+                         "static const NativeCode c%d = {f%d,nf%d,\"", i, i, i, i);
+            for (int j = 0; j < local_plans[i].numeric_params; ++j)
+                fputc(numeric_parameter(i, j) ? '1' : '0', out);
+            fputs("\"};\n", out);
+        } else fprintf(out, "static const NativeCode c%d = {f%d,NULL,NULL};\n", i, i);
     }
     if (array_at_id >= 0)
         fprintf(out, "static inline NativeNumber pf%d(NativeNumberKind,int,const NativeCode*);\n", array_at_id);
