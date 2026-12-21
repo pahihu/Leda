@@ -1,0 +1,85 @@
+{ Example user-defined solvers for --clp. No special runtime domain types.
+  Finite domains are immutable lists; changes trail only the list pointer. }
+class ClpChoice;
+var value : integer;
+    next : ClpChoice;
+end;
+
+function clpRemove(p : ClpChoice, n : integer)->ClpChoice;
+begin
+    if ~defined(p) then return NIL;
+    if p.value = n then return p.next;
+    return ClpChoice(p.value, clpRemove(p.next, n));
+end;
+
+class ClpInt;
+var choices : ClpChoice;
+
+    function exclude(n : integer)->boolean;
+    begin
+        choices <- clpRemove(choices, n);
+        return defined(choices);
+    end;
+
+    function selectFrom(p : ClpChoice)->boolean;
+    begin
+        if ~defined(p) then return false;
+        return choices <- ClpChoice(p.value, NIL) | selectFrom(p.next);
+    end;
+
+    function select()->boolean;
+    begin return selectFrom(choices); end;
+
+    { Use after a successful select. }
+    function value()->integer;
+    begin return choices.value; end;
+
+    function size()->integer;
+    var p : ClpChoice; n : integer;
+    begin
+        n := 0;
+        p := choices;
+        while defined(p) do begin
+            n := n + 1; p := p.next;
+        end;
+        return n;
+    end;
+end;
+
+function clpInt(low, high : integer)->ClpInt;
+var p : ClpChoice;
+begin
+    while low <= high do begin
+        p := ClpChoice(high, p);
+        if high = low then return ClpInt(p);
+        high := high - 1;
+    end;
+    return ClpInt(p);
+end;
+
+{ Real interval intersection with reversible aliasing. Access bounds via
+  representative(), because two unified variables share a domain. }
+class ClpInterval;
+var lower : real;
+    upper : real;
+    parent : ClpInterval;
+
+    function representative()->ClpInterval;
+    begin
+        if defined(parent) then return parent.representative();
+        return self;
+    end;
+
+    function equals(other : ClpInterval)->boolean;
+    var a, b : ClpInterval;
+    begin
+        a := representative(); b := other.representative();
+        if a.lower > a.upper | b.lower > b.upper then return false;
+        if a == b then return true;
+        if a.lower < b.lower then a.lower <- b.lower;
+        if a.upper > b.upper then a.upper <- b.upper;
+        if a.lower > a.upper then return false;
+        b.parent <- a;
+        return true;
+    end;
+end;

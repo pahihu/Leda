@@ -1,0 +1,21 @@
+parse ok, starting execution
+negation 99
+boolean 98
+2
+3
+restored 99 count 2
+selected 2 2
+selected 3 3
+selected 4 4
+domain 1 10
+commit 3 5
+after failure 3 5
+until 1
+until 2
+stopped 2
+mixed trail 2
+predicate value 3 restored 2
+boolean statement true
+legacy override false
+
+execution ended normally

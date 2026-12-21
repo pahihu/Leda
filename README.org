@@ -186,3 +186,9 @@
   A generated native program linked against the Boehm runtime archive must
   also link libgc. See [[file:Doc/NativeRelease.org][Native C performance and release notes]]
   for dependencies, linker overrides, memory-size semantics and benchmarks.
+
+* Constraint logic programming (CLEDA)
+
+The opt-in =--clp= dialect supports Boolean predicates, reversible
+assignments and user-defined constraint domains in both the interpreter
+and native C backend. See [[file:Doc/CLP.org][CLP usage, semantics, examples and limitations]].

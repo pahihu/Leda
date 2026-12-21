@@ -620,6 +620,73 @@ begin
 	return ~ relationAsBoolean(arg);
 end;
 
+{ CLEDA compatibility runtime. Used by the --clp frontend lowering.
+  Trail entries contain closures capturing the reference and previous value.
+  Both collectors trace them as ordinary Leda objects. }
+class Leda_Trail;
+var
+    previous : Leda_Trail;
+    restore : function();
+end;
+
+var Leda_trail : Leda_Trail;
+    Leda_depth : integer;
+
+function Leda_clpAssign(byRef left : object, right : object);
+var old : object;
+begin
+    if defined(Leda_depth) & (Leda_depth > 0) then begin
+        old := left;
+        Leda_trail := Leda_Trail(Leda_trail, function();
+            begin left := old; end);
+    end;
+    left := right;
+end;
+
+function Leda_clpEnter()->Leda_Trail;
+begin
+    if ~defined(Leda_depth) then Leda_depth := 0;
+    Leda_depth := Leda_depth + 1;
+    return Leda_trail;
+end;
+
+function Leda_clpLeave(mark : Leda_Trail, success : boolean);
+var entry : Leda_Trail;
+begin
+    if ~success then
+        while ~cfunction Leda_object_equals(Leda_trail, mark)->boolean do begin
+            entry := Leda_trail;
+            Leda_trail := entry.previous;
+            entry.restore();
+        end;
+    Leda_depth := Leda_depth - 1;
+    if Leda_depth = 0 then Leda_trail := NIL;
+end;
+
+function Leda_clpGoal(byName goal : relation)->relation;
+begin
+    return function(future : relation)->boolean;
+    var mark : Leda_Trail;
+        success : boolean;
+    begin
+        mark := Leda_clpEnter();
+        success := goal(future);
+        Leda_clpLeave(mark, success);
+        return success;
+    end;
+end;
+
+{ Negation is a closed query: never export its speculative bindings. }
+function Leda_clpNot(byName goal : relation)->boolean;
+var mark : Leda_Trail;
+    success : boolean;
+begin
+    mark := Leda_clpEnter();
+    success := goal(trueRelation);
+    Leda_clpLeave(mark, false);
+    return ~success;
+end;
+
 {
 	the left arrow function 
 		note the breaking of argument passing rules
@@ -632,7 +699,18 @@ begin
 	return function(future : relation)->boolean;
 		var
 			save : object;
+            mark : Leda_Trail;
+            success : boolean;
 	begin
+        { Legacy relations may be called within a CLEDA query. Use the same
+          trail there, otherwise interleaved writes can restore out of order. }
+        if defined(Leda_depth) & (Leda_depth > 0) then begin
+            mark := Leda_clpEnter();
+            Leda_clpAssign(left, right);
+            success := future(trueRelation);
+            Leda_clpLeave(mark, success);
+            return success;
+        end;
 			{ save the current value of the left argument }
 		save := left;
 			{ then change it to the right }

@@ -148,6 +148,9 @@ struct statementRecord* genReturnStatement
     struct typeRecord* t = syms->definingType->u.f.returnType;
     if (t)
     {
+        if (!e) yyerror("return value required");
+        if (clpSource() && typeConformable(relationType, t))
+            e = clpGoal(syms, e);
         // See if a boolean should convert to a relation
         if
         (
@@ -164,7 +167,7 @@ struct statementRecord* genReturnStatement
             typeConformable(relationType, e->resultType)
         )
         {
-            e = booleanCheck(syms, e);
+            e = clpBooleanCheck(syms, e);
         }
 
         if (!typeConformable(t, e->resultType))
@@ -885,6 +888,22 @@ struct expressionRecord* generateFunctionCall
         yyerror("Attempt to evaluate non-function type");
     }
 
+    if (clpSource())
+    {
+        int n = 0;
+        for (struct list* p = args; p && n < length(ft->u.f.argumentTypes);
+             p = p->next, ++n)
+        {
+            struct symbolRecord* a = argumentNumber(t, n);
+            struct expressionRecord* v = (struct expressionRecord*)p->value;
+            if (a->u.a.form != byReference &&
+                typeConformable(booleanType, a->u.a.typ) &&
+                !typeConformable(a->u.a.typ, v->resultType) &&
+                typeConformable(relationType, v->resultType))
+                p->value = (char*)clpBooleanCheck(syms, v);
+        }
+    }
+
     // Need to make sure arguments are conformable
     if (!argumentsCanMatch(t, args))
     {
@@ -1110,6 +1129,15 @@ struct expressionRecord* generateBinaryOperator
     struct expressionRecord* right
 )
 {
+    if (clpSource() && (!strcmp(name, "and") || !strcmp(name, "or")) &&
+        (typeConformable(booleanType, left->resultType) ||
+         typeConformable(relationType, left->resultType)) &&
+        (typeConformable(booleanType, right->resultType) ||
+         typeConformable(relationType, right->resultType)))
+    {
+        left = clpGoal(syms, left);
+        right = clpGoal(syms, right);
+    }
     struct typeRecord* t = left->resultType;
     struct list* args = newList((char*) right, 0);
 
@@ -1158,6 +1186,12 @@ struct expressionRecord* generateUnaryOperator
     struct expressionRecord* arg
 )
 {
+    if (clpSource() && !strcmp(name, "not") &&
+        (typeConformable(booleanType, arg->resultType) ||
+         typeConformable(relationType, arg->resultType)))
+        return generateFunctionCall(syms, lookupFunction(syms, "Leda_clpNot"),
+                                    newList((char*)clpGoal(syms, arg), 0), 1);
+
     struct typeRecord* t = arg->resultType;
     struct list* args = newList((char*) arg, 0);
 
@@ -1243,13 +1277,17 @@ struct expressionRecord* genAssignment
 }
 
 
-struct expressionRecord* generateLeftArrow
+static struct expressionRecord* reversibleAssignment
 (
     struct symbolTableRecord* syms,
     struct expressionRecord* left,
-    struct expressionRecord* right
+    struct expressionRecord* right,
+    int statement
 )
 {
+    right = clpAssignmentValue(syms, left, right);
+    if (!left->resultType || left->resultType->ttyp == constantType)
+        yyerror("cannot assign to a constant value");
     if (!typeConformable(left->resultType, right->resultType))
     {
         yyerror("Non conformable types used in <-");
@@ -1257,7 +1295,7 @@ struct expressionRecord* generateLeftArrow
 
     struct expressionRecord* r = 0;
 
-    if (left->operator == getOffset)
+    if (left->operator == getOffset || left->operator == getGlobalOffset)
     {
         r = newExpression(makeReference);
         r->u.o.base = left->u.o.base;
@@ -1274,13 +1312,54 @@ struct expressionRecord* generateLeftArrow
     }
 
     struct expressionRecord* e = newExpression(doFunctionCall);
-    e->u.f.fun = lookupFunction(syms, newString("Leda_arrow"));
+    e->u.f.fun = lookupFunction(syms, newString(statement ? "Leda_clpAssign" : "Leda_arrow"));
     e->u.f.args = newList((char*) right, newList((char*) r, 0));
-    e->resultType = relationType;
+    e->resultType = statement ? 0 : relationType;
 
     return e;
 }
 
+struct expressionRecord* generateLeftArrow(struct symbolTableRecord* syms,
+    struct expressionRecord* left, struct expressionRecord* right)
+{
+    return reversibleAssignment(syms, left, right, 0);
+}
+
+struct expressionRecord* generateClpAssignment(struct symbolTableRecord* syms,
+    struct expressionRecord* left, struct expressionRecord* right)
+{
+    if (!clpSource()) yyerror("reversible assignment statements require --clp");
+    return reversibleAssignment(syms, left, right, 1);
+}
+
+struct expressionRecord* clpGoal(struct symbolTableRecord* syms,
+    struct expressionRecord* e)
+{
+    if (!clpSource()) return e;
+    if (!e->resultType || e->resultType == undefinedType)
+        yyerror("CLP goal must be Boolean or relation");
+    e = relationCheck(syms, e);
+    if (!typeConformable(relationType, e->resultType))
+        yyerror("CLP goal must be Boolean or relation");
+    return generateFunctionCall(syms, lookupFunction(syms, "Leda_clpGoal"),
+                                newList((char*)e, 0), 1);
+}
+
+struct expressionRecord* clpAssignmentValue(struct symbolTableRecord* syms,
+    struct expressionRecord* left, struct expressionRecord* right)
+{
+    if (clpSource() && typeConformable(booleanType, left->resultType) &&
+        !typeConformable(left->resultType, right->resultType) &&
+        typeConformable(relationType, right->resultType))
+        return clpBooleanCheck(syms, right);
+    return right;
+}
+
+struct expressionRecord* clpBooleanCheck(struct symbolTableRecord* syms,
+    struct expressionRecord* e)
+{
+    return booleanCheck(syms, clpSource() ? clpGoal(syms, e) : e);
+}
 
 struct expressionRecord* generateForRelation
 (

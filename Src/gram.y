@@ -33,11 +33,28 @@
 #include "lc.h"
 #include "interp.h"
 #include "memory.h"
+#include <string.h>
 
 struct symbolTableRecord* syms = 0;
 struct symbolTableRecord* globalSyms = 0;
 
 int justParse = 0;
+int clpMode = 0;
+
+/* The standard library implement the ordinary boxed Boolean and
+   continuation ABI. Its source is compiled in the original dialect. */
+int clpSource(void)
+{
+    const char* name = fileName;
+    for (const char* p = fileName; *p; ++p)
+        if (*p == '/' || *p == '\\') name = p + 1;
+    return clpMode && strcmp(name, "std.led");
+}
+
+static struct typeRecord* predicateType(struct typeRecord* t)
+{
+    return clpSource() && t == booleanType ? relationType : t;
+}
 static const char* cOutput;
 static int initialMemorySize = 200000;
 static int initialStaticMemorySize = 800;
@@ -177,7 +194,7 @@ type:
     | FUNCTIONkw opttypelist
         { $$ = newFunctionType($2, 0); }
     | FUNCTIONkw opttypelist ARROW type
-        { $$ = newFunctionType($2, $4); }
+        { $$ = newFunctionType($2, predicateType($4)); }
     ;
 
 opttypelist:
@@ -233,6 +250,8 @@ storageForm:
         {$$ = byName; }
     | BYREF
         {$$ = byReference; }
+    | VARkw
+        { if (!clpSource()) yyerror("var parameters require --clp"); $$ = byReference; }
     ;
 
 valueArguments:
@@ -351,11 +370,13 @@ nonReturnStatements:
 
 statement:
     reference ASSIGN expression
-        { $$.first = $$.last = genAssignmentStatement($1, $3); }
+        { $$.first = $$.last = genAssignmentStatement($1, clpAssignmentValue(syms, $1, $3)); }
     | RETURNkw
         { $$.first = $$.last = genReturnStatement(syms, 0); }
     | RETURNkw expression
         { $$.first = $$.last = genReturnStatement(syms, $2); }
+    | reference LEFTARROW expression
+        { $$.first = $$.last = genExpressionStatement(generateClpAssignment(syms, $1, $3)); }
     | BEGINkw statements ENDkw
         {
             $$.first = $2.first;
@@ -369,7 +390,7 @@ statement:
             $$.first = genConditionalStatement
             (
                 $1,
-                booleanCheck(syms, $2),
+                clpBooleanCheck(syms, $2),
                 $4.first, $4.last,
                 0, 0,
                 $$.last
@@ -381,7 +402,7 @@ statement:
             $$.first = genConditionalStatement
             (
                 $1,
-                booleanCheck(syms, $2),
+                clpBooleanCheck(syms, $2),
                 $4.first,
                 $4.last,
                 $6.first,
@@ -395,7 +416,7 @@ statement:
             $$.first = genWhileStatement
             (
                 $1,
-                booleanCheck(syms, $2),
+                clpBooleanCheck(syms, $2),
                 $4.first,
                 $4.last,
                 $$.last
@@ -405,14 +426,14 @@ statement:
         {
             $$.first = $$.last = genExpressionStatement
             (
-                generateForRelation(syms, $2, 0, $4.first, $4.last)
+                generateForRelation(syms, clpGoal(syms, $2), 0, $4.first, $4.last)
             );
         }
     | FORkw expression TOkw expression DOkw nonReturnStatement
         {
             $$.first = $$.last = genExpressionStatement
             (
-                generateForRelation(syms, $2, $4, $6.first, $6.last)
+                generateForRelation(syms, clpGoal(syms, $2), clpBooleanCheck(syms, $4), $6.first, $6.last)
             );
         }
     | FORkw reference ASSIGN expression TOkw expression DOkw statement
@@ -438,7 +459,9 @@ statement:
 
 nonReturnStatement:
     reference ASSIGN expression
-        { $$.first = $$.last = genAssignmentStatement($1, $3); }
+        { $$.first = $$.last = genAssignmentStatement($1, clpAssignmentValue(syms, $1, $3)); }
+    | reference LEFTARROW expression
+        { $$.first = $$.last = genExpressionStatement(generateClpAssignment(syms, $1, $3)); }
     | BEGINkw nonReturnStatements ENDkw
         {
             $$.first = $2.first;
@@ -452,7 +475,7 @@ nonReturnStatement:
             $$.first = genConditionalStatement
             (
                 $1,
-                booleanCheck(syms, $2),
+                clpBooleanCheck(syms, $2),
                 $4.first, $4.last, 0, 0, $$.last
             );
         }
@@ -462,7 +485,7 @@ nonReturnStatement:
             $$.first = genConditionalStatement
             (
                 $1,
-                booleanCheck(syms, $2),
+                clpBooleanCheck(syms, $2),
                 $4.first, $4.last,
                 $6.first, $6.last, $$.last
             );
@@ -473,7 +496,7 @@ nonReturnStatement:
             $$.first = genWhileStatement
             (
                 $1,
-                booleanCheck(syms, $2), $4.first, $4.last,
+                clpBooleanCheck(syms, $2), $4.first, $4.last,
                     $$.last
             );
         }
@@ -481,14 +504,14 @@ nonReturnStatement:
         {
             $$.first = $$.last = genExpressionStatement
             (
-                generateForRelation(syms, $2, 0, $4.first, $4.last)
+                generateForRelation(syms, clpGoal(syms, $2), 0, $4.first, $4.last)
             );
         }
     | FORkw expression TOkw expression DOkw nonReturnStatement
         {
             $$.first = $$.last = genExpressionStatement
             (
-                generateForRelation(syms, $2, $4, $6.first, $6.last)
+                generateForRelation(syms, clpGoal(syms, $2), clpBooleanCheck(syms, $4), $6.first, $6.last)
             );
         }
     | FORkw reference ASSIGN expression TOkw expression DOkw nonReturnStatement
@@ -657,7 +680,7 @@ reference:
 
 functionExpressionHead:
     FUNCTIONkw valueArguments optReturnType SEMI
-        {syms = generateFunctionExpression(syms, $2, $3);}
+        {syms = generateFunctionExpression(syms, $2, predicateType($3));}
     ;
 
 %%
@@ -729,6 +752,10 @@ int main(int argc, char** argv)
         {
             printf("%d\n", LEDA_WORD_BYTES);
             return 0;
+        }
+        else if (strcmp(argv[i], "--clp") == 0)
+        {
+            clpMode = 1;
         }
         else if (strcmp(argv[i], "-C") == 0)
         {

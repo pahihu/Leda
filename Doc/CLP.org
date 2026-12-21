@@ -1,0 +1,92 @@
+#+TITLE: CLEDA-compatible constraint logic programming
+
+The implementation follows the continuation-passing inference engine and
+reversible assignment semantics described in =Papers/A_revised_Leda_language_definition.pdf=
+(section 7) and =Papers/Cleda_Leda_with_constraint_logic_programming.pdf=
+(sections 3 and 4). The repository already implemented the later Leda
+first-class =relation= type, which is a suitable internal continuation ABI.
+
+* Running the CLP dialect
+
+From =Test/= after =make=:
+
+#+begin_src sh
+../platforms/linux/opt/lc --clp clp-search.led
+../platforms/linux/opt/lc --clp clp-domains-test.led
+# The same frontend supports C99 output:
+../platforms/linux/opt/lc --clp -C /tmp/clp.c clp-domains-test.led
+cc -std=c99 -I../Src /tmp/clp.c ../platforms/linux/opt/libleda.a -o /tmp/clp
+/tmp/clp
+#+end_src
+
+Include =std.led= before predicates. Without =--clp= the original Leda
+language remains the default. The standard library is compiled in legacy
+mode even when included by a CLEDA program.
+
+* Predicate and trail semantics
+
+- A declared =function(...)->boolean= (including class methods and
+  function-valued types) in CLP source is lowered to a relation. It is
+  invoked as an ordinary function in source, and its result is a goal.
+  Boolean variables remain ordinary Boolean values. Built-in Boolean
+  operations and standard-library Boolean methods are deterministic.
+- =var= is accepted as an alias for =byRef= in parameter declarations.
+- Boolean conjunction and disjunction are left-to-right depth-first
+  search, with operands deferred until their branch is tried.
+- =if= and =while= take the first solution and retain its bindings.
+  =for goal do= tries all solutions, undoing reversible assignments between
+  solutions. =for goal to stop do= commits the first solution at which
+  the stop expression is true.
+- =x <- value= is both a goal expression and a statement. As a statement
+  it immediately writes the variable. As a goal it succeeds once and
+  performs the write when searched. In either case the old value is
+  retained on the active query's trail. Outside a query a statement
+  is an ordinary assignment. =:= remains non-reversible.
+- Negation (~) tests a closed query, undoing its reversible effects even
+  if the inner query succeeds. Ordinary side effects are not undone.
+- Explicit Boolean assignment and typed Boolean by-value/by-name calls
+  evaluate a goal to its first solution. Use a Boolean variable to pass
+  a truth value to untyped/generic consumers.
+
+The trail is a stack of ordinary Leda closures capturing an addressable
+variable reference and its old value. Nested query checkpoints retain
+entries on success and restore them in reverse order on failure.
+The outermost checkpoint discards the trail after a commit. Existing
+standard-library relation arrows use the same trail while a CLP query
+is active. The trail is traced by the existing garbage collectors; it
+does not retain raw moving-heap addresses in C. Native reference escape
+analysis prevents scalar promotion of an address-taken slot.
+
+* User-defined constraint solvers
+
+=Test/clp-domains.led= implements two sample solver classes entirely in
+Leda, not in C:
+
+- =ClpInt=: finite integer domains, reversible removal and enumeration.
+  =clp-domains-test.led= prunes the remaining columns of a 5-queens
+  problem and obtains the independently known ten solutions.
+- =ClpInterval=: real interval intersection, reversible parent links
+  for unified variables, and representative lookup. The age problem
+  from the CLEDA paper gives [54,55], with bounds and aliases restored
+  after exhaustive search.
+
+These are deliberately small solvers, not a general CLP(R) or CLP(FD)
+package. There is no built-in solver, in keeping with the CLEDA paper.
+
+* Compatibility limits
+
+This is a CLP extension to this repository's Leda dialect, not a complete
+implementation of every syntactic change in the 1993 revised language
+definition. In particular it retains Leda class, method, enum and
+array syntax and its existing library names. It does not import the
+historical CLEDA distribution's library. Boolean-returning overrides
+of legacy deterministic Boolean methods retain the inherited Boolean ABI
+and evaluate their return expression to the first solution.
+Boolean values are not automatically evaluated in every polymorphic
+or generic context. Like the existing relation engine, search is
+depth-first and may be nonterminating; no fairness, tabling, automatic
+unification, or built-in real-arithmetic solver is provided.
+
+The regression suite runs both CLP examples against independent
+reference files in the interpreter and native C backend, plus forced
+GC during the smaller search test.

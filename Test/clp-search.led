@@ -1,0 +1,72 @@
+include "std.led";
+
+class Interval;
+var lo : integer;
+    hi : integer;
+    function narrow(low, high : integer)->boolean;
+    begin
+        if lo < low then lo <- low;
+        if hi > high then hi <- high;
+        return lo <= hi;
+    end;
+    function select()->boolean;
+    var n : integer;
+    begin
+        return integerRange(lo, hi, 1, n) & narrow(n, n);
+    end;
+end;
+
+function choose(var x : integer)->boolean;
+begin
+    return x <- 1 | x <- 2 | x <- 3;
+end;
+
+function nested(var x : integer)->boolean;
+begin
+    return choose(x) & x > 1;
+end;
+
+class RejectIndex of integer;
+    function between(low, high : integer)->boolean;
+    begin return false; end;
+end;
+
+var x, count : integer;
+    domain : Interval;
+    b : boolean;
+    p : function(byRef integer)->boolean;
+    idx : integer;
+begin
+    x <- 99;
+    if ~(x <- 7) then print("unexpected\n");
+    print("negation " + x + "\n");
+    b := (x <- 98) & true;
+    if b then print("boolean " + x + "\n");
+    x := 99;
+    count := 0;
+    for nested(x) do begin
+        print(x.asString() + "\n");
+        count := count + 1;
+    end;
+    print("restored " + x + " count " + count + "\n");
+    domain := Interval(1, 10);
+    for domain.narrow(2, 4) & domain.select() do
+        print("selected " + domain.lo + " " + domain.hi + "\n");
+    print("domain " + domain.lo + " " + domain.hi + "\n");
+    if domain.narrow(7, 9) & false | domain.narrow(3, 5) then
+        print("commit " + domain.lo + " " + domain.hi + "\n");
+    if domain.narrow(8, 9) then print("unexpected\n");
+    print("after failure " + domain.lo + " " + domain.hi + "\n");
+    for choose(x) to x = 2 do print("until " + x + "\n");
+    print("stopped " + x + "\n");
+    for integerRange(3, 3, 1, x) do x <- 100;
+    print("mixed trail " + x + "\n");
+    p := choose;
+    count := 0;
+    for p(x) do count := count + 1;
+    print("predicate value " + count + " restored " + x + "\n");
+    b <- x = 2;
+    if b then print("boolean statement true\n");
+    idx := RejectIndex();
+    if idx.between(1, 5) then print("unexpected\n") else print("legacy override false\n");
+end;

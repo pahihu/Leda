@@ -78,6 +78,11 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change native-fields.ref native-fields.log
 	@$(LC) -m 1000 native-interproc.led > native-interproc.log
 	@diff --ignore-space-change native-interproc.ref native-interproc.log
+	@$(LC) --clp -m 1000 clp-search.led > clp-search.log
+	@diff --ignore-space-change clp-search.ref clp-search.log
+	@$(LC) --clp -m 10000 clp-domains-test.led > clp-domains.log
+	@diff --ignore-space-change clp-domains.ref clp-domains.log
+	@sh ./clp-errors.sh $(LC)
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
@@ -86,6 +91,9 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@LEDA_GC_STRESS=1 $(LC) -do -m 1000 amd64.led > $(GC_LOG) 2>&1 || { tail -60 $(GC_LOG); exit 1; }
 	@grep -q '^execution ended normally$$' $(GC_LOG)
 	@grep -q '^finished gc$$' $(GC_LOG)
+	@LEDA_GC_STRESS=1 $(LC) --clp -do -m 1000 clp-search.led > clp-gc.log 2>&1
+	@grep -q '^finished gc$$' clp-gc.log
+	@grep -q '^execution ended normally$$' clp-gc.log
 	@echo "GC stress: `grep -c '^finished gc$$' $(GC_LOG)` completed collections; PASS ($(GC_LOG))"
 
 TOCLEAN = log amd64.log gc-opt.log gc-debug.log gc-sanitize.log
@@ -136,13 +144,16 @@ native-regression:
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 native-interproc-deep.led > native-interproc-gc.log
 	grep -q '^finished gc$$' native-interproc-gc.log
 	grep -q '^execution ended normally$$' native-interproc-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 1000 clp-search.led > clp-gc.log
+	grep -q '^finished gc$$' clp-gc.log
+	grep -q '^execution ended normally$$' clp-gc.log
 	@echo "Native C regression and GC stress: PASS"
 
 TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log native-calls.log native-calls-gc.log native-arrays.log native-arrays-gc.log
 
 TOCLEAN += native-fields.log native-fields-gc.log
 
-TOCLEAN += native-interproc.log native-interproc-deep.log native-interproc-gc.log
+TOCLEAN += clp-search.log clp-domains.log clp-gc.log native-interproc.log native-interproc-deep.log native-interproc-gc.log
 
 # Benchmarking is opt-in; Python is not needed for the compiler or regression.
 PYTHON ?= python3

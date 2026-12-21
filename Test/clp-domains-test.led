@@ -1,0 +1,47 @@
+include "std.led";
+include "clp-domains.led";
+
+const N := 5;
+var q : array[ClpInt];
+    i, count : integer;
+    x, young, old, adult, elder, working : ClpInterval;
+
+function prune(row, col, j : integer)->boolean;
+begin
+    if j > N then return true;
+    return q.at(j).exclude(row)
+        & q.at(j).exclude(row + j - col)
+        & q.at(j).exclude(row - j + col)
+        & prune(row, col, j + 1);
+end;
+
+function queens(col : integer)->boolean;
+begin
+    if col > N then return true;
+    return q.at(col).select()
+        & prune(q.at(col).value(), col, col + 1)
+        & queens(col + 1);
+end;
+
+begin
+    q := newArray[ClpInt](1, N);
+    for i := 1 to N do q.atPut(i, clpInt(1, N));
+    count := 0;
+    for queens(1) do count := count + 1;
+    print("5 queens " + count + "\n");
+    for i := 1 to N do print(q.at(i).size());
+    print("\n");
+
+    x := ClpInterval(0.0, 120.0, NIL);
+    young := ClpInterval(0.0, 24.0, NIL);
+    old := ClpInterval(51.0, 120.0, NIL);
+    adult := ClpInterval(21.0, 120.0, NIL);
+    elder := ClpInterval(54.0, 120.0, NIL);
+    working := ClpInterval(16.0, 55.0, NIL);
+    for (x = young | x = old) & x = adult & x = elder & x = working do
+        print("age " + x.representative().lower + " " + x.representative().upper + "\n");
+    print("restored " + x.lower + " " + x.upper + "\n");
+    print("aliases restored "); if ~defined(old.parent) & ~defined(young.parent) then print("true") else print("false"); print("\n");
+    if x = old & x = working then
+        print("committed " + old.representative().lower + " " + old.representative().upper + "\n");
+end;

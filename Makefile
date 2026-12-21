@@ -72,12 +72,13 @@ pack:
 	    Makefile .gitignore COPYING README.org index.org \
 	    Make \
 	    Src/Makefile Src/gram.y Src/lexer.l Src/*.c Src/*.h \
-	    Doc/Makefile Doc/ReleaseNotes.org Doc/NativeRelease.org Doc/BoehmBenchmark.csv \
+	    Doc/Makefile Doc/ReleaseNotes.org Doc/NativeRelease.org Doc/CLP.org Doc/BoehmBenchmark.csv \
 	    Doc/cprog.sty Doc/refmanual.tex Doc/grammar.tex Doc/std.tex \
 	    Doc/trouble.tex \
 	    Test/README.org Test/Makefile Test/*.led Test/chap17input \
 	    Test/concordanceInput Test/ref Test/amd64.ref \
 	    Test/native-run.sh Test/native-benchmark.py Test/native-semantics.ref AGENTS.md \
+	    Test/clp-search.ref Test/clp-domains.ref Test/clp-errors.sh \
 	    Test/native-unbox.sh Test/native-unbox.ref \
 	    Test/native-locals.sh Test/native-locals.ref \
 	    Test/native-calls.sh Test/native-calls.ref \

@@ -125,6 +125,7 @@ struct symbolTableRecord
         {
             struct symbolRecord* theFunctionSymbol;
             int argumentLocation;
+            struct typeRecord* inheritedFunctionType;
         } f;
 
         struct        // class tables

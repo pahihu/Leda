@@ -103,6 +103,7 @@ struct symbolTableRecord* newSymbolTable
         case functionTable:
             nctx->u.f.argumentLocation = 4; // Check on this
             nctx->u.f.theFunctionSymbol = 0;
+            nctx->u.f.inheritedFunctionType = 0;
             break;
 
         case classTable:
@@ -448,6 +449,7 @@ struct symbolTableRecord* addFunctionSymbol
         {
             yyerror("function multiply defined");
         }
+        ns->u.f.inheritedFunctionType = checkFunction(fs->u.f.typ);
         fs->u.f.inherited = 0;  // Now it is overridden
         fs->u.f.code = newStatement(nullStatement);
     }
@@ -536,6 +538,17 @@ void addFunctionArguments
 )
 {
     struct typeRecord* t = syms->definingType;
+    if (clpSource())
+    {
+        struct typeRecord* inherited = syms->u.f.inheritedFunctionType;
+        int legacyBoolean = inherited && inherited->u.f.returnType == booleanType;
+        if (rt == booleanType && !legacyBoolean)
+            rt = relationType;
+        if (legacyBoolean && rt == relationType)
+            yyerror("cannot override a deterministic Boolean method with a relation");
+        if (inherited && inherited->u.f.returnType == relationType && rt != relationType)
+            yyerror("cannot override a predicate with a non-relation result");
+    }
     t->u.f.returnType = rt;
     t->u.f.argumentTypes = enterFunctionArguments(syms, args);
 }
