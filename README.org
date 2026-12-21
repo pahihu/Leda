@@ -68,7 +68,6 @@
     documentation tools, including Emacs/Org and LaTeX).
   + To override the compiler, use e.g. =make CC="clang -std=c99 -D_GNU_SOURCE"=.
     Clean the previous build before changing compiler or architecture.
-
 * Native C backend
   The same Leda frontend can also translate programs to portable C99.
   The generated code implements Leda functions and control flow directly,
@@ -167,3 +166,12 @@
   for short-lived instances or sparse numeric fields; skip the extra
   allocation when the heap has insufficient room. The backend does not
   provide an FFI beyond the existing Leda primitives.
+
+  For performance measurement, run =make benchmark-native= (Python 3).
+  It checks output against the interpreter, reports execution timing
+  separately from C compilation and measures garbage collections.
+  Run =make release-check= for the interpreter and native regressions,
+  and =make pack= to create the source archive. See
+  =Doc/NativeRelease.org= for benchmark options and the release checklist.
+  Regenerate generated C with the matching compiler/runtime headers
+  when upgrading the native backend.

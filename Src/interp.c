@@ -33,12 +33,25 @@ int displayFunctions = 0;
 int displayStatements = 0;
 int displayOperators = 0;
 
+#ifdef LEDA_NATIVE_RUNTIME
+/* Static (non-moving) builtin objects used by the generated C inline
+ * scalar fast paths. Keep one canonical copy of each pointer. */
+Value* native_integer_class;
+Value* native_real_class;
+Value* native_true_object;
+Value* native_false_object;
+#define integerClass native_integer_class
+#define realClass native_real_class
+#define trueObject native_true_object
+#define falseObject native_false_object
+#else
 static struct ledaValue* integerClass;
 static struct ledaValue* realClass;
-static struct ledaValue* stringClass;
 static struct ledaValue* trueObject;
-static struct ledaValue* trueClass;
 static struct ledaValue* falseObject;
+#endif
+static struct ledaValue* stringClass;
+static struct ledaValue* trueClass;
 static struct ledaValue* falseClass;
 
 extern int      linenumber;
@@ -218,7 +231,12 @@ static LedaInt realToInteger(LedaReal value)
 // Keeping common integers in table reduces allocations,
 // but depends upon fact that integers are not relocated
 // during GC
+#ifdef LEDA_NATIVE_RUNTIME
+#define integerTable native_integer_table
+Value* native_integer_table[20] =
+#else
 static struct ledaValue* integerTable[20] =
+#endif
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 
 static struct ledaValue* newIntegerConstant(LedaInt i)
@@ -1639,8 +1657,8 @@ static NativeNumber run_number(const NativeCode* boxed, NativeNumberCode numeric
         if (numeric) params = state.buffer[state.active];
     } while (boxed || numeric);
     dispatch = saved;
-    free(state.buffer[0]);
-    free(state.buffer[1]);
+    if (state.buffer[0]) free(state.buffer[0]);
+    if (state.buffer[1]) free(state.buffer[1]);
     return result;
 }
 static Value* run(const NativeCode* code)
@@ -1665,35 +1683,19 @@ Value* native_real_bits(LedaUInt bits)
 }
 NativeNumber native_number_boxed(Value* v)
 {
-    NativeNumber n;
-    n.kind = NATIVE_BOXED;
-    n.u.box = v;
-    return n;
+    return native_fast_boxed(v);
 }
 NativeNumber native_number_int(LedaInt i)
 {
-    // Preserve the identity (and payload) of the shared small integers.
-    if (i >= 0 && i < 20 && integerTable[i])
-        return native_number_boxed(integerTable[i]);
-    NativeNumber n;
-    n.kind = NATIVE_INTEGER;
-    n.u.i = i;
-    return n;
+    return native_fast_int(i);
 }
 NativeNumber native_number_real(LedaReal r)
 {
-    NativeNumber n;
-    // Force the same rounding boundary as storing a boxed payload.
-    volatile LedaReal rounded = r;
-    n.kind = NATIVE_REAL;
-    n.u.r = rounded;
-    return n;
+    return native_fast_real(r);
 }
 NativeNumber native_number_real_bits(LedaUInt bits)
 {
-    LedaReal r;
-    memcpy(&r, &bits, sizeof(r));
-    return native_number_real(r);
+    return native_fast_real_bits(bits);
 }
 Value* native_box_number(NativeNumber n)
 {
@@ -1708,42 +1710,44 @@ Value* native_box_number(NativeNumber n)
  * payload without treating its bits as pointers. The marker is static and
  * cannot be returned by a bounds-checked primitive. */
 static Value vector_marker, field_marker;
-static int is_field_instance(Value* v)
+/* Detect the private trailer once per access. Ordinary frames and
+ * objects take the direct boxed path, without probing a second time for
+ * a nonexistent payload. A return value of zero means the original
+ * unextended layout (including all binary objects). */
+static inline int shadow_trailer(Value* v)
 {
-    return v && !(v->size & 2) && (v->size >> 2) >= 5 &&
-           v->data[v->size >> 2] == &field_marker;
+    if (!v || (v->size & 2)) return 0;
+    int size = (int)(v->size >> 2);
+    if (size >= 2) {
+        Value* marker = v->data[size];
+        if (marker == &vector_marker) return 2;
+        if (size >= 5 && marker == &field_marker) return 3;
+    }
+    return 0;
 }
-static const NativeFieldLayout* field_layout(Value* v)
-{
-    return (const NativeFieldLayout*)v->data[(v->size >> 2) - 2];
-}
-static int is_vector(Value* v)
-{
-    return v && !(v->size & 2) && (v->size >> 2) >= 2 &&
-           v->data[v->size >> 2] == &vector_marker;
-}
+static int is_vector(Value* v) { return shadow_trailer(v) == 2; }
+static int is_field_instance(Value* v) { return shadow_trailer(v) == 3; }
 static int native_vector_size(Value* v)
 {
-    return (int)(v->size >> 2) - (is_vector(v) ? 2 : is_field_instance(v) ? 3 : 0);
+    return (int)(v->size >> 2) - shadow_trailer(v);
 }
-static Value* vector_payload(Value* v)
+/* Resolve a logical slot to a dense payload index and the trailer slot.
+ * Only marked objects have hidden bounds or a scalar representation. */
+static inline int shadow_index(Value* v, int index, int* count, int* payload_slot)
 {
-    return is_vector(v) || is_field_instance(v) ? v->data[(v->size >> 2) - 1] : NULL;
-}
-/* Only the declared numeric fields have entries in a field sidecar.
- * The object header and all other slots remain ordinary traced values. */
-static int shadow_index(Value* v, int index)
-{
-    if (is_vector(v) || is_field_instance(v)) {
-        if (index < 0 || index > native_vector_size(v))
-            yyerror("object subscript out of range");
-        return is_vector(v) ? index : field_layout(v)->indices[index];
+    int trailer = shadow_trailer(v);
+    if (!trailer) return -1;
+    int physical = (int)(v->size >> 2);
+    int logical = physical - trailer;
+    if (index < 0 || index > logical) yyerror("object subscript out of range");
+    *payload_slot = physical - 1;
+    if (trailer == 2) {
+        *count = logical + 1;
+        return index;
     }
-    return -1;
-}
-static int shadow_count(Value* v)
-{
-    return is_vector(v) ? native_vector_size(v) + 1 : field_layout(v)->count;
+    const NativeFieldLayout* layout = (const NativeFieldLayout*)v->data[physical - 2];
+    *count = layout->count;
+    return layout->indices[index];
 }
 static unsigned char* vector_tags(Value* payload, int count)
 {
@@ -1751,21 +1755,25 @@ static unsigned char* vector_tags(Value* payload, int count)
 }
 static NativeNumber vector_load(Value* v, int index)
 {
-    int dense = shadow_index(v, index);
-    Value* payload = vector_payload(v);
-    NativeNumber n;
-    if (dense >= 0 && payload && (n.kind = vector_tags(payload, shadow_count(v))[dense]) != NATIVE_BOXED) {
-        if (n.kind == NATIVE_INTEGER) memcpy(&n.u.i, &payload->data[dense + 1], sizeof(n.u.i));
-        else memcpy(&n.u.r, &payload->data[dense + 1], sizeof(n.u.r));
-        return n;
+    int count, payload_slot;
+    int dense = shadow_index(v, index, &count, &payload_slot);
+    if (dense >= 0) {
+        Value* payload = v->data[payload_slot];
+        NativeNumber n;
+        if (payload && (n.kind = vector_tags(payload, count)[dense]) != NATIVE_BOXED) {
+            if (n.kind == NATIVE_INTEGER) memcpy(&n.u.i, &payload->data[dense + 1], sizeof(n.u.i));
+            else memcpy(&n.u.r, &payload->data[dense + 1], sizeof(n.u.r));
+            return n;
+        }
     }
-    return native_number_boxed(v->data[index]);
+    return native_fast_boxed(v->data[index]);
 }
 static void native_vector_write_boxed(Value* v, int index, Value* value)
 {
-    int dense = shadow_index(v, index);
-    Value* payload = vector_payload(v);
-    if (dense >= 0 && payload) vector_tags(payload, shadow_count(v))[dense] = NATIVE_BOXED;
+    int count, payload_slot;
+    int dense = shadow_index(v, index, &count, &payload_slot);
+    if (dense >= 0 && v->data[payload_slot])
+        vector_tags(v->data[payload_slot], count)[dense] = NATIVE_BOXED;
     v->data[index] = value;
 }
 static Value* native_vector_read_slot(Value* v, int index)
@@ -1784,22 +1792,23 @@ static void vector_store(Value* v, int index, NativeNumber n)
         native_vector_write_boxed(v, index, n.u.box);
         return;
     }
-    int dense = shadow_index(v, index);
-    Value* payload = dense >= 0 ? vector_payload(v) : NULL;
+    int count, payload_slot;
+    int dense = shadow_index(v, index, &count, &payload_slot);
+    Value* payload = dense >= 0 ? v->data[payload_slot] : NULL;
     if (!payload && dense >= 0) {
-        size_t count = (size_t)shadow_count(v);
-        size_t words = count + (count + sizeof(Value*) - 1) / sizeof(Value*);
+        size_t nslots = (size_t)count;
+        size_t words = nslots + (nslots + sizeof(Value*) - 1) / sizeof(Value*);
         /* Do not introduce a collection or an out-of-memory failure solely
          * to create a shadow on an already crowded heap. Box in that case. */
         if (words <= INT_MAX && words <= (size_t)(INTPTR_MAX >> 2) &&
             words + 2 <= (size_t)(memoryPointer - memoryBase)) {
             payload = gcalloc((int)words);
             payload->size |= 2;
-            v->data[(v->size >> 2) - 1] = payload;
+            v->data[payload_slot] = payload;
         }
     }
     if (payload) {
-        vector_tags(payload, shadow_count(v))[dense] = n.kind;
+        vector_tags(payload, count)[dense] = n.kind;
         if (n.kind == NATIVE_INTEGER) memcpy(&payload->data[dense + 1], &n.u.i, sizeof(n.u.i));
         else memcpy(&payload->data[dense + 1], &n.u.r, sizeof(n.u.r));
         v->data[index] = NULL;
@@ -1871,9 +1880,7 @@ NativeNumber native_vector_peek(NativeExpr base, NativeExpr index,
 NativeNumber* native_local_values;
 NativeNumber native_local_load(int index, int slot)
 {
-    NativeNumber n = native_local_values[index];
-    if (n.kind == NATIVE_BOXED) n.u.box = currentContext->data[3]->data[slot];
-    return n;
+    return native_fast_local_load(index, slot);
 }
 Value* native_local_box(int index, int slot)
 {
@@ -1886,19 +1893,14 @@ Value* native_local_box(int index, int slot)
 }
 Value* native_local_store(int index, int slot, NativeNumber n)
 {
-    currentContext->data[3]->data[slot] = n.kind == NATIVE_BOXED ? n.u.box : NULL;
-    if (n.kind == NATIVE_BOXED) n.u.box = NULL;
-    native_local_values[index] = n;
-    return NULL;
+    return native_fast_local_store(index, slot, n);
 }
 /* Numeric parameters are lazily materialized in their original frame slots.
  * A boxed sentinel carries no moving pointer in the C stack array. */
 NativeNumber* native_param_values;
 NativeNumber native_param_load(int index)
 {
-    NativeNumber n = native_param_values[index];
-    if (n.kind == NATIVE_BOXED) n.u.box = currentContext->data[index + 4];
-    return n;
+    return native_fast_param_load(index);
 }
 Value* native_param_box(int index)
 {
@@ -1942,17 +1944,13 @@ void native_number_pop(NativeNumber* n)
 int native_number_method(NativeNumber n, NativeNumberKind kind, int slot,
                          const NativeCode* expected)
 {
-    Value* cls = n.kind == NATIVE_INTEGER ? integerClass :
-                 n.kind == NATIVE_REAL ? realClass :
-                 n.u.box ? n.u.box->data[0] : NULL;
-    Value* canonical = kind == NATIVE_INTEGER ? integerClass : realClass;
-    return cls == canonical && cls->data[slot] == (Value*)expected;
+    return native_fast_method(n, kind, slot, expected);
 }
 NativeNumber native_number_bool(int b)
 {
-    return native_number_boxed(b ? trueObject : falseObject);
+    return native_fast_bool(b);
 }
-LedaInt native_wrap_integer(LedaUInt bits) { return wrappedInteger(bits); }
+LedaInt native_wrap_integer(LedaUInt bits) { return native_fast_wrap(bits); }
 LedaInt native_integer_divide(LedaInt x, LedaInt y) { return integerDivide(x, y); }
 LedaInt native_real_to_int(LedaReal value) { return realToInteger(value); }
 Value* native_string(char* s) { return newStringConstant(s); }

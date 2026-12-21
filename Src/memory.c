@@ -21,6 +21,7 @@
 // -----------------------------------------------------------------------------
 
 extern int displayOperators;    // Set true to debug
+static int traceGC;
 
 
 // -----------------------------------------------------------------------------
@@ -79,6 +80,9 @@ void gcinit(int staticsz, int dynamicsz)
         yyerror("invalid memory space size");
     }
 
+    const char* trace = getenv("LEDA_GC_TRACE");
+    traceGC = trace && strcmp(trace, "1") == 0;
+
     // Allocate the memory areas
     staticBase = (struct ledaValue*)calloc(staticsz, sizeof(struct ledaValue));
     spaceOne = (struct ledaValue*)calloc(dynamicsz, sizeof(struct ledaValue));
@@ -95,7 +99,7 @@ void gcinit(int staticsz, int dynamicsz)
     spaceSize = dynamicsz;
     memoryBase = spaceOne;
     memoryPointer = memoryTop = memoryBase + spaceSize;
-    if (displayOperators)
+    if (displayOperators || traceGC)
     {
         printf
         (
@@ -247,7 +251,7 @@ static struct ledaValue* gc_move(struct ledaValue* ptr)
 
 struct ledaValue* gcollect(int sz)
 {
-    if (displayOperators)
+    if (displayOperators || traceGC)
     {
         printf("doing gc\n");
     }
@@ -283,7 +287,7 @@ struct ledaValue* gcollect(int sz)
     {
         rootStack[i] = gc_move(rootStack[i]);
     }
-    if (displayOperators)
+    if (displayOperators || traceGC)
     {
         printf("finished gc\n");
     }

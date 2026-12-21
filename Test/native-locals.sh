@@ -27,7 +27,7 @@ check tailLoop 1
 check tailCaller 1
 check boxedAcrossGC 2
 check forSum 3
-grep -Fq 'native_local_load(' "$dir/program.c"
-grep -Fq 'native_local_store(' "$dir/program.c"
+grep -Fq 'native_fast_local_load(' "$dir/program.c"
+grep -Fq 'native_fast_local_store(' "$dir/program.c"
 grep -Fq 'native_local_box(' "$dir/program.c"
 echo "Native private numeric locals and escape analysis: PASS"

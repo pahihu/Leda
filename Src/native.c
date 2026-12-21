@@ -707,7 +707,7 @@ static int has_number(const struct expressionRecord* e)
 static void number(const struct expressionRecord* e)
 {
     if (has_number(e)) fprintf(out, "n%d()", expr(e));
-    else fprintf(out, "native_number_boxed(e%d())", expr(e));
+    else fprintf(out, "native_fast_boxed(e%d())", expr(e));
 }
 
 static void read_guard(int real, int slot, const struct statementRecord* method)
@@ -754,7 +754,7 @@ static void argument_number(const struct expressionRecord* e)
 {
     if ((e->operator == getOffset && promoted(e)) ||
         (parameter(e) >= 0 && !parameter_move(e)))
-        fprintf(out, "native_number_boxed(e%d())", expr(e));
+        fprintf(out, "native_fast_boxed(e%d())", expr(e));
     else number(e);
 }
 /* A terminal transfer can move the sole occurrence of a private scalar
@@ -828,28 +828,28 @@ static void emit_number(int id)
         return;
     }
     if (parameter(e) >= 0) {
-        fprintf(out, " return native_param_load(%d); }\n", parameter(e));
+        fprintf(out, " return native_fast_param_load(%d); }\n", parameter(e));
         return;
     }
     if (e->operator == getOffset && promoted(e)) {
-        fprintf(out, " return native_local_load(%d,%d); }\n", promoted(e) - 1, local_slot(e));
+        fprintf(out, " return native_fast_local_load(%d,%d); }\n", promoted(e) - 1, local_slot(e));
         return;
     }
     if (e->operator == genIntegerConstant || e->operator == genRealConstant) {
         fputs(" return ", out);
-        if (e->operator == genIntegerConstant) int_literal(e, "native_number_int");
-        else real_bits(e, "native_number_real_bits");
+        if (e->operator == genIntegerConstant) int_literal(e, "native_fast_int");
+        else real_bits(e, "native_fast_real_bits");
         fputs("; }\n", out);
         return;
     }
     NumericOp n = numeric_op(e);
     int real = n.index >= 24;
     const char* type = real ? "LedaReal" : "LedaInt";
-    const char* read = real ? "native_number_as_real" : "native_number_as_int";
+    const char* read = real ? "native_fast_as_real" : "native_fast_as_int";
     int local = (n.left->operator == getOffset && promoted(n.left)) || parameter(n.left) >= 0;
     fputs(" NativeNumber a = ", out);
     if (local && n.right && mentions_local(n.right, storage_slot(n.left)))
-        fprintf(out, "native_number_boxed(e%d())", expr(n.left));
+        fprintf(out, "native_fast_boxed(e%d())", expr(n.left));
     else {
         /* No read identity may escape through a peek. A left operand
          * can stay scalar if the next evaluation is inert, or the direct
@@ -861,11 +861,11 @@ static void emit_number(int id)
     fputs(";\n", out);
     if (n.method) {
         int slot = e->u.f.fun->u.o.location;
-        fprintf(out, " if (!native_number_method(a,%s,%d,&c%d))\n"
-                     "  return native_number_boxed(native_method_call(",
+        fprintf(out, " if (!native_fast_method(a,%s,%d,&c%d))\n"
+                     "  return native_fast_boxed(native_method_call(",
                 real ? "NATIVE_REAL" : "NATIVE_INTEGER", slot, code(n.method));
         if (local) fprintf(out, "e%d()", expr(n.left));
-        else fputs("native_box_number(a)", out);
+        else fputs("native_fast_box(a)", out);
         fprintf(out, ",%d,%d,", slot, n.arity - 1);
         args(e->u.f.args);
         fputs(",0));\n", out);
@@ -875,9 +875,9 @@ static void emit_number(int id)
     int early = real && !n.method && n.arity == 2;
     if (early) fprintf(out, " %s x = %s(a);\n", type, read);
     if (n.arity == 2) {
-        if (!early) fputs(" native_number_push(a);\n", out);
+        if (!early) fputs(" native_fast_push(a);\n", out);
         fputs(" NativeNumber b = ", out); numeric_operand(n.right, 1, real, 0, NULL); fputs(";\n", out);
-        if (!early) fputs(" native_number_pop(&a);\n", out);
+        if (!early) fputs(" native_fast_pop(&a);\n", out);
     }
     if (n.method) {
         fputs(" fileName = ", out); quote(n.ret->fileName);
@@ -887,19 +887,19 @@ static void emit_number(int id)
     if (n.arity == 2) fprintf(out, " %s y = %s(b);\n", type, read);
     fputs(" return ", out);
     switch (n.index) {
-    case 4: case 30: fputs("native_number_bool(x == y)", out); break;
-    case 10: case 28: fputs("native_number_bool(x < y)", out); break;
+    case 4: case 30: fputs("native_fast_bool(x == y)", out); break;
+    case 10: case 28: fputs("native_fast_bool(x < y)", out); break;
     case 5: case 6: case 7:
-        fprintf(out, "native_number_int(native_wrap_integer((LedaUInt)x %c (LedaUInt)y))",
+        fprintf(out, "native_fast_int(native_fast_wrap((LedaUInt)x %c (LedaUInt)y))",
                 n.index == 5 ? '+' : n.index == 6 ? '-' : '*'); break;
-    case 8: fputs("native_number_int(native_integer_divide(x,y))", out); break;
-    case 11: fputs("native_number_int(x | y)", out); break;
-    case 12: fputs("native_number_int(x & y)", out); break;
-    case 13: fputs("native_number_int(~x)", out); break;
-    case 14: fputs("native_number_real((LedaReal)x)", out); break;
+    case 8: fputs("native_fast_int(native_integer_divide(x,y))", out); break;
+    case 11: fputs("native_fast_int(x | y)", out); break;
+    case 12: fputs("native_fast_int(x & y)", out); break;
+    case 13: fputs("native_fast_int(~x)", out); break;
+    case 14: fputs("native_fast_real((LedaReal)x)", out); break;
     case 24: case 25: case 26: case 27:
-        fprintf(out, "native_number_real(x %c y)", "+-*/"[n.index - 24]); break;
-    case 29: fputs("native_number_int(native_real_to_int(x))", out); break;
+        fprintf(out, "native_fast_real(x %c y)", "+-*/"[n.index - 24]); break;
+    case 29: fputs("native_fast_int(native_real_to_int(x))", out); break;
     default: yyerror("unsupported numeric operation");
     }
     fputs("; }\n", out);
@@ -920,7 +920,7 @@ static void emit_expr(int id)
     const struct expressionRecord* e = expressions.items[id];
     fprintf(out, "static inline Value* e%d(void) { return ", id);
     if (numeric_op(e).arity || numeric_call(e) >= 0) {
-        fprintf(out, "native_box_number(n%d()); }\n", id);
+        fprintf(out, "native_fast_box(n%d()); }\n", id);
         return;
     }
     if (parameter(e) >= 0) {
@@ -946,7 +946,7 @@ static void emit_expr(int id)
     case assignment: {
         if (promoted(e)) {
             const struct expressionRecord* rhs = e->u.a.right;
-            fprintf(out, "native_local_store(%d,%d,", promoted(e) - 1, local_slot(e));
+            fprintf(out, "native_fast_local_store(%d,%d,", promoted(e) - 1, local_slot(e));
             // An assignment from another local must share its object, not
             // copy an unboxed payload into two independent lazy boxes.
             argument_number(rhs);
@@ -1020,7 +1020,7 @@ static void jump(Nodes* v, const struct statementRecord* s, int count, int numer
 {
     if (s) fprintf(out, "goto L%d;\n", node(v, s));
     else {
-        fputs(numeric ? "{ NativeNumber result = native_number_boxed(NULL); " :
+        fputs(numeric ? "{ NativeNumber result = native_fast_boxed(NULL); " :
                         "{ Value* result = NULL; ", out);
         exit_function(count, numeric);
     }
@@ -1033,7 +1033,7 @@ static void emit_function(int id)
     int count = local_plans[id].count;
     if (numeric) {
         fprintf(out, "static Value* f%d(void) { NativeNumber params[%d] = {{0}}; "
-                     "return native_box_number(nf%d(params)); }\n", id, params + 1, id);
+                     "return native_fast_box(nf%d(params)); }\n", id, params + 1, id);
         fprintf(out, "static NativeNumber nf%d(NativeNumber* params) {\n"
                      " native_check_roots();\n NativeNumber* saved_params = native_param_values;\n"
                      " native_param_values = params;\n", id);
@@ -1051,7 +1051,7 @@ static void emit_function(int id)
         case expressionStatement: fprintf(out, "native_check_statement(e%d());\n", expr(s->u.r.e)); break;
         case returnStatement:
             if (numeric && numeric_call(s->u.r.e) >= 0) {
-                fputs("{ NativeNumber result = native_number_boxed(", out);
+                fputs("{ NativeNumber result = native_fast_boxed(", out);
                 number_call(s->u.r.e, numeric_call(s->u.r.e), 2);
                 fputs("); ", out);
                 exit_function(count, numeric);
@@ -1060,14 +1060,14 @@ static void emit_function(int id)
             if (numeric) {
                 fputs("{ NativeNumber result = ", out);
                 if (s->u.r.e) number(s->u.r.e);
-                else fputs("native_number_boxed(NULL)", out);
+                else fputs("native_fast_boxed(NULL)", out);
                 fputs("; ", out);
             } else if (s->u.r.e) fprintf(out, "{ Value* result = e%d(); ", expr(s->u.r.e));
             else fputs("{ Value* result = NULL; ", out);
             exit_function(count, numeric);
             continue;
         case tailCall:
-            fputs(numeric ? "{ NativeNumber result = native_number_boxed(" : "{ Value* result = ", out);
+            fputs(numeric ? "{ NativeNumber result = native_fast_boxed(" : "{ Value* result = ", out);
             if (numeric_call(s->u.r.e) >= 0)
                 number_call(s->u.r.e, numeric_call(s->u.r.e), 1);
             else call(s->u.r.e, 1);
@@ -1075,7 +1075,7 @@ static void emit_function(int id)
             exit_function(count, numeric);
             continue;
         case conditionalStatement:
-            fprintf(out, "if (native_true(e%d())) { ", expr(s->u.c.expr));
+            fprintf(out, "if (native_fast_true(e%d())) { ", expr(s->u.c.expr));
             jump(&v, s->next, count, numeric); fputs("} else { ", out);
             jump(&v, s->u.c.falsePart, count, numeric); fputs("}\n", out); continue;
         case nullStatement: break;
@@ -1097,14 +1097,14 @@ static void emit_peek_function(void)
     fprintf(out, "static inline NativeNumber pf%d(NativeNumberKind kind,int slot,const NativeCode* expected) {\n"
                  " native_check_roots(); native_locals(0); fileName = ", array_at_id);
     quote(cond->fileName);
-    fprintf(out, "; linenumber = %d;\n if (native_true(e%d())) { fileName = ",
+    fprintf(out, "; linenumber = %d;\n if (native_fast_true(e%d())) { fileName = ",
             cond->lineNumber, expr(cond->u.c.expr));
     quote(yes->fileName);
     fprintf(out, "; linenumber = %d; return native_vector_peek(e%d,e%d,kind,slot,expected); }\n fileName = ",
             yes->lineNumber, expr((struct expressionRecord*)p->value),
             expr((struct expressionRecord*)p->next->value));
     quote(no->fileName);
-    fprintf(out, "; linenumber = %d; return native_number_boxed(", no->lineNumber);
+    fprintf(out, "; linenumber = %d; return native_fast_boxed(", no->lineNumber);
     if (no->u.r.e) fprintf(out, "e%d()", expr(no->u.r.e));
     else fputs("NULL", out);
     fputs("); }\n", out);
@@ -1218,7 +1218,7 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
             fputs("; }\n", out);
         }
         if (number_args[i] & 2)
-            fprintf(out, "static inline NativeNumber b%d(void) { return native_number_boxed(e%d()); }\n", i, i);
+            fprintf(out, "static inline NativeNumber b%d(void) { return native_fast_boxed(e%d()); }\n", i, i);
     }
     for (int i = 0; i < functions.count; ++i) emit_function(i);
     emit_peek_function();

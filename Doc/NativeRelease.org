@@ -1,0 +1,100 @@
+#+TITLE: Native C backend: performance and release checklist
+
+* Release candidate
+  The C99 backend now supports numeric expressions, private numeric locals,
+  guarded numeric parameters and results, adaptive array backing, numeric
+  object fields and interprocedural scalar transfers. All optimizations
+  retain the boxed calling convention and the moving collector for general
+  objects. The array and field sidecars are private implementation details.
+  The interpreter remains available; generated C is not an interpreter.
+
+  The tuned backend exposes small scalar operations and method guards to
+  the C optimizer and avoids repeated sidecar classification. No new
+  optimization assumptions, unsafe floating-point flags or compiler-specific
+  link-time optimization flags are required. Re-emit C with the matching
+  lc and runtime headers to benefit from the tuning.
+
+* Reproducible benchmarks
+  From the repository root, build the compiler and runtime and run:
+
+  #+BEGIN_SRC sh
+  make benchmark-native
+  make benchmark-native BENCH_ARGS='--repeats 7 --warmups 2 --batch 2 --csv ../benchmark.csv'
+  #+END_SRC
+
+  Python 3 (standard library only) is required for benchmarking, not
+  for building or testing Leda. On MSYS use the same BUILDENV and CC
+  settings as for the normal build; if necessary set PYTHON=python.
+  Use TARGET and RUNNER for alternate targets, as with the regression
+  suite. The default workloads exercise numeric locals, dense and sparse
+  arrays, object fields, calls and ordinary boxed object allocations.
+  Select a workload with --case and select heap sizes with --heaps.
+  The heap size is the number of native words per semispace, not bytes.
+
+  To compare earlier revisions, build them in separate checkouts using
+  the same compiler, flags, architecture and target. For example:
+
+  #+BEGIN_SRC sh
+  make benchmark-native BENCH_ARGS='--compare before=/absolute/path/to/old/platforms/linux/opt --batch 2 --csv ../benchmark.csv'
+  #+END_SRC
+
+  The harness uses each checkout's matching runtime and headers, verifies
+  the target word widths, compiles each workload once per backend and heap,
+  discards warm-up samples and rotates the execution order. Each timed run
+  must match the current interpreter's complete output. It includes process
+  startup but excludes C generation/linking and GC tracing. The CSV records
+  median, minimum, maximum, per-sample times, generation/link times,
+  executable bytes, output hash and completed garbage collections.
+  Collection counts come from separate untimed runs. A zero count is valid;
+  a lower count does not necessarily mean less memory use or shorter
+  execution time. Use an otherwise idle machine and report the architecture,
+  compiler/flags, heap size and sample count when comparing measurements.
+  No absolute timing thresholds are used in correctness tests.
+
+* Linux AMD64 reference measurements
+  GCC 14.2.0, -O2, 7 retained samples after 2 warm-ups, 2 executions
+  per sample, 8-byte target words. Runtime and generated program are built
+  with the same optimization level. Before is d48e7ea (all six unboxing
+  stages), boxed is 8a0f510 (before numeric unboxing). Results are
+  illustrative wall times from a shared AMD EPYC 9V74 Linux host, not release thresholds.
+
+  | Heap | Workload | Interpreter ms | Boxed ms | Before ms | Tuned ms | Boxed GC | Tuned GC |
+  |------+----------+----------------+----------+-----------+----------+----------+----------|
+  | 1000 | locals | 83.38 | 54.24 | 52.72 | 34.07 | 20339 | 9375 |
+  | 1000 | dense-array | 40.82 | 26.90 | 36.14 | 28.89 | 9995 | 6832 |
+  | 1000 | sparse-array | 23.76 | 15.25 | 25.31 | 17.65 | 5384 | 4545 |
+  | 1000 | fields | 7.81 | 5.55 | 6.78 | 5.17 | 1363 | 634 |
+  | 1000 | calls | 6.83 | 4.25 | 4.63 | 3.20 | 1282 | 545 |
+  | 1000 | boxed | 33.81 | 23.59 | 28.56 | 23.66 | 7546 | 5555 |
+  | 200000 | locals | 77.44 | 49.81 | 52.15 | 32.77 | 93 | 43 |
+  | 200000 | dense-array | 33.79 | 22.90 | 34.08 | 25.34 | 36 | 27 |
+  | 200000 | sparse-array | 23.18 | 14.90 | 24.08 | 17.51 | 23 | 18 |
+  | 200000 | fields | 9.59 | 7.36 | 7.17 | 6.24 | 6 | 2 |
+  | 200000 | calls | 8.18 | 6.26 | 5.03 | 4.87 | 5 | 2 |
+  | 200000 | boxed | 33.08 | 23.27 | 29.22 | 21.92 | 33 | 24 |
+
+  The tuned backend is faster than the preceding unboxed version in each
+  measured workload, with unchanged collection counts. Locals and calls
+  show clear gains relative to the fully boxed backend; array workloads
+  still exhibit extra dynamic-dispatch/sidecar overhead, despite fewer
+  collections. Generated executables are larger (about 4-11% compared
+  with the preceding unboxed version on these workloads); these sizes
+  include the static runtime and linker overhead.
+
+* Release checklist
+  + [ ] Linux AMD64: make release-check
+  + [ ] Linux AMD64: make test-sanitize; make test-native-sanitize
+  + [ ] 32-bit target: make release-check with matching compiler and RUNNER
+  + [ ] macOS: make release-check; make benchmark-native
+  + [ ] MSYS: make BUILDENV=msys release-check;
+    make BUILDENV=msys benchmark-native
+  + [ ] make pack; extract leda.tar.gz to a fresh directory, build it,
+    run make release-check and a benchmark smoke test.
+  + [ ] Review benchmark changes; record platform-specific results and
+    any performance regressions without treating benchmarks as a promise.
+  + [ ] Choose release version and tag only after host validation.
+
+  Existing platform support and historical Leda version numbering are
+  retained. This checklist describes a candidate, not an already tagged
+  release. The source archive includes the licence, source README, build
+  files, regression inputs and benchmark driver; it excludes build products.

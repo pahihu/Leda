@@ -11,6 +11,6 @@ grep -Eq 'native_method_number_tail\(.*&c[0-9]+,nf[0-9]+,2,.*\{b[0-9]+,n[0-9]+,N
 grep -Eq 'native_method_number_tail\(.*&c[0-9]+,nf[0-9]+,1,.*\{n[0-9]+,NULL\},1\)' "$dir/program.c"
 grep -Eq 'native_method_number_call\(.*&c[0-9]+,nf[0-9]+,0,' "$dir/program.c"
 grep -Eq 'Value\* result = native_direct_number_tail\(' "$dir/program.c"
-grep -Eq 'NativeNumber result = native_number_boxed\(native_call\(.*,[[:space:]]*1\)\);' "$dir/program.c"
-grep -Eq 'NativeNumber b[0-9]+\(void\) \{ return native_number_boxed\(e[0-9]+\(\)\);' "$dir/program.c"
+grep -Eq 'NativeNumber result = native_fast_boxed\(native_call\(.*,[[:space:]]*1\)\);' "$dir/program.c"
+grep -Eq 'NativeNumber b[0-9]+\(void\) \{ return native_fast_boxed\(e[0-9]+\(\)\);' "$dir/program.c"
 echo "Interprocedural numeric calls, tail transfers and boxed boundaries: PASS"

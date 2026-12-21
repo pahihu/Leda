@@ -141,3 +141,10 @@ TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log nativ
 TOCLEAN += native-fields.log native-fields-gc.log
 
 TOCLEAN += native-interproc.log native-interproc-deep.log native-interproc-gc.log
+
+# Benchmarking is opt-in; Python is not needed for the compiler or regression.
+PYTHON ?= python3
+BENCH_ARGS ?=
+.PHONY: benchmark-native
+benchmark-native:
+	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)

@@ -115,7 +115,63 @@
   reference escapes. A promoted local is lazily boxed in its original
   collector-traced slot when object identity or an ordinary call requires it.
   Address-taken slots and frames captured by closures or by-name thunks stay
-  boxed; the analysis is intentionally conservative. Globals, object fields,
-  arrays, ordinary parameters/returns and references still use the boxed ABI
-  and moving collector. The backend does not provide an
-  FFI beyond the existing Leda primitives.
+  boxed; the analysis is intentionally conservative. Direct calls to declared
+  global functions and guarded methods with non-escaping frames,
+  by-value parameters and a declared numeric result may use a parallel
+  numeric entry. Procedures with numeric by-value inputs may also
+  specialize. Other by-value parameters retain boxed frame slots; generic
+  function declarations, reference/name parameters and escaping frames
+  keep the boxed entry. The compiler checks the actual receiver method
+  descriptor before evaluating arguments and falls back on a mismatch.
+  Fresh numeric arguments and results can traverse these entries without
+  boxing. An existing parameter can be transferred at its sole syntactic
+  use in an acyclic frame; repeated or potentially repeated uses
+  materialize the original slot as needed. A private local or parameter
+  can also transfer in a terminal call when no other argument or receiver
+  observes that slot. Aliasing reads, indirect calls and general object
+  boundaries retain ordinary boxing. The trampoline accepts both boxed
+  and numeric tail transfers, including multiargument direct or guarded
+  method returns from numeric entries, without growing the C call stack.
+  The original frame offsets, boxed calling ABI, globals, and collector
+  remain unchanged. The optimization does not remove call frames or
+  specialize arbitrary polymorphic closures.
+
+  Standard array literals and =newArray= can use adaptive integer/real
+  backing storage. Fresh scalar values occupy contiguous native words in
+  a GC-managed binary sidecar with per-element tags; boxed elements (including
+  subclasses, aliases, strings and NIL) stay in the original traced slots.
+  The generic array object and its public methods are unchanged. The backing
+  has a private two-slot trailer, excluded from the logical primitive index
+  range. The guarded =atPut= entry transfers fresh values, and guarded
+  arithmetic-only =at= reads can consume scalar payloads without allocating.
+  Other reads materialize the exact object once in its original slot;
+  dynamic overrides and indirect calls retain normal dispatch. The
+  optimizer falls back to boxing when a shadow cannot be created without
+  extra heap pressure.
+
+  Class instances with explicitly declared integer or real fields can
+  retain freshly initialized or assigned scalar payloads. A static class
+  layout maps declared fields (including inherited offsets) to dense
+  entries in a lazily allocated, collector-managed binary sidecar. The
+  original class/context and field offsets are unchanged; three private
+  trailing slots identify the representation and are excluded from
+  logical primitive bounds. Other fields, including generic type parameters,
+  remain boxed. Arithmetic-only reads may peek at the payload under the
+  same method-guard and evaluation-order rules as array reads. General
+  reads, alias transfers, by-reference access and pattern binding
+  materialize the original slot as needed; writes through references
+  retain the boxed convention. Standard array instance layout remains
+  unchanged. Ordinary classes without eligible fields require no new
+  storage. The private trailers and sidecar can increase live heap usage
+  for short-lived instances or sparse numeric fields; skip the extra
+  allocation when the heap has insufficient room. The backend does not
+  provide an FFI beyond the existing Leda primitives.
+
+  For performance measurement, run =make benchmark-native= (Python 3).
+  It checks output against the interpreter, reports execution timing
+  separately from C compilation and measures garbage collections.
+  Run =make release-check= for the interpreter and native regressions,
+  and =make pack= to create the source archive. See
+  =Doc/NativeRelease.org= for benchmark options and the release checklist.
+  Regenerate generated C with the matching compiler/runtime headers
+  when upgrading the native backend.

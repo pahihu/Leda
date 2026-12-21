@@ -19,8 +19,8 @@ check() {
 for f in add scale mixed pass tick expose aliasLocal recurse tail hold; do check "$f" 1; done
 for f in byref lazy captured; do check "$f" 0; done
 grep -Eq 'native_direct_number_call\(e[0-9]+\(\),nf[0-9]+,2,' "$dir/program.c"
-grep -Fq 'native_param_load(' "$dir/program.c"
+grep -Fq 'native_fast_param_load(' "$dir/program.c"
 grep -Fq 'native_param_box(' "$dir/program.c"
 grep -Eq 'NativeNumber result = n[0-9]+\(\);' "$dir/program.c"
-grep -Eq 'NativeNumber result = native_number_boxed\(native_direct_number_tail\(.*\{n[0-9]+,NULL\}\)\);' "$dir/program.c"
+grep -Eq 'NativeNumber result = native_fast_boxed\(native_direct_number_tail\(.*\{n[0-9]+,NULL\}\)\);' "$dir/program.c"
 echo "Native numeric calling convention and boxed fallback: PASS"

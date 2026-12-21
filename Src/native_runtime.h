@@ -3,6 +3,7 @@
 #define LEDA_NATIVE_RUNTIME_H
 #include "memory.h"
 #include "numeric.h"
+#include <string.h>
 typedef struct ledaValue Value;
 typedef Value* (*NativeExpr)(void);
 typedef struct { NativeExpr run; } NativeCode;
@@ -99,4 +100,103 @@ int native_true(Value* value);
 void native_locals(int size);
 void native_check_statement(Value* value);
 void native_check_roots(void);
+/* Small, allocation-free scalar paths visible to the C optimizer.
+ * The external runtime functions above remain available to previously
+ * generated programs. Slow paths preserve diagnostics, boxed identity
+ * and the exact primitive/method guards; no moving pointers are cached. */
+extern Value* native_integer_class;
+extern Value* native_real_class;
+extern Value* native_true_object;
+extern Value* native_false_object;
+extern Value* native_integer_table[20];
+
+static inline NativeNumber native_fast_boxed(Value* v)
+{
+    NativeNumber n;
+    n.kind = NATIVE_BOXED; n.u.box = v;
+    return n;
+}
+static inline NativeNumber native_fast_int(LedaInt i)
+{
+    if ((LedaUInt)i < 20 && native_integer_table[i])
+        return native_fast_boxed(native_integer_table[i]);
+    NativeNumber n;
+    n.kind = NATIVE_INTEGER; n.u.i = i;
+    return n;
+}
+static inline NativeNumber native_fast_real(LedaReal r)
+{
+    volatile LedaReal rounded = r;
+    NativeNumber n;
+    n.kind = NATIVE_REAL; n.u.r = rounded;
+    return n;
+}
+static inline NativeNumber native_fast_real_bits(LedaUInt bits)
+{
+    LedaReal r;
+    memcpy(&r, &bits, sizeof(r));
+    return native_fast_real(r);
+}
+static inline LedaInt native_fast_wrap(LedaUInt bits)
+{
+    LedaInt i;
+    memcpy(&i, &bits, sizeof(i));
+    return i;
+}
+static inline Value* native_fast_box(NativeNumber n)
+{
+    return n.kind == NATIVE_BOXED ? n.u.box : native_box_number(n);
+}
+static inline LedaInt native_fast_as_int(NativeNumber n)
+{
+    return n.kind == NATIVE_INTEGER ? n.u.i : native_number_as_int(n);
+}
+static inline LedaReal native_fast_as_real(NativeNumber n)
+{
+    return n.kind == NATIVE_REAL ? n.u.r : native_number_as_real(n);
+}
+static inline void native_fast_push(NativeNumber n)
+{
+    if (n.kind == NATIVE_BOXED) native_number_push(n);
+}
+static inline void native_fast_pop(NativeNumber* n)
+{
+    if (n->kind == NATIVE_BOXED) native_number_pop(n);
+}
+static inline int native_fast_method(NativeNumber n, NativeNumberKind kind,
+                                     int slot, const NativeCode* expected)
+{
+    Value* cls = n.kind == NATIVE_INTEGER ? native_integer_class :
+                 n.kind == NATIVE_REAL ? native_real_class :
+                 n.u.box ? n.u.box->data[0] : NULL;
+    Value* canonical = kind == NATIVE_INTEGER ? native_integer_class : native_real_class;
+    return cls && cls == canonical && cls->data[slot] == (Value*)expected;
+}
+static inline NativeNumber native_fast_bool(int b)
+{
+    return native_fast_boxed(b ? native_true_object : native_false_object);
+}
+static inline int native_fast_true(Value* v)
+{
+    return v == native_true_object;
+}
+static inline NativeNumber native_fast_local_load(int index, int slot)
+{
+    NativeNumber n = native_local_values[index];
+    if (n.kind == NATIVE_BOXED) n.u.box = currentContext->data[3]->data[slot];
+    return n;
+}
+static inline Value* native_fast_local_store(int index, int slot, NativeNumber n)
+{
+    currentContext->data[3]->data[slot] = n.kind == NATIVE_BOXED ? n.u.box : NULL;
+    if (n.kind == NATIVE_BOXED) n.u.box = NULL;
+    native_local_values[index] = n;
+    return NULL;
+}
+static inline NativeNumber native_fast_param_load(int index)
+{
+    NativeNumber n = native_param_values[index];
+    if (n.kind == NATIVE_BOXED) n.u.box = currentContext->data[index + 4];
+    return n;
+}
 #endif

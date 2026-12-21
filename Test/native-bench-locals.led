@@ -1,0 +1,16 @@
+{ Numeric arithmetic with no identity observation inside the loop. }
+include "std.led";
+function run(limit : integer)->real;
+var i, n : integer; r : real;
+begin
+    n := 100+1; r := 0.25;
+    for i := 1 to limit do
+    begin
+        n := n+3;
+        r := r+0.125;
+    end;
+    return n.asReal()+r;
+end;
+begin
+    print(run(300000)); print("\n");
+end;

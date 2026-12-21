@@ -35,6 +35,14 @@ test-native: lc$(EXE)
 test-native-sanitize:
 	$M $(MAKE) test-native TARGET=sanitize
 
+.PHONY: benchmark-native release-check
+benchmark-native: lc$(EXE)
+	$M $(MAKE) -C Test benchmark-native
+
+release-check:
+	$M $(MAKE) test
+	$M $(MAKE) test-native
+
 .PHONY: test-sanitize test-gc
 test-sanitize:
 	$M $(MAKE) test TARGET=sanitize
@@ -61,15 +69,15 @@ doc: README
 .PHONY: pack
 pack:
 	$M tar czf leda.tar.gz \
-	    Makefile \
+	    Makefile .gitignore COPYING README.org index.org \
 	    Make \
 	    Src/Makefile Src/gram.y Src/lexer.l Src/*.c Src/*.h \
-	    Doc/ReleaseNotes.org \
+	    Doc/Makefile Doc/ReleaseNotes.org Doc/NativeRelease.org \
 	    Doc/cprog.sty Doc/refmanual.tex Doc/grammar.tex Doc/std.tex \
 	    Doc/trouble.tex \
 	    Test/README.org Test/Makefile Test/*.led Test/chap17input \
 	    Test/concordanceInput Test/ref Test/amd64.ref \
-	    Test/native-run.sh Test/native-semantics.ref AGENTS.md \
+	    Test/native-run.sh Test/native-benchmark.py Test/native-semantics.ref AGENTS.md \
 	    Test/native-unbox.sh Test/native-unbox.ref \
 	    Test/native-locals.sh Test/native-locals.ref \
 	    Test/native-calls.sh Test/native-calls.ref \
