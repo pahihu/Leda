@@ -65,6 +65,14 @@ struct typeRecord* checkClass(struct typeRecord* t)
 }
 
 
+static struct typeRecord* substitute(struct typeRecord*, struct typeRecord*);
+
+int isRevisedGenericFunction(struct typeRecord* t)
+{
+    return t && t->ttyp == qualifiedType && t->u.q.baseType->ttyp == functionType &&
+        t->u.q.qualifiers && ((struct typeRecord*)t->u.q.qualifiers->value)->ttyp == genericParameterType;
+}
+
 struct typeRecord* checkQualifications
 (
     struct typeRecord* qt,
@@ -72,6 +80,7 @@ struct typeRecord* checkQualifications
 )
 {
     // Make sure qt is a qualified type and sizes match
+    if (!qt) yyerror("cannot parameterize nonqualified type");
     if (qt->ttyp != qualifiedType)
     {
         printf("typs is %d\n", qt->ttyp);
@@ -129,6 +138,8 @@ struct typeRecord* checkQualifications
     nt->u.r.patterns = qt->u.q.qualifiers;
     nt->u.r.replacements = args;
 
+    if (isRevisedGenericFunction(qt))
+        return substitute(qt->u.q.baseType, nt);
     return nt;
 }
 
@@ -160,6 +171,13 @@ static struct typeRecord* substitute(struct typeRecord* t, struct typeRecord* rt
         }
         struct typeRecord* n = newFunctionType(reverse(args), substitute(t->u.f.returnType, rt));
         n->u.f.revisedSignature = 1;
+        return n;
+    }
+    if (t->ttyp == qualifiedType && isRevisedGenericFunction(t))
+    {
+        struct typeRecord* n = newTypeRecord(qualifiedType);
+        n->u.q = t->u.q;
+        n->u.q.baseType = substitute(t->u.q.baseType, rt);
         return n;
     }
     if (t->ttyp == appliedType || t->ttyp == resolvedType)
@@ -206,6 +224,7 @@ static int scanGenericParameter(struct typeRecord* t, const struct typeScanPath*
     if (t->ttyp == appliedType || t->ttyp == resolvedType)
         for (struct list* p = t->u.r.replacements; p; p = p->next)
             if (scanGenericParameter(((struct symbolRecord*)p->value)->u.a.typ, &here)) return 1;
+    if (isRevisedGenericFunction(t)) return 1;
     if (t->ttyp == constantType) return scanGenericParameter(t->u.u.baseType, &here);
     if (t->ttyp == fixedArrayType) return scanGenericParameter(t->u.array.element, &here);
     return 0;
@@ -486,6 +505,32 @@ int typeConformable(struct typeRecord* a, struct typeRecord* b)
         return typeConformable(a, b->u.u.baseType);
     }
 
+    /* Polymorphic closures must preserve their quantifiers. Compare
+       independently named formals by position, then compare signatures. */
+    if (isRevisedGenericFunction(a) || isRevisedGenericFunction(b))
+    {
+        if (!isRevisedGenericFunction(a) || !isRevisedGenericFunction(b)) return 0;
+        struct list* p = a->u.q.qualifiers;
+        struct list* q = b->u.q.qualifiers;
+        struct list* args = 0;
+        for (; p && q; p = p->next, q = q->next)
+        {
+            struct typeRecord* x = (struct typeRecord*)p->value;
+            struct typeRecord* y = (struct typeRecord*)q->value;
+            if (!typeConformable(x->u.u.baseType, y->u.u.baseType) ||
+                !typeConformable(y->u.u.baseType, x->u.u.baseType)) return 0;
+            args = newTypelist(x, byValue, args);
+        }
+        if (p || q) return 0;
+        struct typeRecord map;
+        map.ttyp = appliedType;
+        map.u.r.patterns = b->u.q.qualifiers;
+        map.u.r.replacements = reverse(args);
+        struct typeRecord* sig = substitute(b->u.q.baseType, &map);
+        return typeConformable(a->u.q.baseType, sig) &&
+               typeConformable(sig, a->u.q.baseType);
+    }
+
     /* A formal is not its bound: the bound may be used for reads, but a
        different value cannot be assigned to an unknown actual type. */
     if (a->ttyp == genericParameterType) return 0;
@@ -588,11 +633,11 @@ int typeConformable(struct typeRecord* a, struct typeRecord* b)
 }
 
 
-struct typeRecord* newQualifiedType
+static struct typeRecord* makeQualifiedType
 (
     struct symbolTableRecord* syms,
     struct list* qualifiers,
-    struct typeRecord* t
+    struct typeRecord* t, int revised
 )
 {
     struct typeRecord* q = newTypeRecord(qualifiedType);
@@ -610,7 +655,8 @@ struct typeRecord* newQualifiedType
         }
 
         // Now make a new type record
-        int revised = t->ttyp == classType && t->u.c.revisedClass;
+        if (revised && t->ttyp == functionType && usesGenericParameter(a->theType))
+            yyerror("dependent function type parameter bounds are not supported");
         if (revised && lookupLocal(syms, a->name))
             yyerror("duplicate type parameter");
         struct typeRecord* nt = newTypeRecord(revised ? genericParameterType : unresolvedType);
@@ -627,6 +673,20 @@ struct typeRecord* newQualifiedType
     return q;
 }
 
+
+struct typeRecord* newQualifiedType(struct symbolTableRecord* syms,
+                                    struct list* qualifiers, struct typeRecord* t)
+{
+    return makeQualifiedType(syms, qualifiers, t,
+                             t->ttyp == classType && t->u.c.revisedClass);
+}
+
+struct typeRecord* newRevisedQualifiedType(struct symbolTableRecord* syms,
+                                           struct list* qualifiers, struct typeRecord* t)
+{
+    t->u.f.revisedSignature = 1;
+    return makeQualifiedType(syms, qualifiers, t, 1);
+}
 
 struct list* newTypelist
 (

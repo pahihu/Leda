@@ -1040,6 +1040,8 @@ struct expressionRecord* generateFunctionCall
         return e;
     }
 
+    if (isRevisedGenericFunction(t))
+        yyerror("revised generic function requires type arguments");
     struct typeRecord* ft = checkFunction(t);
     if (ft == 0)
     {

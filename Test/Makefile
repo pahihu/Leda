@@ -108,6 +108,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-shared.ref clp-revised-shared.log
 	@$(LC) --clp -m 3000 clp-revised-generics.led > clp-revised-generics.log
 	@diff --ignore-space-change clp-revised-generics.ref clp-revised-generics.log
+	@$(LC) --clp -m 3000 clp-revised-reduce.led > clp-revised-reduce.log
+	@diff --ignore-space-change clp-revised-reduce.ref clp-revised-reduce.log
 	@sh ./clp-errors.sh $(LC)
 	@sh ./clp-array-errors.sh $(LC)
 
@@ -156,6 +158,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-generics-stress.log > clp-revised-generics-stress-result.log
 	@grep -Ev '^$$' clp-revised-generics.ref > clp-revised-generics-stress-expected.log
 	@diff --ignore-space-change clp-revised-generics-stress-expected.log clp-revised-generics-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-revised-reduce.led > clp-revised-reduce-stress.log
+	@grep -q '^finished gc$$' clp-revised-reduce-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-reduce-stress.log > clp-revised-reduce-stress-result.log
+	@grep -Ev '^$$' clp-revised-reduce.ref > clp-revised-reduce-stress-expected.log
+	@diff --ignore-space-change clp-revised-reduce-stress-expected.log clp-revised-reduce-stress-result.log
 	@echo "GC stress: `grep -c '^finished gc$$' $(GC_LOG)` completed collections; PASS ($(GC_LOG))"
 
 TOCLEAN = log amd64.log gc-opt.log gc-debug.log gc-sanitize.log
@@ -244,6 +251,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-generics-stress.log > clp-revised-generics-stress-result.log
 	@grep -Ev '^$$' clp-revised-generics.ref > clp-revised-generics-stress-expected.log
 	@diff --ignore-space-change clp-revised-generics-stress-expected.log clp-revised-generics-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 3000 clp-revised-reduce.led > clp-revised-reduce-stress.log
+	@grep -q '^finished gc$$' clp-revised-reduce-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-reduce-stress.log > clp-revised-reduce-stress-result.log
+	@grep -Ev '^$$' clp-revised-reduce.ref > clp-revised-reduce-stress-expected.log
+	@diff --ignore-space-change clp-revised-reduce-stress-expected.log clp-revised-reduce-stress-result.log
 	@echo "Native C regression and GC stress: PASS"
 
 TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log native-calls.log native-calls-gc.log native-arrays.log native-arrays-gc.log
@@ -270,3 +282,4 @@ TOCLEAN += clp-revised-array.log clp-revised-queens.log clp-revised-array-stress
 TOCLEAN += clp-revised-shared.log clp-revised-shared-stress.log clp-revised-shared-stress-expected.log clp-revised-shared-stress-result.log
 
 TOCLEAN += clp-revised-generics.log clp-revised-generics-stress.log clp-revised-generics-stress-expected.log clp-revised-generics-stress-result.log
+TOCLEAN += clp-revised-reduce.log clp-revised-reduce-stress.log clp-revised-reduce-stress-expected.log clp-revised-reduce-stress-result.log

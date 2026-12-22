@@ -2,7 +2,7 @@ include "std.led";
 
 // Adapted from the Link/List examples in figures 3, 5 and 6 of CLEDA.
 // Explicit member names and default constructors instead of method aliases
-// and user-defined constructors; no parameterized reduce method yet.
+// and user-defined constructors; see clp-revised-reduce.led for reduce.
 type Link := class:(T)
     datum : T;
     next : Link:(T);

@@ -283,6 +283,9 @@ struct typeRecord* newQualifiedType
     struct typeRecord* t
 );
 
+int isRevisedGenericFunction(struct typeRecord*);
+struct typeRecord* newRevisedQualifiedType(struct symbolTableRecord*, struct list*, struct typeRecord*);
+
 struct typeRecord* fixResolvedType(struct typeRecord*, struct typeRecord*);
 
 void fillInClass(struct typeRecord*, struct list*, struct typeRecord*);

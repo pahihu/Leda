@@ -86,8 +86,7 @@ static struct typeRecord* predicateType(struct typeRecord* t)
    is declared before the inherited method's separately written body. */
 static struct list* pendingMethods;
 
-static void declareMethod(struct list* names, struct list* args,
-                          struct typeRecord* result)
+static void declareMethodType(struct list* names, struct typeRecord* declared)
 {
     for (names = reverse(names); names; names = names->next)
     {
@@ -96,7 +95,6 @@ static void declareMethod(struct list* names, struct list* args,
             prior->u.f.genericDependent)
             yyerror("cannot override a type-parameter-dependent method");
         struct symbolTableRecord* m = addFunctionSymbol(syms, names->value, 0);
-        struct typeRecord* declared = newFunctionType(args, predicateType(result));
         if (m->u.f.inheritedFunctionType &&
             (!typeConformable(declared, m->u.f.inheritedFunctionType) ||
              !typeConformable(m->u.f.inheritedFunctionType, declared)))
@@ -127,8 +125,58 @@ static void beginMethod(char* cls, char* name)
     m->u.f.inherited = 1;
     syms = addFunctionSymbol(members, name, 0);
     m->u.f.code = code;
-    syms->u.f.inheritedFunctionType = sig;
+    syms->u.f.inheritedFunctionType = isRevisedGenericFunction(sig) ? sig->u.q.baseType : sig;
+    if (isRevisedGenericFunction(sig)) syms->definingType->u.f.revisedSignature = 1;
     m->u.f.typ = sig;
+}
+
+/* Instantiation exposes a specialized view of a closure, not a new
+   writable slot. Assigning through a view would corrupt a polymorphic
+   variable with a monomorphic closure. Preserve read-only status. */
+static void applyExpressionType(struct expressionRecord* e, struct list* args)
+{
+    struct typeRecord* t = e->resultType;
+    if (t && t->ttyp == constantType && isRevisedGenericFunction(t->u.u.baseType))
+        t = t->u.u.baseType;
+    int generic = isRevisedGenericFunction(t);
+    e->resultType = checkQualifications(t, args);
+    if (generic) e->resultType = newConstantType(e->resultType);
+}
+
+static void bindMethodParameters(struct list* args)
+{
+    struct typeRecord* sig = syms->u.f.theFunctionSymbol->u.f.typ;
+    if (!isRevisedGenericFunction(sig) || length(sig->u.q.qualifiers) != length(args))
+        yyerror("method type parameters do not match declaration");
+    struct list* p = sig->u.q.qualifiers;
+    for (; p; p = p->next, args = args->next)
+    {
+        struct typeRecord* t = (struct typeRecord*)p->value;
+        struct argumentRecord* a = (struct argumentRecord*)args->value;
+        if (!typeConformable(t->u.u.baseType, a->theType) ||
+            !typeConformable(a->theType, t->u.u.baseType))
+            yyerror("method type parameter bound does not match declaration");
+        if (lookupLocal(syms, a->name)) yyerror("duplicate type parameter");
+        struct symbolRecord* sym = newSymbolRecord(a->name, typeSymbol);
+        sym->u.t.typ = t;
+        addNewSymbol(syms, sym);
+    }
+}
+
+static struct typeRecord* genericSignature(struct list* args)
+{
+    if (!clpSource()) yyerror("revised type parameters require --clp");
+    syms = newSymbolTable(functionTable, syms);
+    return newRevisedQualifiedType(syms, args, newTypeRecord(functionType));
+}
+
+static struct typeRecord* finishGenericSignature(struct typeRecord* q,
+                    struct list* args, struct typeRecord* result)
+{
+    q->u.q.baseType->u.f.argumentTypes = args;
+    q->u.q.baseType->u.f.returnType = predicateType(result);
+    syms = syms->surroundingContext;
+    return q;
 }
 
 static void finishMethodHeader(struct list* args, struct typeRecord* result)
@@ -231,7 +279,7 @@ int yylex (void);
 %type <l> typeArguments valueArguments revisedTypeParameters revisedTypeParameter
 %type <r> RCONSTANT
 %type <s> body
-%type <t> type optReturnType returnType
+%type <t> type optReturnType returnType genericMethodPrefix genericFunctionTypePrefix
 %type <y> classStart classQualifications classheading revisedClassStart revisedClassHeading revisedClassQualifications
 %type <sp> statement statements nonReturnStatement nonReturnStatements
 
@@ -405,12 +453,19 @@ revisedSharedMembers:
 
 revisedSharedMember:
     idlist COLON METHODkw opttypelist optReturnType SEMI
-        { declareMethod($1, $4, $5); }
+        { declareMethodType($1, newFunctionType($4, predicateType($5))); }
+    | idlist COLON genericMethodPrefix opttypelist optReturnType SEMI
+        { declareMethodType($1, finishGenericSignature($3, $4, $5)); }
     | idlist COLON type SEMI
         {
             for (struct list* p = reverse($1); p; p = p->next)
                 addSharedVariable(syms, p->value, $3);
         }
+    ;
+
+genericMethodPrefix:
+    METHODkw TYPEAPPLY revisedTypeParameters RIGHTPAREN
+        { $$ = genericSignature($3); }
     ;
 
 methoddeclaration:
@@ -422,8 +477,16 @@ methoddeclaration:
     ;
 
 methodHead:
-    methodName valueArguments optReturnType SEMI
+    methodDefinitionName valueArguments optReturnType SEMI
         { finishMethodHeader($2, $3); }
+    ;
+
+methodDefinitionName:
+    methodName
+        { if (isRevisedGenericFunction(syms->u.f.theFunctionSymbol->u.f.typ))
+              yyerror("method definition requires type parameters"); }
+    | methodName TYPEAPPLY revisedTypeParameters RIGHTPAREN
+        { bindMethodParameters($3); }
     ;
 
 methodName:
@@ -435,7 +498,7 @@ type:
     ID %prec TYPE_NAME
         {
             $$ = checkType(lookupSymbol(syms, $1));
-            if ($$->ttyp == qualifiedType && $$->u.q.qualifiers &&
+            if ($$->ttyp == qualifiedType && !isRevisedGenericFunction($$) && $$->u.q.qualifiers &&
                 ((struct typeRecord*)$$->u.q.qualifiers->value)->ttyp == genericParameterType)
                 yyerror("revised generic class requires type arguments");
         }
@@ -460,6 +523,13 @@ type:
         { $$ = newFunctionType($2, 0); }
     | FUNCTIONkw opttypelist ARROW type
         { $$ = newFunctionType($2, predicateType($4)); }
+    | genericFunctionTypePrefix opttypelist optReturnType
+        { $$ = finishGenericSignature($1, $2, $3); }
+    ;
+
+genericFunctionTypePrefix:
+    FUNCTIONkw TYPEAPPLY revisedTypeParameters RIGHTPAREN
+        { $$ = genericSignature($3); }
     ;
 
 arrayTypePrefix:
@@ -524,6 +594,15 @@ functionHead:
 functionname:
     FUNCTIONkw ID typeArguments
         { syms = addFunctionSymbol(syms, $2, $3); }
+    | FUNCTIONkw ID TYPEAPPLY revisedTypeParameters RIGHTPAREN
+        {
+            if (!clpSource()) yyerror("revised type parameters require --clp");
+            if (syms->ttype == classTable)
+                yyerror("revised parameterized methods require separate definitions");
+            syms = addFunctionSymbol(syms, $2, 0);
+            syms->u.f.theFunctionSymbol->u.f.typ =
+                newRevisedQualifiedType(syms, $4, syms->definingType);
+        }
     ;
 
 typeArguments:
@@ -970,12 +1049,12 @@ functionCall:
     | functionCall TYPEAPPLY typelist RIGHTPAREN
         {
             $$ = $1;
-            $$->resultType = checkQualifications($$->resultType, $3);
+            applyExpressionType($$, $3);
         }
     | bracketPrefix QUALIFY_MODE typelist RIGHTBRACK
         {
             $$ = $1;
-            $$->resultType = checkQualifications($$->resultType, $3);
+            applyExpressionType($$, $3);
         }
     | CFUNCTIONkw ID LEFTPAREN optexpressionList RIGHTPAREN returnType
         {$$ = generateCFunctionCall($2, $4, $6);}

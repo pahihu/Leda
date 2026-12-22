@@ -1,0 +1,14 @@
+parse ok, starting execution
+sum 7
+product 24
+functions 12 hello 13 14
+inherited 17 18
+nested kept 19 20
+recursive
+exchange 20 10
+choice 30
+choice 40
+restored 20
+gc 20100 17
+
+execution ended normally

@@ -492,8 +492,44 @@ end;
   NIL for absent links). It covers multiple instantiations, nested
   applications, constrained parameters, specialized inheritance,
   shared data, closures, mutation, backtracking and forced collection.
-  Parameterized methods (including the paper's reduce method),
-  constructor aliases and operator aliases remain future work.
+  Constructor aliases and operator aliases remain future work.
+
+** Parameterized functions and methods
+
+Named functions and separately defined revised methods may introduce
+their own type parameters, independently of class parameters:
+
+#+begin_src leda
+function identity:(T)(x:T)->T;
+begin return x; end;
+
+type Box := class:(X)
+    datum:X;
+shared
+    fold:method:(Z)(Z,function(Z,X)->Z)->Z;
+end;
+#+end_src
+
+The method definition repeats the type parameters and their bounds;
+it may rename the parameters provided the signature still matches.
+Callers must explicitly apply type arguments, for example
+=identity:(integer)(7)= or =box.fold:(real)(0.0, fn)=. A type
+application without value arguments produces a specialized closure.
+Polymorphic function types such as =function:(T)(T)->T= may also be
+assigned and passed as higher-order arguments. Their parameter names
+are immaterial, but their bounds and signatures must match.
+Class and function parameter substitution is performed in the shared
+frontend; the runtime uses existing boxed closures and method slots.
+
+=clp-revised-reduce.led= adapts figures 6 and 7 of the CLEDA paper,
+including the integer sum (7) and real product (24), using explicit
+insertion methods and a mixed integer/real callback. It also tests
+inherited parameterized methods, polymorphic higher-order arguments,
+recursion, reference arguments, backtracking and escaped closures
+under forced collection.
+
+Anonymous parameterized functions, bounds depending on other type
+parameters, and overriding polymorphic methods are not yet supported.
 
 * Compatibility limits
 
@@ -501,7 +537,7 @@ This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
-Revised parameterized methods and functions, operator/constructor aliases,
+Anonymous parameterized functions, operator/constructor aliases,
 instance method-valued declarations,
 local enumerations and
 local revised classes, enum arithmetic and enum for loops remain
