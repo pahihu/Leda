@@ -474,6 +474,7 @@ void fillInParent
             ns->u.f.code = s->u.f.code;
             ns->u.f.inherited = 1;
             ns->u.f.genericDependent = s->u.f.genericDependent;
+            ns->u.f.alias = s->u.f.alias;
             ns->u.f.typ = fixResolvedType(s->u.f.typ, u);
             nsyms->u.c.methodTable =
             newList((char*) ns,
@@ -522,6 +523,7 @@ struct symbolTableRecord* addFunctionSymbol
         fs = newSymbolRecord(name, functionSymbol);
         fs->u.f.code = newStatement(nullStatement);
         fs->u.f.genericDependent = 0;
+        fs->u.f.alias = 0;
         switch(syms->ttype)
         {
             case functionTable:

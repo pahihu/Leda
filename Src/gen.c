@@ -911,6 +911,91 @@ static int argumentsCanMatch( struct typeRecord* t, struct list* args)
 }
 
 
+/* Resolve an alias against the statically visible method table. The
+   selected expression still uses the original virtual slot at runtime. */
+static struct expressionRecord* aliasMethod(struct expressionRecord* base,
+    struct typeRecord* t, char* name, struct list* args, int* present)
+{
+    if (!t) return 0;
+    if (t->ttyp == constantType || t->ttyp == genericParameterType ||
+        t->ttyp == unresolvedType)
+        return aliasMethod(base, t->u.u.baseType, name, args, present);
+    struct typeRecord* applied = t->ttyp == appliedType ? t : 0;
+    struct typeRecord* cls = applied ? t->u.r.baseType : t;
+    if (cls->ttyp != classType || !cls->u.c.revisedClass) return 0;
+    struct expressionRecord* chosen = 0;
+    for (struct list* p = cls->u.c.symbols->u.c.methodTable; p; p = p->next)
+    {
+        struct symbolRecord* m = (struct symbolRecord*)p->value;
+        if (m->styp != functionSymbol || !m->u.f.alias ||
+            strcmp(m->u.f.alias, name)) continue;
+        *present = 1;
+        struct typeRecord* sig = fixResolvedType(m->u.f.typ, applied);
+        if (!argumentsCanMatch(sig, args)) continue;
+        if (chosen) yyserror("ambiguous method alias: %s", name);
+        chosen = newExpression(makeMethodContext);
+        chosen->u.o.base = base;
+        chosen->u.o.location = m->u.f.location;
+        chosen->u.o.symbol = m->name;
+        chosen->resultType = sig;
+    }
+    return chosen;
+}
+
+struct expressionRecord* generateMemberCall(struct symbolTableRecord* syms,
+    struct expressionRecord* receiver, char* name, struct list* args, int isFun)
+{
+    struct expressionRecord* e = lookupField(receiver, receiver->resultType, name);
+    if (!e && clpSource())
+    {
+        int present = 0;
+        e = aliasMethod(receiver, receiver->resultType, name, args, &present);
+        if (!e && present) yyserror("no matching method alias: %s", name);
+    }
+    if (!e) yyserror("unknown field name used: %s", name);
+    return generateFunctionCall(syms, e, args, isFun);
+}
+
+/* Constructor calls use a private activation, not a temporary in the
+   caller. The receiver is evaluated exactly once and traced in its
+   context slot while arguments and the initializer run. Forward the
+   original argument slots (including reference/name representations)
+   to the initializer and return the same receiver. */
+static struct expressionRecord* callConstructor(struct symbolTableRecord* syms,
+    struct expressionRecord* instance, struct expressionRecord* method,
+    struct list* args)
+{
+    struct typeRecord* sig = method->resultType;
+    if (sig->ttyp != functionType || sig->u.f.returnType)
+        yyerror("constructor method must be a non-parameterized procedure");
+    struct expressionRecord* receiver = genOffset(newExpression(getCurrentContext),
+                                                   1, 0, instance->resultType);
+    method->u.o.base = receiver;
+    struct expressionRecord* call = newExpression(doFunctionCall);
+    call->u.f.fun = method;
+    call->u.f.symbol = method->u.o.symbol;
+    int slot = 4;
+    struct list* forwarded = 0;
+    for (struct list* p = sig->u.f.argumentTypes; p; p = p->next)
+    {
+        struct symbolRecord* a = (struct symbolRecord*)p->value;
+        struct expressionRecord* arg = genOffset(newExpression(getCurrentContext),
+            slot++, 0, a->u.a.form == byValue ? a->u.a.typ : 0);
+        forwarded = newList((char*)arg, forwarded);
+    }
+    call->u.f.args = reverse(forwarded);
+    struct statementRecord* body = newStatement(expressionStatement);
+    body->u.r.e = call;
+    body->next = newStatement(returnStatement);
+    body->next->u.r.e = receiver;
+    struct expressionRecord* wrapper = newExpression(makeClosure);
+    wrapper->u.l.context = instance;
+    wrapper->u.l.code = body;
+    wrapper->u.l.functionName = method->u.o.symbol;
+    wrapper->resultType = newFunctionType(sig->u.f.argumentTypes, instance->resultType);
+    return generateFunctionCall(syms, wrapper, args, 1);
+}
+
 struct expressionRecord* genThunk(struct expressionRecord* e)
 {
     struct expressionRecord* ne = newExpression(makeClosure);
@@ -972,6 +1057,38 @@ struct expressionRecord* generateFunctionCall
         struct typeRecord* cls = applied ? applied->u.r.baseType->u.q.baseType : t->u.q.baseType;
         if (cls->u.c.enumeration)
             yyerror("enumerated values cannot be constructed");
+        struct typeRecord* result = cls;
+        if (applied)
+        {
+            result = newTypeRecord(appliedType);
+            result->u.r = applied->u.r;
+            result->u.r.baseType = cls;
+        }
+        struct expressionRecord* instance = newExpression(buildInstance);
+        instance->u.n.table = base;
+        instance->u.n.size = cls->u.c.symbols->size;
+        instance->resultType = result;
+        struct expressionRecord* initializer = 0;
+        struct list* initializerArgs = args;
+        if (cls->u.c.revisedClass)
+        {
+            int present = 0;
+            struct symbolRecord* named = lookupLocal(cls->u.c.symbols, "new");
+            if (named && named->styp == functionSymbol)
+            {
+                present = 1;
+                initializer = lookupField(instance, result, "new");
+                if (!argumentsCanMatch(initializer->resultType, args))
+                    initializer = 0;
+            }
+            if (!initializer) initializer = aliasMethod(instance, result, "new", args, &present);
+            if (present && !initializer) yyerror("no matching constructor method");
+            if (initializer)
+            {
+                if (!isFun) yyerror("Value generated by constructor must be used");
+                args = 0; /* allocate default fields before executing initializer */
+            }
+        }
         // Revised constructors accept no arguments, or one for each instance
         // field in declaration order (including inherited fields).
         if (cls->u.c.revisedClass && args)
@@ -1021,23 +1138,11 @@ struct expressionRecord* generateFunctionCall
                         }
                     }
         }
-        struct expressionRecord* e = newExpression(buildInstance);
-        e->u.n.table = base;
-        e->u.n.size = cls->u.c.symbols->size;
-        e->u.n.args = reverse(args);
-        if (applied)
-        {
-            e->resultType = newTypeRecord(appliedType);
-            e->resultType->u.r = applied->u.r;
-            e->resultType->u.r.baseType = cls;
-        }
-        else e->resultType = cls;
+        instance->u.n.args = reverse(args);
         if (isFun == 0)
-        {
             yyerror("Value generated by constructor must be used");
-        }
-
-        return e;
+        if (initializer) return callConstructor(syms, instance, initializer, initializerArgs);
+        return instance;
     }
 
     if (isRevisedGenericFunction(t))
@@ -1282,14 +1387,15 @@ static struct expressionRecord* lookupBinaryOperator
 }
 
 
-struct expressionRecord* generateBinaryOperator
+static struct expressionRecord* generateBinaryOperatorMode
 (
     struct symbolTableRecord* syms,
     char* name,
     struct expressionRecord* left,
-    struct expressionRecord* right
+    struct expressionRecord* right, int isFun
 )
 {
+    if (!isFun && !clpSource()) yyerror("operator statements require --clp");
     if (clpSource() && (!strcmp(name, "and") || !strcmp(name, "or")) &&
         (typeConformable(booleanType, left->resultType) ||
          typeConformable(relationType, left->resultType)) &&
@@ -1319,8 +1425,14 @@ struct expressionRecord* generateBinaryOperator
             t = e->resultType;
             if (argumentsCanMatch(t, args))
             {
-                return generateFunctionCall(syms, e, args, 1);
+                return generateFunctionCall(syms, e, args, isFun);
             }
+        }
+        if (!e && clpSource())
+        {
+            int present = 0;
+            e = aliasMethod(left, left->resultType, name, args, &present);
+            if (e) return generateFunctionCall(syms, e, args, isFun);
         }
     }
 
@@ -1338,9 +1450,22 @@ struct expressionRecord* generateBinaryOperator
         yyserror("cannot find match for binary operator %s", name);
     }
 
+    if (!isFun) yyerror("Using value returning function where no value is expected");
     return e;
 }
 
+
+struct expressionRecord* generateBinaryOperator(struct symbolTableRecord* syms,
+    char* name, struct expressionRecord* left, struct expressionRecord* right)
+{
+    return generateBinaryOperatorMode(syms, name, left, right, 1);
+}
+
+struct expressionRecord* generateBinaryOperatorStatement(struct symbolTableRecord* syms,
+    char* name, struct expressionRecord* left, struct expressionRecord* right)
+{
+    return generateBinaryOperatorMode(syms, name, left, right, 0);
+}
 
 struct expressionRecord* generateUnaryOperator
 (
@@ -1363,6 +1488,7 @@ struct expressionRecord* generateUnaryOperator
         (t->ttyp == classType)
      || (t->ttyp == resolvedType)
      || (t->ttyp == appliedType)
+     || (t->ttyp == constantType)
      || (t->ttyp == genericParameterType)
      || (t->ttyp == unresolvedType)
     )
@@ -1376,6 +1502,12 @@ struct expressionRecord* generateUnaryOperator
             {
                 return generateFunctionCall(syms, e, 0, 1);
             }
+        }
+        if (!e && clpSource())
+        {
+            int present = 0;
+            e = aliasMethod(arg, arg->resultType, name, 0, &present);
+            if (e) return generateFunctionCall(syms, e, 0, 1);
         }
     }
 

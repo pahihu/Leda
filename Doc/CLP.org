@@ -313,7 +313,7 @@ begin return x*x + y*y; end;
   enum classes cannot be extended. The internal representation names
   are reserved in CLP sources.
 - Instance fields occur in source order, including comma-separated
-  names. A revised constructor accepts either no arguments or exactly
+  names. A default revised constructor accepts either no arguments or exactly
   one typed argument per inherited and declared instance field.
 - Shared method signatures reserve virtual method-table slots before
   bodies are parsed. =method Class.member(...);= definitions use the
@@ -492,7 +492,7 @@ end;
   NIL for absent links). It covers multiple instantiations, nested
   applications, constrained parameters, specialized inheritance,
   shared data, closures, mutation, backtracking and forced collection.
-  Constructor aliases and operator aliases remain future work.
+  See =clp-revised-aliases.led= for the overloaded version.
 
 ** Parameterized functions and methods
 
@@ -531,13 +531,66 @@ under forced collection.
 Anonymous parameterized functions, bounds depending on other type
 parameters, and overriding polymorphic methods are not yet supported.
 
+** Overloaded method aliases and constructors
+
+A revised shared method can have a second name used for overload
+resolution. Its separately defined body still uses the declared
+member name, and its original virtual slot is retained:
+
+#+begin_src leda
+type List := class:(X)
+    datum:X;
+shared
+    init:method new();
+    init2:method new(X);
+    add:method plus(X);
+end;
+#+end_src
+
+- Operators use the existing Leda operator names (e.g. =plus=,
+  =times=, =equals=, =negation=). The compiler looks for a named
+  member first, then for a matching alias if no named member exists.
+  The alias can also be called directly: =lst.plus(x)=. Matching is
+  performed against its specialized signature, including parameter
+  storage forms. If more than one alias matches, compilation fails
+  rather than silently selecting one by declaration order.
+- Procedure-valued arithmetic, relational and other non-logical
+  binary operators can be used as statements in CLP mode,
+  e.g. =lst + x;=. Ordinary expressions still require a result.
+  The logical operators retain their predicate behavior.
+- =new= or =method new(...)= declares an initializer procedure.
+  When a class supplies one or more initializers, its constructor
+  selects a matching initializer, allocates a fresh instance with
+  undefined scalar fields and independent fixed-array fields, invokes
+  the initializer, and returns that instance. No implicit default
+  constructor is available when initializers exist. The receiver
+  remains traced in a private activation across argument evaluation,
+  nested calls and collection; reference and lazy arguments retain
+  their normal semantics. Constructors may be inherited. A named
+  override inherits its alias if none is repeated; changing an
+  inherited alias is rejected.
+- Classes without initializers retain the original revised default
+  constructor (zero arguments or one argument per instance field).
+  Ambiguous overloads, missing constructor overloads, and constructor
+  methods returning a value are diagnosed. Generic method aliases,
+  selecting an alias rather than its declared member as a first-class
+  closure, implicit-receiver alias calls, and most-specific overload
+  ranking are not implemented.
+- =clp-revised-aliases.led= adapts the CLEDA List examples with
+  =method new=, =method plus=, operator statements and =lst.plus(x)=.
+  It adds an explicit one-argument Link initializer rather than
+  supporting partially filled default constructors, and uses the
+  existing library's mixed integer/real multiplication via a callback.
+  It also checks inherited alias dispatch, argument storage forms,
+  independently initialized arrays and collection.
+
 * Compatibility limits
 
 This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
-Anonymous parameterized functions, operator/constructor aliases,
+Anonymous parameterized functions, generic method aliases,
 instance method-valued declarations,
 local enumerations and
 local revised classes, enum arithmetic and enum for loops remain

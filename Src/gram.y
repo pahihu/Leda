@@ -28,6 +28,8 @@
 %token BOUND_ID
 %nonassoc TYPE_NAME
 %nonassoc TYPEAPPLY
+%nonassoc MEMBER_NAME
+%nonassoc LEFTPAREN
 
 %{
 
@@ -86,7 +88,7 @@ static struct typeRecord* predicateType(struct typeRecord* t)
    is declared before the inherited method's separately written body. */
 static struct list* pendingMethods;
 
-static void declareMethodType(struct list* names, struct typeRecord* declared)
+static void declareMethodType(struct list* names, struct typeRecord* declared, char* alias)
 {
     for (names = reverse(names); names; names = names->next)
     {
@@ -94,7 +96,15 @@ static void declareMethodType(struct list* names, struct typeRecord* declared)
         if (prior && prior->styp == functionSymbol && prior->u.f.inherited &&
             prior->u.f.genericDependent)
             yyerror("cannot override a type-parameter-dependent method");
+        char* inheritedAlias = prior && prior->styp == functionSymbol ? prior->u.f.alias : 0;
+        if (inheritedAlias && alias && strcmp(inheritedAlias, alias))
+            yyerror("cannot change inherited method alias");
+        char* effectiveAlias = alias ? alias : inheritedAlias;
+        if ((!strcmp(names->value, "new") || (effectiveAlias && !strcmp(effectiveAlias, "new"))) &&
+            (declared->ttyp != functionType || declared->u.f.returnType))
+            yyerror("constructor method must be a non-parameterized procedure");
         struct symbolTableRecord* m = addFunctionSymbol(syms, names->value, 0);
+        m->u.f.theFunctionSymbol->u.f.alias = effectiveAlias;
         if (m->u.f.inheritedFunctionType &&
             (!typeConformable(declared, m->u.f.inheritedFunctionType) ||
              !typeConformable(m->u.f.inheritedFunctionType, declared)))
@@ -453,9 +463,11 @@ revisedSharedMembers:
 
 revisedSharedMember:
     idlist COLON METHODkw opttypelist optReturnType SEMI
-        { declareMethodType($1, newFunctionType($4, predicateType($5))); }
+        { declareMethodType($1, newFunctionType($4, predicateType($5)), 0); }
+    | idlist COLON METHODkw ID opttypelist optReturnType SEMI
+        { declareMethodType($1, newFunctionType($5, predicateType($6)), $4); }
     | idlist COLON genericMethodPrefix opttypelist optReturnType SEMI
-        { declareMethodType($1, finishGenericSignature($3, $4, $5)); }
+        { declareMethodType($1, finishGenericSignature($3, $4, $5), 0); }
     | idlist COLON type SEMI
         {
             for (struct list* p = reverse($1); p; p = p->next)
@@ -1028,8 +1040,20 @@ timesExpression:
     ;
 
 procedureCall:
-    functionCall LEFTPAREN optexpressionList RIGHTPAREN
+    binaryExpression RELATIONALOP binaryExpression
+        { $$ = generateBinaryOperatorStatement(syms, $2, $1, $3); }
+    | binaryExpression BINARYOP plusExpression
+        { $$ = generateBinaryOperatorStatement(syms, $2, $1, $3); }
+    | plusExpression PLUSop timesExpression
+        { $$ = generateBinaryOperatorStatement(syms, $2, $1, $3); }
+    | plusExpression MINUSop timesExpression
+        { $$ = generateBinaryOperatorStatement(syms, $2, $1, $3); }
+    | timesExpression TIMESop functionCall
+        { $$ = generateBinaryOperatorStatement(syms, $2, $1, $3); }
+    | functionCall LEFTPAREN optexpressionList RIGHTPAREN
         {$$ = generateFunctionCall(syms, $1, $3, 0); }
+    | functionCall PERIOD ID LEFTPAREN optexpressionList RIGHTPAREN
+        { $$ = generateMemberCall(syms, $1, $3, $5, 0); }
     | CFUNCTIONkw ID LEFTPAREN optexpressionList RIGHTPAREN
         {$$ = generateCFunctionCall($2, $4, 0);}
     ;
@@ -1046,6 +1070,8 @@ functionCall:
         }
     | functionCall LEFTPAREN optexpressionList RIGHTPAREN
         {$$ = generateFunctionCall(syms, $1, $3, 1); }
+    | functionCall PERIOD ID LEFTPAREN optexpressionList RIGHTPAREN
+        { $$ = generateMemberCall(syms, $1, $3, $5, 1); }
     | functionCall TYPEAPPLY typelist RIGHTPAREN
         {
             $$ = $1;
@@ -1102,7 +1128,7 @@ reference:
         }
     | bracketPrefix INDEX_MODE expression RIGHTBRACK
         { $$ = generateFixedArrayReference($1, $3); }
-    | functionCall PERIOD ID
+    | functionCall PERIOD ID %prec MEMBER_NAME
         {
             $$ = lookupField($1, $1->resultType, $3);
             if ($$ == 0)

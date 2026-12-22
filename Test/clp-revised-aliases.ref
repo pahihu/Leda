@@ -1,0 +1,11 @@
+parse ok, starting execution
+sum 7
+product 24
+text abc
+virtual 112 113 -10
+priority 6 7 210
+recursive 12 11 10
+constructor 7 1 2 3 4 4
+gc 20300 9 11
+
+execution ended normally

@@ -93,6 +93,7 @@ struct symbolRecord
             int location;
             int inherited;
             int genericDependent;
+            char* alias; /* optional revised method overload name */
             struct typeRecord* typ;
             struct statementRecord* code;
         } f;
