@@ -22,3 +22,5 @@ check 'undefined value used' 'var a:array[1] of integer; i:integer; begin a[i]:=
 check 'undefined value used' 'var a:array[1] of integer; begin a:=NIL; a[1]:=1; end;' "$@"
 check 'undefined value used' 'type A:=class shared x:integer; end; var a:A; begin A.x:=1; print(a.x); end;' "$@"
 check 'undefined value used' 'type A:=class shared x:integer; end; var a:A; begin a:=A(); print(a.x+1); end;' "$@"
+check 'array subscript out of range' 'function f:(T)(a:array[-1..1] of T)->T; begin return a[2]; end; var a:array[-1..1] of integer; begin print(f(a)); end;' "$@"
+check 'undefined value used' 'type G:=class:(T) a:array[1] of T; end; var g:G:(integer); begin g:=G:(integer)(); g.a:=NIL; g.a[1]:=1; end;' "$@"

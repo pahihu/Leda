@@ -1,0 +1,104 @@
+include "std.led";
+
+type Box := class:(T)
+    datum:T;
+end;
+    Buffer := class:(T)
+        row:array[-1..1] of T;
+        matrix:array[2] of array[-1..1] of T;
+        boxes:array[1] of Box:(T);
+    shared
+        read:method first(array[-1..1] of T)->T;
+        choose:method pick:(U)(array[2] of U)->U;
+    end;
+    Derived := class of Buffer:(integer)
+    shared
+        read:method(array[-1..1] of integer)->integer;
+        choose:method:(V)(array[2] of V)->V;
+    end;
+    Holder := class:(T)
+        row:array[-1..1] of T;
+    end;
+    Init := class:(T)
+        row:array[-1..1] of T;
+    shared
+        set:method new:(U)(array[-1..1] of T,U);
+    end;
+
+var b,other:Buffer:(integer);
+    child:Derived;
+    h:Holder:(integer);
+    init:Init:(integer);
+    row:array[-1..1] of integer;
+    matrix:array[2] of array[-1..1] of integer;
+    boxes:array[1] of Box:(string);
+    words:array[2] of string;
+    sharedRow:array[-1..1] of integer;
+    i:integer;
+    saved:function()->integer;
+    poly:function:(V)(array[-1..1] of V)->V;
+    bound:function:(V)(array[2] of V)->V;
+
+method Buffer.read(a:array[-1..1] of T)->T;
+begin return a[-1]; end;
+method Derived.read(a:array[-1..1] of integer)->integer;
+begin return Buffer:(integer).read(self,a)+1; end;
+method Buffer.choose:(U)(a:array[2] of U)->U;
+begin return a[1]; end;
+method Derived.choose:(V)(a:array[2] of V)->V;
+begin return a[2]; end;
+method Init.set:(U)(a:array[-1..1] of T; ignored:U);
+begin row:=a; end;
+
+function head:(T)(a:array[-1..1] of T)->T;
+begin return a[-1]; end;
+function second:(T)(a:array[2] of array[-1..1] of T)->T;
+begin return head(a[2]); end;
+function extract:(T)(a:array[1] of Box:(T))->T;
+begin return a[1].datum; end;
+function makeRow:(T)(value:T)->array[-1..1] of T;
+var a:array[-1..1] of T;
+begin a[-1]:=value; return a; end;
+function setRow:(T)(var a:array[-1..1] of T; lazy value:T);
+begin a:=makeRow(value); end;
+function select:(T)(var x:T; a,b:T)->boolean;
+begin return x<-a | x<-b; end;
+function retain:(T)(a:array[-1..1] of T)->function()->T;
+begin return function()->T begin return head(a); end; end;
+function via:(T)(f:function(array[-1..1] of T)->T; a:array[-1..1] of T)->T;
+begin return f(a); end;
+function bump(var x:integer);
+var a:array[-1..1] of integer; i:integer;
+begin
+    for i:=1 to 200 do a:=makeRow(i);
+    x:=x+1;
+end;
+
+begin
+    child:=Derived(); b:=child; other:=Buffer:(integer)();
+    if defined(b.row) & defined(b.matrix[2]) & ~defined(b.row[-1]) &
+       ~defined(other.boxes[1]) then print("fresh arrays\n");
+    row:=makeRow(10); b.row:=row; b.matrix[2][-1]:=20;
+    b.boxes[1]:=Box(30);
+    if ~defined(other.row[-1]) & ~defined(b.matrix[1][-1]) then
+        print("independent arrays\n");
+    print("inference "+head(row)+" "+second(b.matrix)+" "+extract(b.boxes)+"\n");
+    boxes[1]:=Box("text");
+    print("applied "+extract(boxes)+"\n");
+    print("virtual "+b.first(row)+" "+Buffer:(integer).first(b,row)+"\n");
+    words[1]:="one"; words[2]:="two";
+    bound:=b.choose;
+    print("generic method "+b.pick(words)+" "+bound(words)+" "+Buffer:(integer).pick(b,words)+"\n");
+    h:=Holder(row); init:=Init(row,"ignored");
+    print("constructors "+h.row[-1]+" "+init.row[-1]+"\n");
+    poly:=head;
+    print("closure "+poly(row)+" "+via(head:(integer),row)+"\n");
+    saved:=retain(row); sharedRow:=row;
+    setRow(row,40);
+    print("reference lazy "+head(row)+" "+saved()+"\n");
+    for select(row[-1],50,60) do print("choice "+row[-1]+"\n");
+    print("restored "+row[-1]+"\n");
+    bump(sharedRow[-1]);
+    for i:=1 to 200 do matrix[1]:=makeRow(i);
+    print("gc "+saved()+" "+h.row[-1]+" "+b.row[-1]+" "+matrix[1][-1]+"\n");
+end;

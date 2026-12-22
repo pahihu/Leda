@@ -122,6 +122,14 @@ static int inferTypes(struct typeRecord* pattern, struct typeRecord* actual,
         }
 
     if (!usesGenericParameter(pattern)) return 1;
+    if (pattern->ttyp == fixedArrayType)
+    {
+        if (actual->ttyp != fixedArrayType ||
+            pattern->u.array.lower != actual->u.array.lower ||
+            pattern->u.array.upper != actual->u.array.upper) return 0;
+        return inferTypes(pattern->u.array.element, actual->u.array.element,
+                          map, changed);
+    }
     if (pattern->ttyp == appliedType)
     {
         /* Recover the applied ancestor without erasing its invariant
@@ -368,6 +376,9 @@ static struct typeRecord* substitute(struct typeRecord* t, struct typeRecord* rt
         n->u.r.replacements = reverse(args);
         return n;
     }
+    if (t->ttyp == fixedArrayType)
+        return newFixedArrayType(t->u.array.lower, t->u.array.upper,
+                                 substitute(t->u.array.element, rt));
     if (t->ttyp == constantType)
         return newConstantType(substitute(t->u.u.baseType, rt));
     return t;
@@ -555,8 +566,9 @@ struct typeRecord* newFixedArrayType(LedaInt low, LedaInt high,
         if (++dimensions > 64) yyerror("too many array dimensions");
         e = e->u.array.element;
     }
-    if (e->ttyp != classType)
-        yyerror("fixed array element must be a non-generic class or fixed array");
+    if (e->ttyp != classType && e->ttyp != genericParameterType &&
+        !(e->ttyp == appliedType && checkClass(e)))
+        yyerror("fixed array element must be a class, generic parameter or fixed array");
     struct typeRecord* t = newTypeRecord(fixedArrayType);
     t->u.array.lower = low;
     t->u.array.upper = high;

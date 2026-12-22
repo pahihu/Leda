@@ -353,7 +353,13 @@ end;
   literal integer constants (optionally preceded by a minus sign).
   Empty/inverted bounds and dimensions beyond the runtime's size limit
   are diagnosed. Nested arrays support up to 64 dimensions; the leaf
-  type must be a non-generic class (including primitive types and enums).
+  type may be a non-generic class (including primitive types and enums),
+  a revised generic parameter, or an applied revised class. Generic
+  substitution preserves every dimension and the invariant element type.
+  Generic calls and constructors can infer type arguments from the
+  element types of arrays with matching bounds. The arrays themselves
+  are not class types and cannot be supplied as class-bounded generic
+  type arguments.
 - Program and activation-local variables and omitted array fields in
   revised class constructors receive fresh storage, including all
   nested dimensions. Leaf elements initially contain NIL. Explicit
@@ -491,9 +497,7 @@ end;
   and pattern bindings involving revised generic values are currently
   unsupported in type declarations and patterns. A raw generic class
   name in a constructor call can infer class arguments from actuals.
-  Generic fixed-array
-  element types and forward references between separately declared
-  classes are also not implemented.
+  Forward references between separately declared classes are also not implemented.
 - =clp-revised-generics.led= adapts the recursive Link and List
   examples from figures 3, 5 and 6 of the CLEDA paper using explicit
   member names and ordinary default constructors (including explicit
@@ -756,6 +760,11 @@ generic initializers, applied dependent bounds, named priority and
 overload specificity, by-reference and lazy arguments, independent array
 fields and receiver survival through nested allocations. The recursive
 Link and overloaded List paper adaptations also use inferred construction.
+
+=clp-revised-generic-arrays.led= checks generic fixed-array locals,
+nested and applied element types, inherited fields, explicit and inferred
+signatures, generic virtual methods, constructor inference, escaped
+closures, reversible element assignments and references across collection.
 
 =clp-revised-family.led= adapts the seven family facts and mother,
 father and grandfather inference rules in figures 8–10. It checks

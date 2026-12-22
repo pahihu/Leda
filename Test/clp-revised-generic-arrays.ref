@@ -1,0 +1,16 @@
+parse ok, starting execution
+fresh arrays
+independent arrays
+inference 10 20 30
+applied text
+virtual 11 10
+generic method two two one
+constructors 10 10
+closure 10 10
+reference lazy 40 10
+choice 50
+choice 60
+restored 40
+gc 11 11 11 200
+
+execution ended normally
