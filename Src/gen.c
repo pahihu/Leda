@@ -242,6 +242,43 @@ struct statementRecord* genWhileStatement
     return s;
 }
 
+/* Allocate each dimension in the runtime; no code expansion proportional
+   to the number of array elements. All leaves begin undefined. */
+static struct expressionRecord* fixedArrayInitializer(struct typeRecord* t)
+{
+    struct list* sizes = 0;
+    for (struct typeRecord* a = t; a->ttyp == fixedArrayType; a = a->u.array.element)
+    {
+        LedaUInt last = (LedaUInt)a->u.array.upper - (LedaUInt)a->u.array.lower;
+        sizes = newList((char*)integerConstant((LedaInt)last), sizes);
+    }
+    struct expressionRecord* e = newExpression(doSpecialCall);
+    e->u.c.index = fixedArrayAllocate;
+    e->u.c.args = reverse(sizes);
+    e->resultType = t;
+    return e;
+}
+
+struct expressionRecord* generateFixedArrayReference(struct expressionRecord* base,
+                                                      struct expressionRecord* index)
+{
+    struct typeRecord* t = base->resultType;
+    if (t && t->ttyp == constantType) t = t->u.u.baseType;
+    if (!t || t->ttyp != fixedArrayType)
+        yyerror("subscript on non-fixed-array expression");
+    if (!typeConformable(integerType, index->resultType))
+        yyerror("array index must be integer");
+    struct expressionRecord* ref = newExpression(doSpecialCall);
+    ref->u.c.index = fixedArrayReference;
+    ref->u.c.args = newList((char*)base, newList((char*)index,
+                 newList((char*)integerConstant(t->u.array.lower), 0)));
+    struct expressionRecord* e = newExpression(evalReference);
+    e->u.o.base = ref;
+    e->u.o.symbol = "array element";
+    e->resultType = t->u.array.element;
+    return e;
+}
+
 struct statementRecord* genBody
 (
     struct symbolTableRecord* syms,
@@ -269,6 +306,14 @@ struct statementRecord* genBody
                 sym->u.s.val
             );
             st->lineNumber = sym->u.s.lineNumber;
+            st->next = code;
+            code = st;
+        }
+        else if (sym->styp == varSymbol && sym->u.v.typ->ttyp == fixedArrayType)
+        {
+            struct statementRecord* st = genAssignmentStatement(
+                genOffset(base, sym->u.v.location, sym, sym->u.v.typ),
+                fixedArrayInitializer(sym->u.v.typ));
             st->next = code;
             code = st;
         }
@@ -890,6 +935,33 @@ struct expressionRecord* generateFunctionCall
                           ((struct expressionRecord*)a->value)->resultType))
                     yyerror("revised constructor argument type mismatch");
             }
+        }
+        /* Omitted revised constructor arguments initialize array members
+           independently, rather than sharing a default backing object. */
+        if (cls->u.c.revisedClass && !args)
+        {
+            struct symbolTableRecord* members = cls->u.c.symbols;
+            int hasArray = 0;
+            for (struct list* p = members->firstSymbol; p; p = p->next)
+            {
+                struct symbolRecord* s = (struct symbolRecord*)p->value;
+                if (s->styp == varSymbol && s->u.v.typ->ttyp == fixedArrayType)
+                    hasArray = 1;
+            }
+            if (hasArray)
+                for (int i = 2; i < members->size; ++i)
+                    for (struct list* p = members->firstSymbol; p; p = p->next)
+                    {
+                        struct symbolRecord* s = (struct symbolRecord*)p->value;
+                        if (s->styp == varSymbol && s->u.v.location == i)
+                        {
+                            struct expressionRecord* v = s->u.v.typ->ttyp == fixedArrayType
+                                ? fixedArrayInitializer(s->u.v.typ)
+                                : lookupIdentifier(syms, "NIL");
+                            args = newList((char*)v, args);
+                            break;
+                        }
+                    }
         }
         struct expressionRecord* e = newExpression(buildInstance);
         e->u.n.table = base;
@@ -1618,6 +1690,29 @@ struct expressionRecord* genPatternMatch
     struct list* args
 )
 {
+    struct typeRecord* bt = base->resultType;
+    if (bt && bt->ttyp == constantType) bt = bt->u.u.baseType;
+    if (bt && bt->ttyp == fixedArrayType)
+        yyerror("class patterns cannot match fixed arrays");
+    /* The existing class-pattern runtime copies slots without checking
+       types. Never let a raw fixed-array backing escape via that path. */
+    if (clpSource() && args)
+    {
+        struct typeRecord* ct = theclass->resultType;
+        if (ct->ttyp != classDefType)
+            yyerror("class patterns with bindings require a named class");
+        struct typeRecord* c = ct->u.q.baseType;
+        if (c->ttyp != classType || length(args) > c->u.c.symbols->size - 2)
+            yyerror("too many class pattern bindings");
+        for (struct list* q = c->u.c.symbols->firstSymbol; q; q = q->next)
+        {
+            struct symbolRecord* field = (struct symbolRecord*)q->value;
+            if (field->styp == varSymbol && field->u.v.location >= 2 &&
+                field->u.v.location < length(args) + 2 &&
+                field->u.v.typ->ttyp == fixedArrayType)
+                yyerror("class patterns cannot bind fixed arrays");
+        }
+    }
     struct expressionRecord* e = newExpression(patternMatch);
     e->u.p.base = base;
     e->u.p.class = theclass;
@@ -1631,6 +1726,8 @@ struct expressionRecord* genPatternMatch
         {
             yyserror("unknown identifier ", args->value);
         }
+        if (f->resultType && f->resultType->ttyp == fixedArrayType)
+            yyerror("class patterns cannot bind fixed arrays");
         if (f->operator != getOffset)
         {
             yyerror("variable in pattern must be local\n");

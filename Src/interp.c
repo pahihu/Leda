@@ -204,6 +204,23 @@ static LedaInt integerValue(const struct ledaValue* d)
     return i;
 }
 
+/* Each backing object holds exactly last+1 traced element slots. Nested
+   fixed arrays are independently allocated; root each parent across all
+   child allocations, including collection in a deeper dimension. */
+static struct ledaValue* allocateFixedArray(const int* last, int dimensions)
+{
+    struct ledaValue* a = gcalloc(last[0]);
+    if (dimensions > 1)
+        for (LedaInt i = 0; i <= last[0]; ++i)
+        {
+            gc_push_root(a);
+            struct ledaValue* child = allocateFixedArray(last + 1, dimensions - 1);
+            a = gc_pop_root();
+            a->data[i] = child;
+        }
+    return a;
+}
+
 // Integer arithmetic wraps at the native word width without signed C overflow.
 static LedaInt wrappedInteger(LedaUInt bits)
 {
@@ -718,6 +735,55 @@ static struct ledaValue* evaluateSpecial
             else
             {
                 result = falseObject;
+            }
+            break;
+
+        case fixedArrayAllocate:
+            {
+                int sizes[64], dimensions = 0;
+                while (HAS_ARG())
+                {
+                    if (dimensions == 64) yyerror("too many array dimensions");
+                    a = EVAL_ARG();
+                    undefCheck(1, a, "array size");
+                    LedaInt n = integerValue(a);
+                    if (n < 0 || n > INT_MAX || n > (INTPTR_MAX >> 2))
+                        yyerror("array bounds too large");
+                    sizes[dimensions++] = (int)n;
+                    NEXT_ARG();
+                }
+                if (!dimensions) yyerror("missing array dimensions");
+                result = allocateFixedArray(sizes, dimensions);
+            }
+            break;
+
+        case fixedArrayReference:
+            {
+                a = EVAL_ARG();
+                undefCheck(1, a, "array base");
+                gc_push_root(a);
+                NEXT_ARG();
+                b = EVAL_ARG();
+                undefCheck(2, b, "array index");
+                if (!(b->size & 2) || b->data[0] != integerClass)
+                    yyerror("array index must be an integer value");
+                LedaInt k = integerValue(b);
+                NEXT_ARG();
+                b = EVAL_ARG();
+                LedaInt lower = integerValue(b);
+                a = gc_pop_root();
+                /* Unsigned subtraction avoids overflow across signed bounds. */
+                LedaUInt slot = (LedaUInt)k - (LedaUInt)lower;
+#ifdef LEDA_NATIVE_RUNTIME
+                int last = native_vector_size(a);
+#else
+                int last = (int)(a->size >> 2);
+#endif
+                if (k < lower || slot > (LedaUInt)last)
+                    yyerror("array subscript out of range");
+                gc_push_root(a);
+                result = binaryValue((LedaInt)slot);
+                result->data[0] = gc_pop_root();
             }
             break;
 

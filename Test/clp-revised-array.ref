@@ -1,0 +1,20 @@
+parse ok, starting execution
+initially undefined elements
+array 5 4 calls 2
+choice 9
+choice 10
+restored 4
+direct 70
+direct 80
+direct restored 5
+failed goal restored 4
+matrix 8 9
+single 1.5 enum dark
+independent fields
+field 17 2.5 local 7
+returned subscript 11
+captured base 32 20 calls 3
+reference across gc 33 calls 4
+alias 33
+
+execution ended normally

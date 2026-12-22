@@ -313,6 +313,10 @@ struct expressionRecord* generateForRelation
     struct statementRecord* stateLast
 );
 
+/* Shared primitive numbers, appended to preserve the existing C ABI. */
+enum { fixedArrayAllocate = 31, fixedArrayReference = 32 };
+struct expressionRecord* generateFixedArrayReference(struct expressionRecord*,
+                                                      struct expressionRecord*);
 struct expressionRecord* generateArrayLiteral
 (
     struct symbolTableRecord* syms,

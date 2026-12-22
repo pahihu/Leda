@@ -24,7 +24,8 @@
 %token ID CONSTANT CFUNCTIONkw
 %token RCONSTANT ICONSTANT SCONSTANT
 %token COLON SEMI ASSIGN  COMMA ARROW PERIOD
-%token LEFTPAREN RIGHTPAREN LEFTBRACK RIGHTBRACK
+%token LEFTPAREN RIGHTPAREN LEFTBRACK RIGHTBRACK RANGEkw INDEX_MODE QUALIFY_MODE
+%token BOUND_ID
 
 %{
 
@@ -41,6 +42,29 @@ struct symbolTableRecord* globalSyms = 0;
 
 int justParse = 0;
 int clpMode = 0;
+/* A bracket prefix is reduced before its contents are scanned. The parser
+   tells the lexer which grammar to use based on the already typed receiver. */
+int bracketModeToken = 0;
+int scanArrayBoundName = 0;
+
+int isArrayBoundName(char* name)
+{
+    for (struct symbolTableRecord* table = syms; table; table = table->surroundingContext)
+    {
+        struct symbolRecord* s = lookupLocal(table, name);
+        if (s) return s->styp == constSymbol;
+    }
+    return 0;
+}
+
+static LedaInt arrayBoundName(char* name)
+{
+    struct symbolRecord* s = lookupSymbol(syms, name);
+    if (s->styp != constSymbol || s->u.s.val->operator != genIntegerConstant ||
+        s->u.s.val->u.i.value < 0)
+        yyerror("array bound must be a nonnegative literal integer constant");
+    return s->u.s.val->u.i.value;
+}
 
 /* The standard library implement the ordinary boxed Boolean and
    continuation ABI. Its source is compiled in the original dialect. */
@@ -185,15 +209,15 @@ int yylex (void);
     } sp;
 }
 
-%type <c> ID SCONSTANT RELATIONALOP BINARYOP
+%type <c> ID SCONSTANT RELATIONALOP BINARYOP BOUND_ID arrayTypePrefix
 %type <c> ANDop ORop PLUSop MINUSop TIMESop
 %type <e> expression relationalExpression basicExpression
 %type <e> andExpression notExpression
 %type <e> binaryExpression functionCall procedureCall
-%type <e> reference plusExpression timesExpression
+%type <e> reference plusExpression timesExpression bracketPrefix
 %type <f> storageForm
 %type <i> IFkw RETURNkw WHILEkw FORkw REPEATkw
-%type <integer> ICONSTANT
+%type <integer> ICONSTANT arrayBound
 %type <l> idlist typelist opttypelist
 %type <l> argumentList optexpressionList expressionList
 %type <l> typeArguments valueArguments
@@ -366,12 +390,55 @@ methodName:
 type:
     ID
         { $$ = checkType(lookupSymbol(syms, $1)); }
-    | ID LEFTBRACK typelist RIGHTBRACK
-        { $$ = checkQualifications(checkType(lookupSymbol(syms, $1)), $3); }
+    | arrayTypePrefix typelist RIGHTBRACK
+        { $$ = checkQualifications(checkType(lookupSymbol(syms, $1)), $2); }
+    | arrayTypePrefix arrayBound RIGHTBRACK OFkw type
+        {
+            if (!clpSource() || strcmp($1, "array")) yyerror("fixed array declaration requires --clp");
+            if ($2 <= 0) yyerror("invalid array size");
+            $$ = newFixedArrayType(1, $2, $5);
+        }
+    | arrayTypePrefix arrayBound RANGEkw arrayBound RIGHTBRACK OFkw type
+        {
+            if (!clpSource() || strcmp($1, "array")) yyerror("fixed array declaration requires --clp");
+            $$ = newFixedArrayType($2, $4, $7);
+        }
     | FUNCTIONkw opttypelist
         { $$ = newFunctionType($2, 0); }
     | FUNCTIONkw opttypelist ARROW type
         { $$ = newFunctionType($2, predicateType($4)); }
+    ;
+
+arrayTypePrefix:
+    ID LEFTBRACK
+        {
+            $$ = $1;
+            scanArrayBoundName = clpSource() && !strcmp($1, "array");
+        }
+    ;
+
+arrayBound:
+    ICONSTANT
+        {
+            if ($1 < 0) yyerror("array bound out of range");
+            $$ = $1;
+        }
+    | MINUSop ICONSTANT
+        {
+            if ($2 < 0 && $2 != INTPTR_MIN) yyerror("array bound out of range");
+            $$ = $2 == INTPTR_MIN ? $2 : -$2;
+        }
+    | PLUSop ICONSTANT
+        {
+            if ($2 < 0) yyerror("array bound out of range");
+            $$ = $2;
+        }
+    | BOUND_ID
+        { $$ = arrayBoundName($1); }
+    | MINUSop BOUND_ID
+        { $$ = -arrayBoundName($2); }
+    | PLUSop BOUND_ID
+        { $$ = arrayBoundName($2); }
     ;
 
 opttypelist:
@@ -847,6 +914,11 @@ functionCall:
         }
     | functionCall LEFTPAREN optexpressionList RIGHTPAREN
         {$$ = generateFunctionCall(syms, $1, $3, 1); }
+    | bracketPrefix QUALIFY_MODE typelist RIGHTBRACK
+        {
+            $$ = $1;
+            $$->resultType = checkQualifications($$->resultType, $3);
+        }
     | CFUNCTIONkw ID LEFTPAREN optexpressionList RIGHTPAREN returnType
         {$$ = generateCFunctionCall($2, $4, $6);}
     ;
@@ -870,13 +942,17 @@ basicExpression:
             $$->resultType = syms->definingType;
             syms = syms->surroundingContext;
         }
-    | basicExpression LEFTBRACK typelist RIGHTBRACK
-        {
-            $$ = $1;
-            $$->resultType = checkQualifications($$->resultType, $3);
-        }
     | LEFTBRACK expressionList RIGHTBRACK
         {$$ = generateArrayLiteral(syms, $2);}
+    ;
+
+bracketPrefix:
+    functionCall LEFTBRACK
+        {
+            $$ = $1;
+            bracketModeToken = clpSource() && (!$1->resultType || $1->resultType->ttyp != qualifiedType)
+                                ? INDEX_MODE : QUALIFY_MODE;
+        }
     ;
 
 reference:
@@ -887,6 +963,8 @@ reference:
             addVariable(syms, $1, $3);
             $$ = lookupIdentifier(syms, $1);
         }
+    | bracketPrefix INDEX_MODE expression RIGHTBRACK
+        { $$ = generateFixedArrayReference($1, $3); }
     | functionCall PERIOD ID
         {
             $$ = lookupField($1, $1->resultType, $3);

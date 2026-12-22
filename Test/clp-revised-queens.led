@@ -1,0 +1,45 @@
+include "std.led";
+include "clp-fd.led";
+
+// Adaptation of figure 15, with the higher-order range conjunction from
+// section 3.2 and this repository's finite-domain solver.
+const IntSize := 4;
+var q : array[IntSize] of FDInt;
+    store : FDStore;
+    n, i : integer;
+
+function every(lo, hi : integer; fn : function(integer)->boolean)->boolean;
+begin
+    if lo > hi then return true;
+    return fn(lo) & every(lo+1, hi, fn);
+end;
+
+function queenConstraint()->boolean;
+begin
+    return every(1, IntSize, function(i:integer)->boolean;
+    begin
+        return every(1, i-1, function(j:integer)->boolean;
+        begin
+            return q[i] <> q[j] & q[i]+i <> q[j]+j & q[i]-i <> q[j]-j;
+        end);
+    end);
+end;
+
+function queenSelect()->boolean;
+begin
+    return every(1, IntSize, function(i:integer)->boolean;
+    begin return q[i].select(); end);
+end;
+
+begin
+    store := newFDStore();
+    for i := 1 to IntSize do q[i] := fdInt(store, 1, IntSize);
+    n := 0;
+    for queenConstraint() & queenSelect() do begin
+        n:=n+1;
+        print(""+q[1].value()+" "+q[2].value()+" "+q[3].value()+" "+q[4].value()+"\n");
+    end;
+    print("solutions "+n+"\n");
+    print("restored "+q[1].size()+" "+q[2].size()+" "+q[3].size()+" "+q[4].size()+"\n");
+    if defined(store.edges) then print("unexpected constraints\n");
+end;

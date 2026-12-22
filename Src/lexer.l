@@ -26,6 +26,9 @@ int     linenumber = 1;
 char*   fileName = "no file";
 
 static int input(void);
+#define YY_DECL static int lexToken(void)
+extern int bracketModeToken, scanArrayBoundName;
+extern int isArrayBoundName(char*);
 
 struct inputSources
 {
@@ -268,6 +271,7 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
             }
 ":"         {lexReturn(COLON);}
 ";"         {lexReturn(SEMI);}
+".."        {lexReturn(RANGEkw);}
 "."         {lexReturn(PERIOD);}
 ":="        {lexReturn(ASSIGN);}
 ","         {lexReturn(COMMA);}
@@ -297,3 +301,24 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
                 fprintf(stderr,"character %c %d\n", yytext[0], yytext[0]);
                 yyerror("unknown character");
             }
+
+%%
+
+int yylex(void)
+{
+    if (bracketModeToken)
+    {
+        int token = bracketModeToken;
+        bracketModeToken = 0;
+        return token;
+    }
+    int token = lexToken();
+    if (token == RANGEkw)
+        scanArrayBoundName = clpSource();
+    else if (scanArrayBoundName && token != MINUSop && token != PLUSop)
+    {
+        scanArrayBoundName = 0;
+        if (token == ID && isArrayBoundName(yylval.c)) return BOUND_ID;
+    }
+    return token;
+}

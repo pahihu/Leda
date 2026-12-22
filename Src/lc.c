@@ -231,6 +231,9 @@ struct symbolRecord* addVariable
 {
     struct symbolRecord* s = newSymbolRecord(name, varSymbol);
 
+    if (typ->ttyp == fixedArrayType && syms->ttype == classTable &&
+        !syms->definingType->u.c.revisedClass)
+        yyerror("fixed array fields require revised class syntax");
     uniqueName(syms, name);
 
     s->u.v.typ = typ;

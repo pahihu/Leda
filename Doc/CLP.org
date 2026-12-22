@@ -330,13 +330,61 @@ begin return x*x + y*y; end;
   and restored bindings. Both run in the interpreter and generated C;
   the enumeration example is also checked with forced collection.
 
+* Revised fixed arrays
+
+In CLP mode, arrays may be declared directly, independently of the
+original library's generic =array[T]= class:
+
+#+begin_src leda
+const N := 4;
+type Row := array [N] of integer;
+     Matrix := array [-2..2] of Row;
+var m : Matrix;
+begin
+    m[-2][1] := 42;
+    for m[-2][1] <- 7 | m[-2][1] <- 8 do print(m[-2][1]);
+    // m[-2][1] is restored to 42 after search.
+end;
+#+end_src
+
+- =array [N] of T= has indices 1 through N. An explicit inclusive
+  integer range =array [L..H] of T= may include zero and negative
+  indices. Bounds are signed integer literals or names of nonnegative
+  literal integer constants (optionally preceded by a minus sign).
+  Empty/inverted bounds and dimensions beyond the runtime's size limit
+  are diagnosed. Nested arrays support up to 64 dimensions; the leaf
+  type must be a non-generic class (including primitive types and enums).
+- Program and activation-local variables and omitted array fields in
+  revised class constructors receive fresh storage, including all
+  nested dimensions. Leaf elements initially contain NIL. Explicit
+  constructor arguments, whole-array assignment, parameters and results
+  share the underlying array; no implicit deep copy is performed.
+  Compatibility requires identical bounds and invariant element types.
+- Subscripts are integer expressions evaluated exactly once. Subscripting
+  provides a normal assignable reference, including by-reference
+  arguments, reversible assignment and nested or returned arrays.
+  Undefined receivers/indices and out-of-bounds indices are runtime
+  errors in both backends. Indexed references remain live across
+  collection, including while evaluating the right-hand side of a store.
+- Fixed arrays currently use ordinary boxed, traced storage. They do not
+  support class methods, class-pattern bindings or the legacy array
+  class's numeric unboxing; the original generic library arrays and
+  their methods remain available unchanged. Fixed-array fields require
+  revised class declarations.
+- =clp-revised-array.led= checks indexing, bounds, aliasing, independent
+  instances, reversible assignments and references across collection.
+  =clp-revised-queens.led= adapts the array-based finite-domain queens
+  example in figure 15 of the CLEDA paper using a higher-order range
+  conjunction. It enumerates both four-queens solutions and verifies
+  restoration of all four domains and the constraint store.
+
 * Compatibility limits
 
 This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
-class and method syntax. Revised arrays and indexing, generic revised
-class/method syntax, non-method shared members, local enumerations and
+class and method syntax. Fixed arrays have the restrictions noted above.
+Generic revised class/method syntax, non-method shared members, local enumerations and
 local revised classes, enum arithmetic and enum for loops remain
 unsupported. Revised method overriding currently requires matching
 signatures rather than the full variance rules. Existing library names

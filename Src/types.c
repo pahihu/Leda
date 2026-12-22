@@ -12,6 +12,7 @@
 // -----------------------------------------------------------------------------
 
 #include "lc.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -238,6 +239,32 @@ struct typeRecord* newTypeRecord(enum typeForms tt)
 }
 
 
+/* Bounds are inclusive and use native Leda integer widths. The storage
+   allocator's size is the last zero-based slot, not the element count. */
+struct typeRecord* newFixedArrayType(LedaInt low, LedaInt high,
+                                     struct typeRecord* element)
+{
+    if (high < low) yyerror("invalid array bounds");
+    LedaUInt last = (LedaUInt)high - (LedaUInt)low;
+    if (last > INT_MAX || last > (LedaUInt)(INTPTR_MAX >> 2))
+        yyerror("array bounds too large");
+    int dimensions = 1;
+    struct typeRecord* e = element;
+    while (e->ttyp == fixedArrayType)
+    {
+        if (++dimensions > 64) yyerror("too many array dimensions");
+        e = e->u.array.element;
+    }
+    if (e->ttyp != classType)
+        yyerror("fixed array element must be a non-generic class or fixed array");
+    struct typeRecord* t = newTypeRecord(fixedArrayType);
+    t->u.array.lower = low;
+    t->u.array.upper = high;
+    t->u.array.element = element;
+    return t;
+}
+
+
 struct typeRecord* newFunctionType
 (
     struct list* args,
@@ -393,6 +420,15 @@ int typeConformable(struct typeRecord* a, struct typeRecord* b)
         case resolvedType:
             // Useless resolvedType record
             return typeConformable(a->u.r.baseType, b);
+
+        case fixedArrayType:
+            /* Mutable element slots are invariant, and the declared bounds
+               are part of the type. Aliases share the same type record. */
+            return b->ttyp == fixedArrayType &&
+                a->u.array.lower == b->u.array.lower &&
+                a->u.array.upper == b->u.array.upper &&
+                typeConformable(a->u.array.element, b->u.array.element) &&
+                typeConformable(b->u.array.element, a->u.array.element);
 
         case constantType:
             return 0;

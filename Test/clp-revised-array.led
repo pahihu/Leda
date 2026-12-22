@@ -1,0 +1,77 @@
+include "std.led";
+
+// Both range spellings, named literal bounds and recursive array types.
+const N := 2;
+type Row := array [-N..N] of integer;
+     Matrix := array [N] of Row;
+     Single := array [1] of real;
+     Shade := (light, dark);
+     Holder := class
+         vals : Row;
+         n : integer;
+     end;
+     Child := class of Holder
+         extra : Single;
+     end;
+var a, b, saved : Row;
+    grid : Matrix;
+    single : Single;
+    shades : array [1..2] of Shade;
+    h, h2 : Child;
+    calls, k : integer;
+
+function idx()->integer;
+begin calls:=calls+1; return 0; end;
+function bump(var x:integer);
+begin x:=x+1; end;
+function choose(var x:integer)->boolean;
+begin return x <- 9 | x <- 10; end;
+function local(n:integer)->Row;
+var x : Row;
+begin x[-2]:=n; return x; end;
+function read(x : array [-2..2] of integer)->integer;
+begin return x[-2]; end;
+function replace()->integer;
+var waste : Row;
+    i : integer;
+begin
+    a := b;
+    for i := 1 to 200 do waste := local(i);
+    return 32;
+end;
+function allocateAndRead(var x : integer)->integer;
+var i : integer;
+    waste : Row;
+begin
+    for i := 1 to 200 do waste := local(i);
+    x := x+1;
+    return x;
+end;
+begin
+    if defined(a) & ~defined(a[-2]) & ~defined(b[0]) then print("initially undefined elements\n");
+    calls:=0; a[-2]:=5; a[idx()]:=3;
+    bump(a[idx()]);
+    print("array " + a[-2] + " " + a[0] + " calls " + calls + "\n");
+    for choose(a[0]) do print("choice " + a[0] + "\n");
+    print("restored " + a[0] + "\n");
+    for a[-2] <- 70 | a[-2] <- 80 do print("direct " + a[-2] + "\n");
+    print("direct restored " + a[-2] + "\n");
+    if (a[0] <- 99 & false) then print("unexpected\n");
+    print("failed goal restored " + a[0] + "\n");
+    grid[1][-2]:=8; grid[2][-2]:=9;
+    print("matrix " + grid[1][-2] + " " + grid[2][-2] + "\n");
+    single[1]:=1.5; shades[1]:=dark;
+    print("single " + single[1] + " enum " + shades[1] + "\n");
+    h:=Child(); h2:=Child();
+    h.vals[0]:=17; h.extra[1]:=2.5;
+    if ~defined(h2.vals[0]) & ~defined(h2.extra[1]) & ~defined(h.n) then
+        print("independent fields\n");
+    print("field " + h.vals[0] + " " + h.extra[1] + " local " + read(local(7)) + "\n");
+    print("returned subscript " + local(11)[-2] + "\n");
+    saved:=a;
+    b[0]:=20;
+    a[idx()] := replace();
+    print("captured base " + saved[0] + " " + a[0] + " calls " + calls + "\n");
+    print("reference across gc " + allocateAndRead(saved[idx()]) + " calls " + calls + "\n");
+    print("alias " + saved[0] + "\n");
+end;

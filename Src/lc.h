@@ -181,7 +181,8 @@ enum typeForms
     unresolvedType,
     resolvedType,
     classDefType,
-    constantType
+    constantType,
+    fixedArrayType
 };
 
 struct typeRecord
@@ -211,6 +212,12 @@ struct typeRecord
             struct typeRecord* baseType;
         } q;
 
+        struct  // revised fixed arrays
+        {
+            LedaInt lower, upper;
+            struct typeRecord* element;
+        } array;
+
         struct  // unresolved types, constant types
         {
             struct typeRecord* baseType;
@@ -228,6 +235,7 @@ struct typeRecord
 struct typeRecord* newTypeRecord(enum typeForms);
 
 struct typeRecord* newConstantType(struct typeRecord*);
+struct typeRecord* newFixedArrayType(LedaInt, LedaInt, struct typeRecord*);
 
 void addFunctionArguments
 (
