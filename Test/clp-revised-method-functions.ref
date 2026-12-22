@@ -1,0 +1,18 @@
+parse ok, starting execution
+virtual base! next!
+bound next!
+implicit closure next!
+nested next!
+priority 60 next
+bound poly 6
+static next next next!
+poly yes 9
+lazy tick2 2
+overload last ref
+shared 13
+choice a
+choice b
+restored original
+gc last! 7
+
+execution ended normally

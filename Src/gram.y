@@ -136,19 +136,6 @@ static void beginMethod(char* cls, char* name)
     m->u.f.typ = sig;
 }
 
-/* Instantiation exposes a specialized view of a closure, not a new
-   writable slot. Assigning through a view would corrupt a polymorphic
-   variable with a monomorphic closure. Preserve read-only status. */
-static void applyExpressionType(struct expressionRecord* e, struct list* args)
-{
-    struct typeRecord* t = e->resultType;
-    if (t && t->ttyp == constantType && isRevisedGenericFunction(t->u.u.baseType))
-        t = t->u.u.baseType;
-    int generic = isRevisedGenericFunction(t);
-    e->resultType = checkQualifications(t, args);
-    if (generic) e->resultType = newConstantType(e->resultType);
-}
-
 static void bindMethodParameters(struct list* args)
 {
     struct typeRecord* sig = syms->u.f.theFunctionSymbol->u.f.typ;
@@ -269,6 +256,11 @@ int yylex (void);
         struct statementRecord* first;
         struct statementRecord* last;
     } sp;
+    struct
+    {
+        char* name;
+        struct expressionRecord* named;
+    } identifier;
 }
 
 %type <c> ID SCONSTANT RELATIONALOP BINARYOP BOUND_ID arrayTypePrefix
@@ -277,6 +269,7 @@ int yylex (void);
 %type <e> andExpression notExpression
 %type <e> binaryExpression functionCall procedureCall
 %type <e> reference plusExpression timesExpression bracketPrefix
+%type <identifier> identifierHead
 %type <f> storageForm
 %type <i> IFkw RETURNkw WHILEkw FORkw REPEATkw
 %type <integer> ICONSTANT arrayBound
@@ -1050,6 +1043,10 @@ procedureCall:
         { $$ = generateBinaryOperatorStatement(syms, $2, $1, $3); }
     | timesExpression TIMESop functionCall
         { $$ = generateBinaryOperatorStatement(syms, $2, $1, $3); }
+    | identifierHead LEFTPAREN optexpressionList RIGHTPAREN
+        { $$ = generateIdentifierCall(syms, $1.name, $1.named, 0, $3, 0); }
+    | identifierHead TYPEAPPLY typelist RIGHTPAREN LEFTPAREN optexpressionList RIGHTPAREN
+        { $$ = generateIdentifierCall(syms, $1.name, $1.named, $3, $6, 0); }
     | functionCall LEFTPAREN optexpressionList RIGHTPAREN
         {$$ = generateFunctionCall(syms, $1, $3, 0); }
     | functionCall PERIOD ID LEFTPAREN optexpressionList RIGHTPAREN
@@ -1070,6 +1067,12 @@ functionCall:
             $$->u.c.args = newList((char*) $3, 0);
             $$->resultType = booleanType;
         }
+    | identifierHead LEFTPAREN optexpressionList RIGHTPAREN
+        { $$ = generateIdentifierCall(syms, $1.name, $1.named, 0, $3, 1); }
+    | identifierHead TYPEAPPLY typelist RIGHTPAREN LEFTPAREN optexpressionList RIGHTPAREN
+        { $$ = generateIdentifierCall(syms, $1.name, $1.named, $3, $6, 1); }
+    | identifierHead TYPEAPPLY typelist RIGHTPAREN %prec MEMBER_NAME
+        { $$ = generateIdentifierCall(syms, $1.name, $1.named, $3, 0, -1); }
     | functionCall LEFTPAREN optexpressionList RIGHTPAREN
         {$$ = generateFunctionCall(syms, $1, $3, 1); }
     | functionCall PERIOD ID LEFTPAREN optexpressionList RIGHTPAREN
@@ -1124,9 +1127,16 @@ bracketPrefix:
         }
     ;
 
-reference:
+/* Capture an actual lexical binding before parsing value arguments.
+   Only unresolved names defer alias selection until arguments are known. */
+identifierHead:
     ID
-        {$$ = lookupIdentifier(syms, $1); }
+        { $$.name = $1; $$.named = lookupNamedIdentifier(syms, $1); }
+    ;
+
+reference:
+    identifierHead %prec MEMBER_NAME
+        { $$ = generateIdentifierCall(syms, $1.name, $1.named, 0, 0, -1); }
     | ID COLON type
         {
             addVariable(syms, $1, $3);
@@ -1136,11 +1146,7 @@ reference:
         { $$ = generateFixedArrayReference($1, $3); }
     | functionCall PERIOD ID %prec MEMBER_NAME
         {
-            $$ = lookupField($1, $1->resultType, $3);
-            if ($$ == 0)
-            {
-                yyserror("unknown field name used: %s", $3);
-            }
+            $$ = selectMember($1, $3);
         }
     ;
 

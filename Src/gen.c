@@ -673,6 +673,81 @@ static struct expressionRecord* makeMethodIntoFunction
 }
 
 
+/* A class-qualified revised method is a static (unbound) method
+   function, with an explicit receiver as its first source argument.
+   Class parameters are already specialized; method quantifiers remain. */
+static struct expressionRecord* revisedMethodFunction(struct typeRecord* receiver,
+    struct symbolRecord* method)
+{
+    struct typeRecord* sig = fixResolvedType(method->u.f.typ,
+        receiver->ttyp == appliedType ? receiver : 0);
+    int generic = isRevisedGenericFunction(sig);
+    struct typeRecord* bodySig = generic ? sig->u.q.baseType : sig;
+    if (bodySig->ttyp != functionType)
+        yyerror("unsupported class-qualified method signature");
+
+    int slot = 4 + length(bodySig->u.f.argumentTypes);
+    struct expressionRecord* target = newExpression(makeClosure);
+    target->u.l.context = genOffset(newExpression(getCurrentContext), slot, 0, receiver);
+    target->u.l.code = method->u.f.code;
+    target->u.l.functionName = method->name;
+
+    struct list* args = 0;
+    struct list* signature = 0;
+    for (struct list* p = bodySig->u.f.argumentTypes; p; p = p->next)
+    {
+        struct symbolRecord* a = (struct symbolRecord*)p->value;
+        struct expressionRecord* arg = genOffset(newExpression(getCurrentContext),
+            --slot, 0, a->u.a.form == byValue ? a->u.a.typ : 0);
+        args = newList((char*)arg, args);
+        signature = newList(p->value, signature);
+    }
+    struct expressionRecord* call = newExpression(doFunctionCall);
+    call->u.f.fun = target;
+    call->u.f.symbol = method->name;
+    call->u.f.args = args;
+    call->resultType = bodySig->u.f.returnType;
+    struct statementRecord* body = newStatement(returnStatement);
+    body->u.r.e = call;
+
+    /* The compiler's signature list is in reverse source order. */
+    struct typeRecord* result = newFunctionType(
+        reverse(newTypelist(receiver, byValue, signature)), bodySig->u.f.returnType);
+    result->u.f.revisedSignature = 1;
+    if (generic)
+    {
+        struct typeRecord* q = newTypeRecord(qualifiedType);
+        q->u.q = sig->u.q;
+        q->u.q.baseType = result;
+        result = q;
+    }
+    struct expressionRecord* wrapper = newExpression(makeClosure);
+    wrapper->u.l.context = newExpression(getCurrentContext);
+    wrapper->u.l.code = body;
+    wrapper->u.l.functionName = method->name;
+    wrapper->resultType = result;
+    return wrapper;
+}
+
+/* Recover the exact instance type from an applied class expression.
+   Unapplied generic class names have no usable receiver signature. */
+static struct typeRecord* qualifiedReceiver(struct typeRecord* t)
+{
+    if (t->ttyp == classDefType)
+    {
+        struct typeRecord* cls = checkClass(t->u.q.baseType);
+        if (cls && cls->u.c.revisedClass && !cls->u.c.genericType) return cls;
+    }
+    if (t->ttyp == appliedType && t->u.r.baseType->ttyp == classDefType)
+    {
+        struct typeRecord* result = newTypeRecord(appliedType);
+        result->u.r = t->u.r;
+        result->u.r.baseType = t->u.r.baseType->u.q.baseType;
+        return result;
+    }
+    return 0;
+}
+
 struct expressionRecord* lookupField
 (
     struct expressionRecord* base,
@@ -700,6 +775,26 @@ struct expressionRecord* lookupField
             return e;
         }
 
+        return 0;
+    }
+
+    struct typeRecord* receiver = qualifiedReceiver(t);
+    if (receiver)
+    {
+        struct typeRecord* cls = checkClass(receiver);
+        struct symbolRecord* m = lookupLocal(cls->u.c.symbols, fieldName);
+        if (m && m->styp == functionSymbol)
+            return revisedMethodFunction(receiver, m);
+        if (m && m->styp == sharedSymbol)
+        {
+            if (m->u.shared.ownerLocation != cls->u.c.globalLocation)
+                yyerror("inherited shared variable requires its declaring class");
+            struct expressionRecord* e = newExpression(evalReference);
+            e->u.o.base = genOffset(base, m->u.shared.location, m, 0);
+            e->u.o.symbol = m->name;
+            e->resultType = m->u.shared.typ;
+            return e;
+        }
         return 0;
     }
 
@@ -787,7 +882,7 @@ struct expressionRecord* lookupField
             return e;
         }
         if (cls && cls->u.c.genericType)
-            yyerror("class-qualified generic methods are not supported");
+            yyerror("generic class method requires class type arguments");
         return makeMethodIntoFunction(t->u.q.baseType, fieldName);
     }
 
@@ -921,8 +1016,10 @@ static struct expressionRecord* aliasMethod(struct expressionRecord* base,
     if (t->ttyp == constantType || t->ttyp == genericParameterType ||
         t->ttyp == unresolvedType)
         return aliasMethod(base, t->u.u.baseType, name, args, present, types, selection);
-    struct typeRecord* applied = t->ttyp == appliedType ? t : 0;
-    struct typeRecord* cls = applied ? t->u.r.baseType : t;
+    struct typeRecord* receiver = qualifiedReceiver(t);
+    struct typeRecord* instance = receiver ? receiver : t;
+    struct typeRecord* applied = instance->ttyp == appliedType ? instance : 0;
+    struct typeRecord* cls = applied ? instance->u.r.baseType : instance;
     if (cls->ttyp != classType || !cls->u.c.revisedClass) return 0;
     struct expressionRecord* chosen = 0;
     for (struct list* p = cls->u.c.symbols->u.c.methodTable; p; p = p->next)
@@ -931,7 +1028,8 @@ static struct expressionRecord* aliasMethod(struct expressionRecord* base,
         if (m->styp != functionSymbol || !m->u.f.alias ||
             strcmp(m->u.f.alias, name)) continue;
         *present = 1;
-        struct typeRecord* sig = fixResolvedType(m->u.f.typ, applied);
+        struct expressionRecord* candidate = receiver ? revisedMethodFunction(receiver, m) : 0;
+        struct typeRecord* sig = candidate ? candidate->resultType : fixResolvedType(m->u.f.typ, applied);
         if (types)
         {
             if (!revisedFunctionAcceptsTypes(sig, types)) continue;
@@ -939,13 +1037,83 @@ static struct expressionRecord* aliasMethod(struct expressionRecord* base,
         }
         if (!selection && !argumentsCanMatch(sig, args)) continue;
         if (chosen) yyserror("ambiguous method alias: %s", name);
-        chosen = newExpression(makeMethodContext);
-        chosen->u.o.base = base;
-        chosen->u.o.location = m->u.f.location;
-        chosen->u.o.symbol = m->name;
+        chosen = candidate ? candidate : newExpression(makeMethodContext);
+        if (!candidate)
+        {
+            chosen->u.o.base = base;
+            chosen->u.o.location = m->u.f.location;
+            chosen->u.o.symbol = m->name;
+        }
         chosen->resultType = sig;
     }
     return chosen;
+}
+
+/* Resolve an unqualified alias against the nearest enclosing instance.
+   Ordinary lexical names (including globals) always have priority. */
+static struct expressionRecord* implicitAlias(struct symbolTableRecord* syms,
+    char* name, struct list* types, struct list* args, int selection)
+{
+    if (!clpSource()) return 0;
+    struct expressionRecord* base = newExpression(getCurrentContext);
+    for (; syms; syms = syms->surroundingContext)
+    {
+        if (syms->ttype == classTable && syms->definingType->u.c.revisedClass)
+        {
+            struct typeRecord* receiver = revisedSelfType(syms->definingType);
+            int present = 0;
+            struct expressionRecord* e = aliasMethod(base, receiver, name, args, &present, types, selection);
+            if (!e && present) yyserror("no matching method alias: %s", name);
+            if (e) return e;
+        }
+        if (syms->ttype == globals) break;
+        base = genOffset(base, 1, 0, 0);
+    }
+    return 0;
+}
+
+/* A specialized closure view is not a writable polymorphic slot. */
+void applyExpressionType(struct expressionRecord* e, struct list* args)
+{
+    struct typeRecord* t = e->resultType;
+    if (t && t->ttyp == constantType && isRevisedGenericFunction(t->u.u.baseType))
+        t = t->u.u.baseType;
+    int generic = isRevisedGenericFunction(t);
+    e->resultType = checkQualifications(t, args);
+    if (generic) e->resultType = newConstantType(e->resultType);
+}
+
+struct expressionRecord* lookupNamedIdentifier(struct symbolTableRecord* syms, char* name)
+{
+    return lookupAddress(syms, name, newExpression(getCurrentContext));
+}
+
+struct expressionRecord* generateIdentifierCall(struct symbolTableRecord* syms,
+    char* name, struct expressionRecord* e, struct list* types, struct list* args, int isFun)
+{
+    if (e)
+    {
+        if (types) applyExpressionType(e, types);
+    }
+    else
+    {
+        e = implicitAlias(syms, name, types, args, isFun < 0);
+        if (e && types) e->resultType = newConstantType(e->resultType);
+    }
+    if (!e) yyserror("unknown identifier %s", name);
+    return isFun < 0 ? e : generateFunctionCall(syms, e, args, isFun);
+}
+
+struct expressionRecord* selectMember(struct expressionRecord* receiver, char* name)
+{
+    struct expressionRecord* e = lookupField(receiver, receiver->resultType, name);
+    if (!e && clpSource())
+    {
+        int present = 0;
+        e = aliasMethod(receiver, receiver->resultType, name, 0, &present, 0, 1);
+    }
+    if (!e) yyserror("unknown field name used: %s", name);
+    return e;
 }
 
 struct expressionRecord* generateMemberCall(struct symbolTableRecord* syms,
@@ -971,14 +1139,7 @@ struct expressionRecord* generateTypedMember(struct symbolTableRecord* syms,
 {
     struct expressionRecord* e = lookupField(receiver, receiver->resultType, name);
     if (e)
-    {
-        struct typeRecord* t = e->resultType;
-        if (t->ttyp == constantType && isRevisedGenericFunction(t->u.u.baseType))
-            t = t->u.u.baseType;
-        int generic = isRevisedGenericFunction(t);
-        e->resultType = checkQualifications(t, types);
-        if (generic) e->resultType = newConstantType(e->resultType);
-    }
+        applyExpressionType(e, types);
     else if (clpSource())
     {
         int present = 0;

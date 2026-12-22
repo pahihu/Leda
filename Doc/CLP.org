@@ -483,8 +483,8 @@ end;
   compatibility rules. Revised applied types and revised formal
   parameters cannot be supplied to legacy generic templates. Raw
   revised generic types, class patterns on revised generic templates,
-  pattern bindings involving revised generic values, and class-qualified
-  generic method calls are currently unsupported. Generic fixed-array
+  and pattern bindings involving revised generic values are currently
+  unsupported. Generic fixed-array
   element types and forward references between separately declared
   classes are also not implemented.
 - =clp-revised-generics.led= adapts the recursive Link and List
@@ -605,8 +605,29 @@ end;
   if exactly one alias matches the type arguments. As with ordinary
   aliases, a real member name takes precedence and ambiguous matches
   are rejected. There is no implicit type inference for operators,
-  no generic constructors, no implicit-receiver alias lookup, and no
-  most-specific overload ranking.
+  no generic constructors, and no most-specific overload ranking.
+- A method body (including a lexically nested function) can use an
+  alias without spelling =self.=, e.g. =replace(x)= or
+  =reduce:(integer)(0,integer.plus)=. A real lexical binding, including
+  a global name, takes precedence over an implicit alias. Use
+  =self.alias= to disambiguate. Explicit and implicit alias selection
+  without value arguments produces a bound closure if exactly one
+  method matches; a generic alias without type arguments remains
+  polymorphic. Ambiguous selections are rejected, even with an expected
+  function type.
+- Class-qualified revised methods are first-class unbound functions.
+  =Box:(integer).get= has an explicit receiver of type =Box:(integer)=
+  as its first source argument. =Box:(integer).get(box)= invokes the
+  implementation selected by the named class, not an override on the
+  receiver's actual class. This permits explicit parent-method calls.
+  Class arguments specialize the receiver and signature; a distinct
+  method parameter list may be supplied, e.g.
+  =Box:(integer).choose:(string)(box,"text",42)=. Class-qualified
+  aliases use the same overload checks with an explicit receiver.
+  Generic class methods require class type arguments; type-independent
+  shared variables still designate the same class storage for all
+  applications. The wrapper forwards reference and lazy arguments
+  without evaluating them again and retains predicate results.
 - =clp-revised-aliases.led= adapts the CLEDA List examples with
   =method new=, =method plus=, operator statements and =lst.plus(x)=.
   It adds an explicit one-argument Link initializer rather than
@@ -621,6 +642,11 @@ end;
 captured state surviving collection, explicit generic alias overloads,
 specialized method closures, reference arguments, and virtual dispatch
 through applied parent types, including a contravariant override.
+
+=clp-revised-method-functions.led= checks implicit aliases, lexical
+name precedence, bound and unbound generic method closures,
+class-qualified static parent dispatch, reference/lazy arguments,
+shared storage, relational alternatives and escaped closures under GC.
 
 =clp-revised-family.led= adapts the seven family facts and mother,
 father and grandfather inference rules in figures 8–10. It checks
@@ -637,8 +663,7 @@ This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
-Implicit-receiver aliases, ordinary alias closure selection,
-instance method-valued declarations,
+Most-specific overload ranking, instance method-valued declarations,
 local enumerations and
 local revised classes, enum arithmetic and enum for loops remain
 unsupported. Revised polymorphic method overrides require matching

@@ -250,6 +250,10 @@ struct expressionRecord* generateFunctionCall
     int
 );
 
+void applyExpressionType(struct expressionRecord*, struct list*);
+struct expressionRecord* lookupNamedIdentifier(struct symbolTableRecord*, char*);
+struct expressionRecord* generateIdentifierCall(struct symbolTableRecord*, char*, struct expressionRecord*, struct list*, struct list*, int);
+struct expressionRecord* selectMember(struct expressionRecord*, char*);
 struct expressionRecord* generateTypedMember(struct symbolTableRecord*, struct expressionRecord*, char*, struct list*, struct list*, int);
 struct expressionRecord* generateMemberCall(struct symbolTableRecord*, struct expressionRecord*, char*, struct list*, int);
 struct expressionRecord* generateBinaryOperatorStatement(struct symbolTableRecord*, char*, struct expressionRecord*, struct expressionRecord*);

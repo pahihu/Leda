@@ -1,0 +1,112 @@
+include "std.led";
+
+// Aliases can be selected as closures, and a class-qualified method
+// retains its static implementation and an explicit receiver argument.
+type Box := class:(X)
+    datum:X;
+shared
+    get:method value()->X;
+    put:method replace(X);
+    copy:method replace(var X, X);
+    remember:method:(T)(T)->T;
+    choose:method select:(T)(T,X)->T;
+    assign:method alter:(T)(var T,lazy T);
+    try:method match:(T)(var T,T,T)->boolean;
+    useAliases:method(X)->X;
+    nested:method()->function()->X;
+    ordinary:method()->function()->X;
+    baseValue:method()->X;
+    namedPriority:method()->integer;
+    aliasOverGlobal:method priority()->integer;
+    sharedCount:integer;
+end;
+    TextBox := class of Box:(string)
+    shared
+        get:method()->string;
+    end;
+
+var b:Box:(string);
+    child:TextBox;
+    n,i:integer;
+    s:string;
+    bound:function()->string;
+    get:function(Box:(string))->string;
+    poly:function:(U)(Box:(string),U,string)->U;
+    mono:function(Box:(string),integer,string)->integer;
+    change:function(Box:(string),var string,lazy string);
+    polymorphicBound:function:(T)(T)->T;
+
+method Box.get()->X;
+begin return datum; end;
+method Box.put(x:X);
+begin datum:=x; end;
+method Box.copy(var x:X; y:X);
+begin x:=y; end;
+method Box.remember:(T)(x:T)->T;
+begin return x; end;
+method Box.choose:(T)(x:T; ignored:X)->T;
+begin return x; end;
+method Box.assign:(T)(var x:T; lazy y:T);
+begin x:=y; x:=y; end;
+method Box.try:(T)(var x:T; a,b:T)->boolean;
+begin return x <- a | x <- b; end;
+method Box.useAliases(x:X)->X;
+var y:X;
+begin
+    replace(x);
+    replace(y,x);
+    return select:(X)(value(),y);
+end;
+method Box.nested()->function()->X;
+begin return function()->X begin return value(); end; end;
+method Box.ordinary()->function()->X;
+begin return value; end;
+method Box.baseValue()->X;
+begin return Box:(X).get(self); end;
+function priority()->integer;
+begin return 20; end;
+method Box.aliasOverGlobal()->integer;
+begin return 30; end;
+method Box.namedPriority()->integer;
+function value()->integer;
+begin return 10; end;
+begin return value()+priority()+self.priority(); end;
+method TextBox.get()->string;
+begin return Box:(string).get(self)+"!"; end;
+
+function tick()->string;
+begin n:=n+1; return "tick"+n; end;
+
+begin
+    child:=TextBox("base"); b:=child;
+    print("virtual "+b.value()+" "+b.useAliases("next")+"\n");
+    bound:=b.value;
+    print("bound "+bound()+"\n");
+    bound:=b.ordinary();
+    print("implicit closure "+bound()+"\n");
+    bound:=b.nested();
+    print("nested "+bound()+"\n");
+    print("priority "+b.namedPriority()+" "+b.baseValue()+"\n");
+    polymorphicBound:=b.remember;
+    print("bound poly "+polymorphicBound:(integer)(6)+"\n");
+    get:=Box:(string).get;
+    print("static "+get(child)+" "+Box:(string).value(child)+" "+TextBox.get(child)+"\n");
+    poly:=Box:(string).choose;
+    mono:=Box:(string).select:(integer);
+    print("poly "+poly:(string)(b,"yes","x")+" "+mono(b,9,"ignored")+"\n");
+    n:=0; change:=Box:(string).alter:(string);
+    change(b,s,tick());
+    print("lazy "+s+" "+n+"\n");
+    Box:(string).replace(b,"last"); Box:(string).replace(b,s,"ref");
+    print("overload "+get(b)+" "+s+"\n");
+    Box:(string).sharedCount:=13;
+    print("shared "+Box:(integer).sharedCount+"\n");
+    s:="original";
+    for Box:(string).match:(string)(b,s,"a","b") do print("choice "+s+"\n");
+    print("restored "+s+"\n");
+    for i:=1 to 200 do begin
+        child:=TextBox("temp");
+        s:=get(child);
+    end;
+    print("gc "+bound()+" "+mono(b,7,"ignored")+"\n");
+end;

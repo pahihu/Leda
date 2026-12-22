@@ -117,3 +117,11 @@ check 'ambiguous method alias: select' 'type A:=class shared f:method select:(T)
 check 'no matching method alias: select' 'type A:=class shared f:method select:(T < integer)(T); end; method A.f:(T < integer)(x:T); begin ; end; var a:A; begin a.select:(string)("bad"); end;' '--clp' "$@"
 check 'assignment types are not conformable' 'var f:function:(T)(T)->T; begin f:=function:(T < integer)(x:T)->T begin return x; end; end;' '--clp' "$@"
 check 'incompatible revised method override' 'type A:=class shared f:method:(T)(function(string),T); end; B:=class of A shared f:method:(T)(function(object),T); end; begin ; end;' '--clp' "$@"
+
+check 'ambiguous method alias: select' 'type G:=class shared a:method select(integer); b:method select(integer); run:method(); end; method G.a(x:integer); begin ; end; method G.b(x:integer); begin ; end; method G.run(); begin select(1); end; begin ; end;' '--clp' "$@"
+check 'ambiguous method alias: select' 'type G:=class shared a:method select(integer); b:method select(string); end; method G.a(x:integer); begin ; end; method G.b(x:string); begin ; end; var g:G; f:function(integer); begin f:=g.select; end;' '--clp' "$@"
+check 'no matching method alias: select' 'type G:=class shared a:method select(integer); run:method(); end; method G.a(x:integer); begin ; end; method G.run(); begin select("bad"); end; begin ; end;' '--clp' "$@"
+check 'generic class method requires class type arguments' 'type G:=class:(T) shared f:method(T); end; method G.f(x:T); begin ; end; var g:G:(integer); begin G.f(g,1); end;' '--clp' "$@"
+check 'Arguments do not match function declaration' 'type G:=class:(T) shared f:method(T); end; method G.f(x:T); begin ; end; var g:G:(string); begin G:(integer).f(g,1); end;' '--clp' "$@"
+check 'no matching method alias: select' 'type G:=class:(T) shared f:method select:(U < integer)(U); end; method G.f:(U < integer)(x:U); begin ; end; var g:G:(integer); begin G:(integer).select:(string)(g,"bad"); end;' '--clp' "$@"
+check 'unknown identifier select' 'type G:=class shared f:method select(integer); end; method G.f(x:integer); begin ; end; begin select(1); end;' '--clp' "$@"
