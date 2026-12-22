@@ -197,7 +197,8 @@ enum typeForms
     constantType,
     fixedArrayType,
     genericParameterType,
-    appliedType
+    appliedType,
+    constructorSelectionType /* expression-only explicit initializer arguments */
 };
 
 struct typeRecord
@@ -229,6 +230,12 @@ struct typeRecord
             struct list* qualifiers;
             struct typeRecord* baseType;
         } q;
+
+        struct  // explicitly specialized constructor selection
+        {
+            struct typeRecord* classExpression;
+            struct list* types;
+        } constructor;
 
         struct  // revised fixed arrays
         {

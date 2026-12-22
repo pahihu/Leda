@@ -48,7 +48,7 @@ var x, added : List:(integer);
 method Link.append(d:T);
 begin
     if defined(next) then next.append(d)
-    else next:=Link:(T)(d,NIL);
+    else next:=Link(d,NIL);
 end;
 method Link.first()->T;
 begin return datum; end;
@@ -57,7 +57,7 @@ begin fn(datum); if defined(next) then next.onEach(fn); end;
 method List.add(d:T);
 begin
     if defined(data) then data.append(d)
-    else data:=Link:(T)(d,NIL);
+    else data:=Link(d,NIL);
 end;
 method List.append(other:List:(T));
 begin other.onEach(function(d:T); begin self.add(d); end); end;
@@ -87,7 +87,7 @@ begin
     d:=Concrete(1,"a","b"); c:=d; p:=c;
     h:=Bounded:(integer)(6);
     print("inherited "+p.first+" "+p.get()+" "+c.extra+" "+h.plusOne()+"\n");
-    nested:=Pair:(Link:(integer),List:(string))(x.data,y);
+    nested:=Pair(x.data,y);
     print("nested "+nested.first.first()+" "+nested.second.data.first()+"\n");
     sum:=0;
     for i:=1 to 200 do begin

@@ -489,7 +489,9 @@ end;
   parameters cannot be supplied to legacy generic templates. Raw
   revised generic types, class patterns on revised generic templates,
   and pattern bindings involving revised generic values are currently
-  unsupported. Generic fixed-array
+  unsupported in type declarations and patterns. A raw generic class
+  name in a constructor call can infer class arguments from actuals.
+  Generic fixed-array
   element types and forward references between separately declared
   classes are also not implemented.
 - =clp-revised-generics.led= adapts the recursive Link and List
@@ -633,6 +635,51 @@ end;
   constructor (zero arguments or one argument per instance field).
   Ambiguous overloads, missing constructor overloads, and constructor
   methods returning a value are diagnosed.
+
+*** Generic constructors
+
+A revised initializer can have independent type parameters, for example:
+
+#+begin_src leda
+type Convert := class:(X)
+    datum:X;
+shared
+    init:method new:(T)(T,function(T)->X);
+end;
+method Convert.init:(T)(x:T; fn:function(T)->X);
+begin datum:=fn(x); end;
+#+end_src
+
+Given =toText:function(integer)->string=, these calls all construct
+=Convert:(string)= instances initialized by the same method:
+
+- =Convert(42,toText)= infers both class and initializer parameters.
+- =Convert:(string)(42,toText)= supplies the class parameter and infers
+  the initializer parameter.
+- =Convert:(string):(integer)(42,toText)= supplies both parameter lists.
+  For a non-generic revised class the first list denotes initializer
+  parameters, e.g. =Plain:(integer)(42,toText)=.
+
+Only a procedure may be an initializer, whether or not parameterized.
+Class and initializer parameters are inferred together for each
+candidate, using static argument evidence and substituted dependent
+bounds. A named =new= initializer retains priority when applicable;
+otherwise the unique most-specific applicable alias is selected.
+Explicit initializer arguments filter out non-parameterized candidates.
+Initialization uses the existing traced receiver and virtual slots;
+inference and specialization never evaluate the source arguments.
+
+Default field constructors infer class parameters from all fields,
+including inherited and nested applied fields, e.g. =Link(42,NIL)=.
+The class name may be left unqualified only if every class parameter
+can be inferred. No evidence is taken from the assignment target, NIL
+or omitted arguments; use explicit class arguments for empty/default
+construction and explicit initializer arguments when necessary.
+Conflicting evidence and equal or incomparable applicable overloads
+are diagnosed rather than resolved by the result type.
+
+*** Parameterized method aliases and class-qualified calls
+
 - Parameterized methods may declare aliases, e.g.
   =fold:method reduce:(Z)(Z,function(Z,X)->Z)->Z;=.
   =lst.reduce:(integer)(0,integer.plus)= filters overloads by type
@@ -645,8 +692,7 @@ end;
   A call without explicit type arguments also probes generic aliases
   using inference before comparing applicable specialized signatures.
   Generic operator methods/aliases can infer their parameters from
-  operands. Class construction still requires explicit class arguments,
-  and independently parameterized constructor methods are unsupported.
+  operands.
 - A method body (including a lexically nested function) can use an
   alias without spelling =self.=, e.g. =replace(x)= or
   =reduce:(integer)(0,integer.plus)=. A real lexical binding, including
@@ -703,6 +749,13 @@ inference, callbacks, virtual methods, static and implicit aliases,
 operators, lazy/reference arguments, backtracking and escaped closures.
 The integer and real reductions in =clp-revised-reduce.led= also use
 inference; explicit specialization remains covered by other calls.
+
+=clp-revised-constructors.led= checks inferred default field construction,
+joint and explicit initializer parameterization, inherited and overridden
+generic initializers, applied dependent bounds, named priority and
+overload specificity, by-reference and lazy arguments, independent array
+fields and receiver survival through nested allocations. The recursive
+Link and overloaded List paper adaptations also use inferred construction.
 
 =clp-revised-family.led= adapts the seven family facts and mother,
 father and grandfather inference rules in figures 8–10. It checks

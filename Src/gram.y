@@ -97,9 +97,10 @@ static void declareMethodType(struct list* names, struct typeRecord* declared, c
         if (inheritedAlias && alias && strcmp(inheritedAlias, alias))
             yyerror("cannot change inherited method alias");
         char* effectiveAlias = alias ? alias : inheritedAlias;
+        struct typeRecord* body = isRevisedGenericFunction(declared) ? declared->u.q.baseType : declared;
         if ((!strcmp(names->value, "new") || (effectiveAlias && !strcmp(effectiveAlias, "new"))) &&
-            (declared->ttyp != functionType || declared->u.f.returnType))
-            yyerror("constructor method must be a non-parameterized procedure");
+            (body->ttyp != functionType || body->u.f.returnType))
+            yyerror("constructor method must be a procedure");
         struct symbolTableRecord* m = addFunctionSymbol(syms, names->value, 0);
         m->u.f.theFunctionSymbol->u.f.alias = effectiveAlias;
         if (m->u.f.inheritedFunctionType &&

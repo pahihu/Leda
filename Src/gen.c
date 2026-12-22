@@ -1146,6 +1146,17 @@ void applyExpressionType(struct expressionRecord* e, struct list* args)
     struct typeRecord* t = e->resultType;
     if (t && t->ttyp == constantType && isRevisedGenericFunction(t->u.u.baseType))
         t = t->u.u.baseType;
+    /* Once the class type is known, a further application selects
+       initializer quantifiers, not class quantifiers. This view may
+       only be used as a constructor expression. */
+    if (t && clpSource() && qualifiedReceiver(t))
+    {
+        struct typeRecord* selection = newTypeRecord(constructorSelectionType);
+        selection->u.constructor.classExpression = t;
+        selection->u.constructor.types = args;
+        e->resultType = selection;
+        return;
+    }
     int generic = isRevisedGenericFunction(t);
     e->resultType = checkQualifications(t, args);
     if (generic) e->resultType = newConstantType(e->resultType);
@@ -1231,7 +1242,7 @@ static struct expressionRecord* callConstructor(struct symbolTableRecord* syms,
 {
     struct typeRecord* sig = method->resultType;
     if (sig->ttyp != functionType || sig->u.f.returnType)
-        yyerror("constructor method must be a non-parameterized procedure");
+        yyerror("constructor method must be a procedure");
     struct expressionRecord* receiver = genOffset(newExpression(getCurrentContext),
                                                    1, 0, instance->resultType);
     method->u.o.base = receiver;
@@ -1269,6 +1280,124 @@ struct expressionRecord* genThunk(struct expressionRecord* e)
     ne->u.l.code = st;
 
     return ne;
+}
+
+
+/* A constructor candidate is represented by a temporary method
+   expression whose signature returns the inferred instance type.
+   Neither allocation nor argument evaluation happens during probing. */
+static struct typeRecord* constructorSignature(struct typeRecord* result,
+    struct typeRecord* method, struct list* classFormals, struct list* types,
+    struct list* args)
+{
+    struct typeRecord* sig = method;
+    if (classFormals)
+    {
+        /* Infer class and initializer quantifiers as a single constraint
+           set, including bounds that refer to class formals. */
+        struct list* formals = classFormals;
+        if (isRevisedGenericFunction(sig))
+        {
+            for (struct list* p = reverse(sig->u.q.qualifiers); p; p = p->next)
+                formals = newList(p->value, formals);
+            sig = sig->u.q.baseType;
+        }
+        if (sig->ttyp != functionType || sig->u.f.returnType || types) return 0;
+        struct typeRecord* joint = newTypeRecord(qualifiedType);
+        joint->u.q.qualifiers = formals;
+        joint->u.q.baseType = newFunctionType(sig->u.f.argumentTypes, result);
+        sig = inferredCallType(joint, args);
+    }
+    else
+    {
+        sig = fixResolvedType(sig, result->ttyp == appliedType ? result : 0);
+        if (types)
+        {
+            if (!revisedFunctionAcceptsTypes(sig, types)) return 0;
+            sig = checkQualifications(sig, types);
+        }
+        else
+            sig = inferredCallType(sig, args);
+        if (!sig || sig->ttyp != functionType || sig->u.f.returnType) return 0;
+        sig = newFunctionType(sig->u.f.argumentTypes, result);
+    }
+    return sig && argumentsCanMatch(sig, args) ? sig : 0;
+}
+
+static struct expressionRecord* constructorCandidate(struct symbolRecord* m,
+    struct typeRecord* result, struct list* classFormals, struct list* types,
+    struct list* args)
+{
+    struct typeRecord* sig = constructorSignature(result, m->u.f.typ, classFormals, types, args);
+    if (!sig) return 0;
+    struct expressionRecord* e = newExpression(makeMethodContext);
+    e->u.o.location = m->u.f.location;
+    e->u.o.symbol = m->name;
+    e->resultType = sig;
+    return e;
+}
+
+static struct expressionRecord* selectConstructor(struct typeRecord* cls,
+    struct typeRecord* result, struct list* classFormals, struct list* types,
+    struct list* args, int* present)
+{
+    struct symbolTableRecord* members = cls->u.c.symbols;
+    struct symbolRecord* named = lookupLocal(members, "new");
+    if (named && named->styp == functionSymbol)
+    {
+        *present = 1;
+        struct expressionRecord* e = constructorCandidate(named, result, classFormals, types, args);
+        if (e) return e; /* preserve named initializer priority */
+    }
+    struct list* candidates = 0;
+    for (struct list* p = members->u.c.methodTable; p; p = p->next)
+    {
+        struct symbolRecord* m = (struct symbolRecord*)p->value;
+        if (m == named || m->styp != functionSymbol || !m->u.f.alias ||
+            strcmp(m->u.f.alias, "new")) continue;
+        *present = 1;
+        struct expressionRecord* e = constructorCandidate(m, result, classFormals, types, args);
+        if (e) candidates = newList((char*)e, candidates);
+    }
+    struct expressionRecord* chosen = 0;
+    for (struct list* p = candidates; p; p = p->next)
+    {
+        struct expressionRecord* e = (struct expressionRecord*)p->value;
+        struct list* q = candidates;
+        for (; q; q = q->next)
+            if (q != p && moreSpecificAlias(
+                ((struct expressionRecord*)q->value)->resultType, e->resultType)) break;
+        if (q) continue;
+        if (chosen) yyerror("ambiguous method alias: new");
+        chosen = e;
+    }
+    return chosen;
+}
+
+/* The default constructor has one by-value argument per field in
+   declaration order, including inherited storage. It never uses the
+   assignment target to infer class arguments. */
+static struct typeRecord* inferDefaultConstructor(struct typeRecord* cls,
+    struct typeRecord* result, struct list* classFormals, struct list* args)
+{
+    struct symbolTableRecord* members = cls->u.c.symbols;
+    if (!args || length(args) != members->size - 2) return 0;
+    struct list* fields = 0;
+    for (int i = 2; i < members->size; ++i)
+    {
+        struct symbolRecord* field = 0;
+        for (struct list* p = members->firstSymbol; p; p = p->next)
+        {
+            struct symbolRecord* s = (struct symbolRecord*)p->value;
+            if (s->styp == varSymbol && s->u.v.location == i)
+            { field = s; break; }
+        }
+        if (!field) return 0;
+        fields = newTypelist(field->u.v.typ, byValue, fields);
+    }
+    struct typeRecord* sig = constructorSignature(result, newFunctionType(fields, 0),
+                                                   classFormals, 0, args);
+    return sig ? sig->u.f.returnType : 0;
 }
 
 
@@ -1310,49 +1439,65 @@ struct expressionRecord* generateFunctionCall
         }
     }
 
+    struct list* initializerTypes = 0;
+    if (t->ttyp == constructorSelectionType)
+    {
+        initializerTypes = t->u.constructor.types;
+        t = t->u.constructor.classExpression;
+        base->resultType = t;
+    }
     struct typeRecord* applied = t->ttyp == appliedType &&
         t->u.r.baseType->ttyp == classDefType ? t : 0;
-    if (t->ttyp == qualifiedType && t->u.q.baseType->ttyp == classDefType &&
+    int inferClass = t->ttyp == qualifiedType && t->u.q.baseType->ttyp == classDefType &&
         t->u.q.qualifiers &&
-        ((struct typeRecord*)t->u.q.qualifiers->value)->ttyp == genericParameterType)
-        yyerror("revised generic constructor requires type arguments");
-    if (t->ttyp == classDefType || applied)
+        ((struct typeRecord*)t->u.q.qualifiers->value)->ttyp == genericParameterType;
+    if (t->ttyp == classDefType || applied || inferClass)
     {
-        struct typeRecord* cls = applied ? applied->u.r.baseType->u.q.baseType : t->u.q.baseType;
+        struct typeRecord* cls = inferClass ? t->u.q.baseType->u.q.baseType :
+            applied ? applied->u.r.baseType->u.q.baseType : t->u.q.baseType;
         if (cls->u.c.enumeration)
             yyerror("enumerated values cannot be constructed");
-        struct typeRecord* result = cls;
+        struct typeRecord* result = inferClass ? revisedSelfType(cls) : cls;
         if (applied)
         {
             result = newTypeRecord(appliedType);
             result->u.r = applied->u.r;
             result->u.r.baseType = cls;
         }
-        struct expressionRecord* instance = newExpression(buildInstance);
-        instance->u.n.table = base;
-        instance->u.n.size = cls->u.c.symbols->size;
-        instance->resultType = result;
         struct expressionRecord* initializer = 0;
         struct list* initializerArgs = args;
         if (cls->u.c.revisedClass)
         {
             int present = 0;
-            struct symbolRecord* named = lookupLocal(cls->u.c.symbols, "new");
-            if (named && named->styp == functionSymbol)
-            {
-                present = 1;
-                initializer = lookupField(instance, result, "new");
-                if (!argumentsCanMatch(initializer->resultType, args))
-                    initializer = 0;
-            }
-            if (!initializer) initializer = aliasMethod(instance, result, "new", args, &present, 0, 0);
-            if (present && !initializer) yyerror("no matching constructor method");
+            struct list* classFormals = inferClass ? t->u.q.qualifiers : 0;
+            initializer = selectConstructor(cls, result, classFormals, initializerTypes, args, &present);
+            if ((present || initializerTypes) && !initializer)
+                yyerror("no matching constructor method; supply compatible value and type arguments");
             if (initializer)
             {
                 if (!isFun) yyerror("Value generated by constructor must be used");
+                result = initializer->resultType->u.f.returnType;
+                initializer->resultType = newFunctionType(initializer->resultType->u.f.argumentTypes, 0);
                 args = 0; /* allocate default fields before executing initializer */
             }
+            else if (inferClass)
+            {
+                result = inferDefaultConstructor(cls, result, classFormals, args);
+                if (!result)
+                    yyerror("revised generic constructor requires type arguments; cannot infer class arguments");
+            }
         }
+        if (inferClass)
+        {
+            applied = newTypeRecord(appliedType);
+            applied->u.r = result->u.r;
+            applied->u.r.baseType = t->u.q.baseType;
+            base->resultType = applied;
+        }
+        struct expressionRecord* instance = newExpression(buildInstance);
+        instance->u.n.table = base;
+        instance->u.n.size = cls->u.c.symbols->size;
+        instance->resultType = result;
         // Revised constructors accept no arguments, or one for each instance
         // field in declaration order (including inherited fields).
         if (cls->u.c.revisedClass && args)

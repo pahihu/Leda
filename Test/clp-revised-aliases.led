@@ -61,7 +61,7 @@ begin datum:=d; end;
 method Link.plus(d:X);
 begin
     if defined(next) then next + d
-    else next:=Link:(X)(d);
+    else next:=Link(d);
 end;
 method Link.onEach(fn:function(X));
 begin fn(datum); if defined(next) then next.onEach(fn); end;
@@ -72,7 +72,7 @@ begin init(); self + d; end;
 method List.add(d:X);
 begin
     if defined(data) then data + d
-    else data:=Link:(X)(d);
+    else data:=Link(d);
 end;
 method List.append(lst:List:(X));
 begin lst.onEach(function(d:X) begin self + d; end); end;
@@ -109,10 +109,10 @@ begin count:=count+1; return count; end;
 
 begin
     aList:=List:(integer)(); aList + 3; aList + 4;
-    bList:=List:(integer)(2); bList + aList;
+    bList:=List(2); bList + aList;
     print("sum "+aList.reduce:(integer)(0,integer.plus)+"\n");
     print("product "+bList.reduce:(real)(1.0,function(a:real;b:integer)->real; begin return a*b; end)+"\n");
-    text:=List:(string)("a"); text.plus("b"); text + "c";
+    text:=List("a"); text.plus("b"); text + "c";
     print("text "+text.reduce:(string)("",function(a,b:string)->string; begin return a+b; end)+"\n");
     derived:=Derived(10); base:=derived;
     print("virtual "+(base+2)+" "+base.plus(3)+" "+(-base)+"\n");

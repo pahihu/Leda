@@ -1,0 +1,157 @@
+include "std.led";
+
+// Default constructors infer all class parameters from their fields.
+type Box := class:(X)
+    datum:X;
+end;
+    IntBox := class of Box:(integer) end;
+    Nested := class:(X)
+        b:Box:(X);
+    end;
+    Pair := class:(A,B < A)
+        a:A;
+        b:B;
+    end;
+    Forward := class:(Y) of Box:(Y)
+        tag:string;
+    end;
+    Convert := class:(X)
+        datum:X;
+    shared
+        init:method new:(T)(T,function(T)->X);
+    end;
+    Derived := class:(Y) of Convert:(Y)
+    shared
+        init:method:(T)(T,function(T)->Y);
+    end;
+    Inherited := class:(Y) of Convert:(Y) end;
+    Reader := class:(X)
+        datum:X;
+    shared
+        new:method:(T < Box:(X))(T);
+    end;
+    Plain := class
+        label:string;
+    shared
+        new:method:(T)(T,function(T)->string);
+    end;
+    Empty := class
+        tag:integer;
+    shared
+        new:method:(T < integer)();
+    end;
+    Multi := class:(X)
+        datum:X;
+        tag:integer;
+    shared
+        broad:method new(X,object);
+        narrow:method new:(T < integer)(X,T);
+    end;
+    Named := class:(X)
+        datum:X;
+        tag:integer;
+    shared
+        new:method(X,object);
+        narrow:method new:(T)(X,T);
+    end;
+    Cell := class:(X)
+        datum:X;
+        word:array [2] of integer;
+    shared
+        init:method new:(U)(var X,lazy X,U);
+    end;
+
+var b:Box:(integer);
+    ib:IntBox;
+    n:Nested:(integer);
+    p:Pair:(Box:(integer),IntBox);
+    f:Forward:(integer);
+    c:Convert:(string);
+    d:Derived:(string);
+    inherited:Inherited:(string);
+    reader:Reader:(integer);
+    plain:Plain;
+    empty:Empty;
+    multi:Multi:(string);
+    named:Named:(string);
+    cell,other:Cell:(integer);
+    i,j,ticks:integer;
+
+method Convert.init:(T)(x:T; fn:function(T)->X);
+begin datum:=fn(x); end;
+method Derived.init:(T)(x:T; fn:function(T)->Y);
+begin Convert:(Y).init:(T)(self,x,fn); ticks:=ticks+1; end;
+method Reader.new:(U < Box:(X))(b:U);
+begin datum:=b.datum; end;
+method Plain.new:(T)(x:T; fn:function(T)->string);
+begin label:=fn(x); end;
+method Empty.new:(T < integer)();
+begin tag:=99; end;
+method Multi.broad(x:X; ignored:object);
+begin datum:=x; tag:=1; end;
+method Multi.narrow:(U < integer)(x:X; ignored:U);
+begin datum:=x; tag:=2; end;
+method Named.new(x:X; ignored:object);
+begin datum:=x; tag:=3; end;
+method Named.narrow:(T)(x:X; ignored:T);
+begin datum:=x; tag:=4; end;
+method Cell.init:(U)(var x:X; lazy value:X; unused:U);
+begin
+    x:=value; x:=value; datum:=x;
+    word[1]:=1; word[2]:=2;
+end;
+
+function toText(x:integer)->string;
+begin return "n="+x; end;
+function tick()->integer;
+begin ticks:=ticks+1; return ticks; end;
+function allocate(x:integer)->string;
+var box:Box:(integer); k:integer;
+begin
+    for k:=1 to 200 do box:=Box(k);
+    return "allocated "+x+" "+box.datum;
+end;
+
+function wrap:(T)(x:T)->Box:(T);
+begin return Box(x); end;
+
+begin
+    b:=Box(10); ib:=IntBox(11);
+    n:=Nested(ib); p:=Pair(b,ib); f:=Forward(12,"forward");
+    print("default "+b.datum+" "+n.b.datum+" "+p.b.datum+" "+f.datum+" "+f.tag+" "+wrap(13).datum+"\n");
+    c:=Convert(14,toText);
+    print("joint "+c.datum+"\n");
+    c:=Convert:(string)(15,toText);
+    print("explicit class "+c.datum+"\n");
+    c:=Convert:(string):(integer)(16,toText);
+    print("explicit both "+c.datum+"\n");
+    ticks:=0;
+    d:=Derived(17,toText);
+    print("override "+d.datum+" "+ticks+"\n");
+    inherited:=Inherited(25,toText);
+    print("inherited "+inherited.datum+"\n");
+    reader:=Reader(ib);
+    print("dependent "+reader.datum+"\n");
+    plain:=Plain(18,toText);
+    print("plain "+plain.label+"\n");
+    plain:=Plain:(integer)(19,toText);
+    empty:=Empty:(integer)();
+    print("explicit initializer "+plain.label+" "+empty.tag+"\n");
+    multi:=Multi("specific",20);
+    print("overload "+multi.datum+" "+multi.tag+"\n");
+    multi:=Multi("fallback","other");
+    print("fallback "+multi.datum+" "+multi.tag+"\n");
+    multi:=Multi:(string):(integer)("typed",21);
+    named:=Named("named",22);
+    print("priority "+multi.tag+" "+named.tag+"\n");
+    ticks:=0; i:=0;
+    cell:=Cell(i,tick(),"extra");
+    print("lazy ref "+i+" "+cell.datum+" "+ticks+"\n");
+    other:=Cell(i,tick(),23);
+    cell.word[1]:=8;
+    print("arrays "+cell.word[1]+" "+other.word[1]+" "+other.datum+"\n");
+    c:=Convert(24,allocate);
+    print("nested gc "+c.datum+"\n");
+    for j:=1 to 200 do b:=Box(j);
+    print("gc "+b.datum+" "+c.datum+" "+cell.datum+"\n");
+end;
