@@ -1,0 +1,87 @@
+include "std.led";
+
+// Shared slots are virtual, but only class-qualified names can rebind them.
+type Counter := class
+    tag : integer;
+shared
+    count, other : integer;
+    row : array[-1..1] of integer;
+    read : method()->integer;
+    snapshot : method()->integer;
+    update : method(integer);
+    chooser : function(integer)->integer;
+end;
+    Inheritor := class of Counter
+        extra : integer;
+    end;
+    Override := class of Inheritor
+    shared
+        count : integer;
+        row : array[-1..1] of integer;
+        read : method()->integer;
+    end;
+    Grandchild := class of Override
+    end;
+var x, y : Counter;
+    inherited : Inheritor;
+    overridden : Override;
+    grand : Grandchild;
+    calls : integer;
+
+method Counter.read()->integer;
+begin return count; end;
+method Counter.snapshot()->integer;
+begin return count; end;
+method Counter.update(n:integer);
+begin Counter.count := n; end;
+method Override.read()->integer;
+begin return count + 100; end;
+
+function identity(n:integer)->integer;
+begin return n+1; end;
+function bump(var n:integer);
+begin n:=n+1; end;
+function receiver()->Counter;
+begin calls:=calls+1; return x; end;
+function makeWaste()->integer;
+var i : integer;
+    item : Counter;
+begin
+    for i:=1 to 200 do item:=Counter(i);
+    return 32;
+end;
+function checkInitial()->integer;
+begin
+    if ~defined(Counter.count) & ~defined(Override.count) &
+       defined(Counter.row) & defined(Override.row) &
+       ~defined(Counter.row[0]) & ~defined(Override.row[0]) then return 1;
+    return 0;
+end;
+const initial := checkInitial();
+begin
+    print("initial " + initial + "\n");
+    x:=Counter(1); y:=Counter(2); inherited:=Inheritor(3,4);
+    overridden:=Override(5,6); grand:=Grandchild(7,8);
+    Counter.count:=10; Counter.other:=51; Override.count:=20;
+    Counter.chooser:=identity;
+    print("shared " + x.count + " " + y.count + " " + inherited.count + " " + grand.count + "\n");
+    print("fields " + inherited.tag + " " + inherited.extra + " " + overridden.tag + " " + overridden.extra + "\n");
+    print("callable " + x.chooser(8) + " " + Counter.chooser(9) + "\n");
+    x:=grand;
+    print("dispatch " + x.read() + " " + x.snapshot() + " " + y.snapshot() + "\n");
+    x.update(12);
+    print("class update " + Counter.count + " " + x.count + "\n");
+    bump(Counter.count);
+    calls:=0;
+    print("receiver " + receiver().count + " calls " + calls + "\n");
+    for Counter.count <- 30 | Counter.count <- 40 do
+        print("choice " + inherited.count + " " + x.count + "\n");
+    if (Counter.count <- 99 & false) then print("unexpected\n");
+    print("restored " + Counter.count + "\n");
+    Counter.row[0]:=7; Override.row[0]:=8;
+    print("arrays " + inherited.row[0] + " " + grand.row[0] + "\n");
+    for Override.row[0] <- 70 | Override.row[0] <- 80 do
+        print("array choice " + x.row[0] + " " + y.row[0] + "\n");
+    Counter.count := makeWaste();
+    print("gc " + y.count + " " + inherited.count + " " + x.count + " " + Counter.row[0] + " " + Override.row[0] + " " + Counter.other + "\n");
+end;

@@ -359,14 +359,22 @@ revisedMembers:
 
 revisedShared:
     // empty
-    | SHAREDkw revisedMethodMembers
+    | SHAREDkw revisedSharedMembers
     ;
 
-revisedMethodMembers:
+revisedSharedMembers:
+    revisedSharedMember
+    | revisedSharedMembers revisedSharedMember
+    ;
+
+revisedSharedMember:
     idlist COLON METHODkw opttypelist optReturnType SEMI
         { declareMethod($1, $4, $5); }
-    | revisedMethodMembers idlist COLON METHODkw opttypelist optReturnType SEMI
-        { declareMethod($2, $5, $6); }
+    | idlist COLON type SEMI
+        {
+            for (struct list* p = reverse($1); p; p = p->next)
+                addSharedVariable(syms, p->value, $3);
+        }
     ;
 
 methoddeclaration:

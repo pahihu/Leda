@@ -378,13 +378,72 @@ end;
   conjunction. It enumerates both four-queens solutions and verifies
   restoration of all four domains and the constraint store.
 
+* Virtual shared variables
+
+Revised class declarations may mix method signatures and ordinary
+variables in the =shared= section, as in section 4.3.2 of the revised
+language definition:
+
+#+begin_src leda
+type Counter := class
+    tag : integer;
+shared
+    count : integer;
+    read : method()->integer;
+end;
+    Special := class of Counter
+    shared
+        count : integer;
+    end;
+method Counter.read()->integer;
+begin return count; end;
+var x : Counter;
+begin
+    Counter.count := 10;
+    Special.count := 20;
+    x := Special(1);
+    print(x.read()); // 20: dynamic shared-member lookup
+end;
+#+end_src
+
+- Each declared shared variable has one binding for the class, initially
+  NIL (or a freshly allocated fixed array for a shared array declaration).
+  Shared data is not part of the constructor argument list or instance
+  layout. Shared function-valued variables use the ordinary closure ABI.
+- Inherited shared variables refer to the original binding. Redeclaring
+  a shared variable of the same type creates a different binding and
+  preserves the inherited virtual slot. Overrides must be invariant in
+  type; replacing a method with a shared variable, or the reverse, is
+  rejected, as are collisions with instance members.
+- Access through an instance, including an unqualified reference in a
+  method, selects the runtime class and is read-only for the binding.
+  Direct assignment, reversible assignment and by-reference passing of
+  the binding require a class-qualified name. An inherited variable is
+  class-qualified using its declaring class, rather than a subclass
+  that merely inherits it. This follows the revised language's
+  distinction between shared members and class-object instance members.
+  Reading through NIL is an error. Read-only bindings do not make the
+  objects they reference immutable (for example, their array elements
+  can still be updated).
+- Virtual table slots contain static reference descriptors pointing to
+  the hidden global frame slots, not pointers into moving heap storage.
+  Thus inherited bindings remain aliases across collection, and the same
+  reference machinery handles assignment, argument passing and undoing
+  reversible assignment on either backend.
+- =clp-revised-shared.led= checks constructor layouts, dynamic lookup,
+  inherited aliases and independent overrides, calls through a shared
+  function, shared arrays, rollback, access from methods and collection
+  during assignment. The negative regressions cover invalid overrides,
+  read-only bindings, wrong types and undefined receivers.
+
 * Compatibility limits
 
 This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
-Generic revised class/method syntax, non-method shared members, local enumerations and
+Generic revised class/method syntax, instance method-valued declarations,
+local enumerations and
 local revised classes, enum arithmetic and enum for loops remain
 unsupported. Revised method overriding currently requires matching
 signatures rather than the full variance rules. Existing library names

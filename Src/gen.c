@@ -319,6 +319,31 @@ struct statementRecord* genBody
         }
     }
 
+    /* Each declaration owns a hidden, traced global binding. Class tables
+       contain static references to that binding, including inherited aliases.
+       Allocate shared fixed arrays before user constants can read them. */
+    if (syms->ttype == globals)
+        for (struct list* p = syms->firstSymbol; p; p = p->next)
+        {
+            struct symbolRecord* cls = (struct symbolRecord*)p->value;
+            if (cls->styp != classDefSymbol) continue;
+            struct typeRecord* t = checkClass(cls->u.c.typ);
+            if (!t || !t->u.c.symbols) continue;
+            for (struct list* q = t->u.c.symbols->u.c.methodTable; q; q = q->next)
+            {
+                struct symbolRecord* member = (struct symbolRecord*)q->value;
+                if (member->styp != sharedSymbol ||
+                    member->u.shared.ownerLocation != cls->u.c.location ||
+                    member->u.shared.typ->ttyp != fixedArrayType) continue;
+                struct statementRecord* init = genAssignmentStatement(
+                    genOffset(base, member->u.shared.storageLocation, member,
+                              member->u.shared.typ),
+                    fixedArrayInitializer(member->u.shared.typ));
+                init->next = code;
+                code = init;
+            }
+        }
+
     // Then make the local statement
     struct statementRecord* s = newStatement(makeLocalsStatement);
     s->u.k.size = syms->size;
@@ -715,6 +740,17 @@ struct expressionRecord* lookupField
                     e->resultType = s->u.f.typ;
                     return e;
                 }
+                else if (s->styp == sharedSymbol)
+                {
+                    /* Instance selection is virtual but read-only. Slot
+                       zero of the receiver is its actual class table. */
+                    struct expressionRecord* table = genOffset(base, 0, s, 0);
+                    struct expressionRecord* e = newExpression(evalReference);
+                    e->u.o.base = genOffset(table, s->u.shared.location, s, 0);
+                    e->u.o.symbol = s->name;
+                    e->resultType = newConstantType(s->u.shared.typ);
+                    return e;
+                }
                 else
                 {
                     struct expressionRecord* e = genFromSymbol(base, s, 0, 0);
@@ -736,6 +772,19 @@ struct expressionRecord* lookupField
     }
     else if (t->ttyp == classDefType)
     {
+        struct typeRecord* cls = checkClass(t->u.q.baseType);
+        struct symbolRecord* s = cls && cls->u.c.symbols
+            ? lookupLocal(cls->u.c.symbols, fieldName) : 0;
+        if (s && s->styp == sharedSymbol)
+        {
+            if (s->u.shared.ownerLocation != cls->u.c.globalLocation)
+                yyerror("inherited shared variable requires its declaring class");
+            struct expressionRecord* e = newExpression(evalReference);
+            e->u.o.base = genOffset(base, s->u.shared.location, s, 0);
+            e->u.o.symbol = s->name;
+            e->resultType = s->u.shared.typ;
+            return e;
+        }
         return makeMethodIntoFunction(t->u.q.baseType, fieldName);
     }
 

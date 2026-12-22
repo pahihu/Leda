@@ -104,6 +104,10 @@ void buildClassTable(struct symbolRecord* sym)
                 theTable->data[s->u.f.location] =
                     (struct ledaValue*) s->u.f.code;
                 break;
+            case sharedSymbol:
+                /* Static references are installed at runtime startup,
+                   not interpreted as code descriptors by the emitter. */
+                break;
             default:
                 yyerror("compiler error -- unknown value in class table");
         }
@@ -195,6 +199,16 @@ static struct ledaValue* binaryValue(LedaInt i)
     return result;
 }
 
+
+/* Class-table entries must never point into the moving heap directly.
+   A static binary reference selects the hidden slot in globalContext,
+   whose contents both collectors already trace. */
+static void installSharedReference(struct ledaValue* table, int index, int storage)
+{
+    struct ledaValue* ref = binaryValue(storage);
+    ref->data[0] = globalContext;
+    table->data[index] = ref;
+}
 
 // Integers and reference offsets occupy the first bytes of a pointer slot.
 static LedaInt integerValue(const struct ledaValue* d)
@@ -1478,6 +1492,13 @@ static void fixClassTable
         yyserror("parent is not class type for table %s", sym->name);
     }
     table->data[4] = pt->u.c.staticTable;
+    for (struct list* p = t->u.c.symbols->u.c.methodTable; p; p = p->next)
+    {
+        struct symbolRecord* member = (struct symbolRecord*)p->value;
+        if (member->styp == sharedSymbol)
+            installSharedReference(table, member->u.shared.location,
+                                   member->u.shared.storageLocation);
+    }
     if (table->data[4] == 0)
     {
         printf("parent types %d\n", t->u.c.parent->ttyp);
@@ -1664,6 +1685,10 @@ void native_class(int slot, int size)
 void native_method(int slot, int index, const NativeCode* code)
 {
     globalContext->data[slot]->data[index] = (Value*)code;
+}
+void native_shared(int slot, int index, int storage)
+{
+    installSharedReference(globalContext->data[slot], index, storage);
 }
 void native_builtins(int i, int r, int s, int tc, int fc, int t, int f)
 {

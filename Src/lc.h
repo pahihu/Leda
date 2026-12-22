@@ -53,7 +53,8 @@ enum symbolTypes
     classDefSymbol,
     functionSymbol,
     argumentSymbol,
-    constSymbol
+    constSymbol,
+    sharedSymbol
 };
 
 struct symbolRecord
@@ -67,6 +68,14 @@ struct symbolRecord
             int location;
             struct typeRecord* typ;
         } v;
+
+        struct         // shared variable symbols (virtual class-table slots)
+        {
+            int location;
+            int ownerLocation;
+            int storageLocation;
+            struct typeRecord* typ;
+        } shared;
 
         struct         // type Symbols
         {
@@ -151,6 +160,8 @@ struct symbolRecord* addVariable
     struct typeRecord*
 );
 
+void addSharedVariable(struct symbolTableRecord*, char*, struct typeRecord*);
+
 void addNewSymbol(struct symbolTableRecord*, struct symbolRecord*);
 
 struct symbolRecord* lookupLocal(struct symbolTableRecord*, char*);
@@ -204,6 +215,7 @@ struct typeRecord
             struct ledaValue * staticTable;
             int enumeration;
             int revisedClass;
+            int globalLocation;
         }c;
 
         struct  // qualified types

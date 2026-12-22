@@ -1374,9 +1374,16 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
         if (s->styp == functionSymbol)
             fprintf(out, "globalContext->data[%d] = (Value*)&c%d;\n", s->u.f.location, code(s->u.f.code));
         else if (s->styp == classDefSymbol) {
-            struct ledaValue* t = checkClass(s->u.c.typ)->u.c.staticTable;
+            struct typeRecord* cls = checkClass(s->u.c.typ);
+            struct ledaValue* t = cls->u.c.staticTable;
             if (!t) continue;
             fprintf(out, "native_class(%d,%d);\n", s->u.c.location, (int)(t->size >> 2));
+            for (struct list* q = cls->u.c.symbols->u.c.methodTable; q; q = q->next) {
+                struct symbolRecord* member = (struct symbolRecord*)q->value;
+                if (member->styp == sharedSymbol)
+                    fprintf(out, "native_shared(%d,%d,%d);\n", s->u.c.location,
+                        member->u.shared.location, member->u.shared.storageLocation);
+            }
             for (int i = 5; i <= (t->size >> 2); ++i)
                 if (t->data[i]) fprintf(out, "native_method(%d,%d,&c%d);\n", s->u.c.location,
                     i, code((struct statementRecord*)t->data[i]));

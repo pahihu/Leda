@@ -244,6 +244,34 @@ struct symbolRecord* addVariable
 }
 
 
+/* Shared bindings are mutable through their declaring class, so overriding
+   must preserve the slot's type in both directions. Each override has its
+   own storage; otherwise the inherited owner identifies the original cell. */
+void addSharedVariable(struct symbolTableRecord* syms, char* name,
+                       struct typeRecord* typ)
+{
+    int owner = syms->definingType->u.c.globalLocation;
+    struct symbolRecord* s = lookupLocal(syms, name);
+    if (s)
+    {
+        if (s->styp != sharedSymbol || s->u.shared.ownerLocation == owner)
+            yyserror("name must be unique within context: %s", name);
+        if (!typeConformable(s->u.shared.typ, typ) ||
+            !typeConformable(typ, s->u.shared.typ))
+            yyerror("incompatible shared variable override");
+    }
+    else
+    {
+        s = newSymbolRecord(name, sharedSymbol);
+        s->u.shared.location = syms->u.c.methodTableSize++;
+        syms->u.c.methodTable = newList((char*)s, syms->u.c.methodTable);
+    }
+    s->u.shared.ownerLocation = owner;
+    s->u.shared.storageLocation = syms->surroundingContext->size++;
+    s->u.shared.typ = typ;
+}
+
+
 void addTypeDeclaration
 (
     struct symbolTableRecord* syms,
@@ -353,6 +381,7 @@ struct symbolRecord* newClassSymbol
         }
     }
 
+    t->u.c.globalLocation = s->u.c.location;
     struct symbolTableRecord* ns = newSymbolTable(classTable, syms);
     t->u.c.symbols = ns;
     ns->definingType = t;
@@ -429,6 +458,12 @@ void fillInParent
             nsyms->u.c.methodTable =
             newList((char*) ns,
             nsyms->u.c.methodTable);
+        }
+        else if (s->styp == sharedSymbol)
+        {
+            struct symbolRecord* ns = newSymbolRecord(s->name, sharedSymbol);
+            ns->u.shared = s->u.shared;
+            nsyms->u.c.methodTable = newList((char*)ns, nsyms->u.c.methodTable);
         }
     }
 }

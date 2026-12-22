@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runtime errors must occur in both the interpreter and generated C.
+# Array and shared-member runtime errors on both execution backends.
 set -eu
 dir=$(mktemp -d "${TMPDIR:-/tmp}/leda-array.XXXXXXXX")
 trap 'rm -rf "$dir"' EXIT HUP INT TERM
@@ -20,3 +20,5 @@ check 'array subscript out of range' 'var a:array[1] of integer; function f(var 
 check 'array subscript out of range' 'var a:array[1..3] of integer; begin if a[2147483647] <- 9 then ; end;' "$@"
 check 'undefined value used' 'var a:array[1] of integer; i:integer; begin a[i]:=1; end;' "$@"
 check 'undefined value used' 'var a:array[1] of integer; begin a:=NIL; a[1]:=1; end;' "$@"
+check 'undefined value used' 'type A:=class shared x:integer; end; var a:A; begin A.x:=1; print(a.x); end;' "$@"
+check 'undefined value used' 'type A:=class shared x:integer; end; var a:A; begin a:=A(); print(a.x+1); end;' "$@"

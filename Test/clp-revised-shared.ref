@@ -1,0 +1,17 @@
+parse ok, starting execution
+initial 1
+shared 10 10 10 20
+fields 3 4 5 6
+callable 9 10
+dispatch 120 20 10
+class update 12 20
+receiver 20 calls 1
+choice 30 20
+choice 40 20
+restored 13
+arrays 7 8
+array choice 70 7
+array choice 80 7
+gc 32 32 20 7 8 51
+
+execution ended normally

@@ -95,6 +95,7 @@ extern int displayOperators;
 void native_init(int statics, int heap, int globals);
 void native_class(int slot, int size);
 void native_method(int slot, int index, const NativeCode* code);
+void native_shared(int slot, int index, int storage);
 void native_finish_class(int slot, int parent, int metaclass, const char* name);
 void native_builtins(int integer, int real, int string, int trueClassSlot,
                      int falseClassSlot, int trueSlot, int falseSlot);
