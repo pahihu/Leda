@@ -126,6 +126,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-constructors.ref clp-revised-constructors.log
 	@$(LC) --clp -m 3000 clp-revised-generic-arrays.led > clp-revised-generic-arrays.log
 	@diff --ignore-space-change clp-revised-generic-arrays.ref clp-revised-generic-arrays.log
+	@$(LC) --clp -m 3000 clp-revised-forward.led > clp-revised-forward.log
+	@diff --ignore-space-change clp-revised-forward.ref clp-revised-forward.log
 	@$(LC) --clp -m 5000 clp-revised-family.led > clp-revised-family.log
 	@diff --ignore-space-change clp-revised-family.ref clp-revised-family.log
 	@sh ./clp-errors.sh $(LC)
@@ -221,6 +223,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-generic-arrays-stress.log > clp-revised-generic-arrays-stress-result.log
 	@grep -Ev '^$$' clp-revised-generic-arrays.ref > clp-revised-generic-arrays-stress-expected.log
 	@diff --ignore-space-change clp-revised-generic-arrays-stress-expected.log clp-revised-generic-arrays-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-revised-forward.led > clp-revised-forward-stress.log
+	@grep -q '^finished gc$$' clp-revised-forward-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-forward-stress.log > clp-revised-forward-stress-result.log
+	@grep -Ev '^$$' clp-revised-forward.ref > clp-revised-forward-stress-expected.log
+	@diff --ignore-space-change clp-revised-forward-stress-expected.log clp-revised-forward-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 5000 clp-revised-family.led > clp-revised-family-stress.log
 	@grep -q '^finished gc$$' clp-revised-family-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-family-stress.log > clp-revised-family-stress-result.log
@@ -359,6 +366,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-generic-arrays-stress.log > clp-revised-generic-arrays-stress-result.log
 	@grep -Ev '^$$' clp-revised-generic-arrays.ref > clp-revised-generic-arrays-stress-expected.log
 	@diff --ignore-space-change clp-revised-generic-arrays-stress-expected.log clp-revised-generic-arrays-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 3000 clp-revised-forward.led > clp-revised-forward-stress.log
+	@grep -q '^finished gc$$' clp-revised-forward-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-forward-stress.log > clp-revised-forward-stress-result.log
+	@grep -Ev '^$$' clp-revised-forward.ref > clp-revised-forward-stress-expected.log
+	@diff --ignore-space-change clp-revised-forward-stress-expected.log clp-revised-forward-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 5000 clp-revised-family.led > clp-revised-family-stress.log
 	@grep -q '^finished gc$$' clp-revised-family-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-family-stress.log > clp-revised-family-stress-result.log
@@ -399,4 +411,5 @@ TOCLEAN += clp-revised-specificity.log clp-revised-specificity-stress.log clp-re
 TOCLEAN += clp-revised-inference.log clp-revised-inference-stress.log clp-revised-inference-stress-expected.log clp-revised-inference-stress-result.log
 TOCLEAN += clp-revised-constructors.log clp-revised-constructors-stress.log clp-revised-constructors-stress-expected.log clp-revised-constructors-stress-result.log
 TOCLEAN += clp-revised-generic-arrays.log clp-revised-generic-arrays-stress.log clp-revised-generic-arrays-stress-expected.log clp-revised-generic-arrays-stress-result.log
+TOCLEAN += clp-revised-forward.log clp-revised-forward-stress.log clp-revised-forward-stress-expected.log clp-revised-forward-stress-result.log
 TOCLEAN += clp-revised-family.log clp-revised-family-stress.log clp-revised-family-stress-expected.log clp-revised-family-stress-result.log

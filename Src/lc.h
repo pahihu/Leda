@@ -366,6 +366,8 @@ struct symbolTableRecord* initialCreation();
 struct typeRecord* checkType(struct symbolRecord*);
 struct typeRecord* checkClass(struct typeRecord*);
 struct typeRecord* checkQualifications(struct typeRecord*, struct list*);
+void beginTypeQualifications(void);
+void finishTypeQualifications(void);
 struct expressionRecord* checkExpression(struct symbolRecord*);
 
 char* newString(char*);

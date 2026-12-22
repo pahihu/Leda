@@ -229,6 +229,43 @@ struct typeRecord* inferRevisedFunction(struct typeRecord* qt, struct list* actu
 }
 
 
+/* Member types in a revised type section may name classes whose bounds
+   and ancestry are not known until the section is complete. Structural
+   application checks remain immediate; validate bounds against the
+   completed declarations before any executable code is parsed. */
+static int deferTypeBounds;
+struct deferredQualification
+{
+    struct typeRecord* type;
+    struct list* args;
+    char* file;
+    int line;
+};
+static struct list* deferredQualifications;
+
+void beginTypeQualifications(void)
+{
+    deferTypeBounds = 1;
+}
+
+void finishTypeQualifications(void)
+{
+    deferTypeBounds = 0;
+    char* savedFile = fileName;
+    int savedLine = linenumber;
+    for (struct list* p = reverse(deferredQualifications); p; p = p->next)
+    {
+        struct deferredQualification* d = (struct deferredQualification*)p->value;
+        fileName = d->file;
+        linenumber = d->line;
+        checkQualifications(d->type, d->args);
+        free(d);
+    }
+    deferredQualifications = 0;
+    fileName = savedFile;
+    linenumber = savedLine;
+}
+
 struct typeRecord* checkQualifications
 (
     struct typeRecord* qt,
@@ -246,6 +283,20 @@ struct typeRecord* checkQualifications
     if (length(qt->u.q.qualifiers) != length(args))
     {
         yyerror("wrong number of qualifiers");
+    }
+
+    struct typeRecord* first = qt->u.q.qualifiers ? (struct typeRecord*)qt->u.q.qualifiers->value : 0;
+    int defer = deferTypeBounds && first && first->ttyp == genericParameterType &&
+                qt->u.q.baseType->ttyp == classType;
+    if (defer)
+    {
+        struct deferredQualification* d = malloc(sizeof *d);
+        if (!d) yyerror("out of memory for compiler");
+        d->type = qt;
+        d->args = args;
+        d->file = fileName;
+        d->line = linenumber;
+        deferredQualifications = newList((char*)d, deferredQualifications);
     }
 
     // Check that types are conformable
@@ -281,7 +332,7 @@ struct typeRecord* checkQualifications
             yyerror("revised type argument must be a class or type parameter");
         struct typeRecord* bound = a->ttyp == genericParameterType
             ? substitute(a->u.u.baseType, &map) : a->u.u.baseType;
-        if (!typeConformable(bound, s->u.a.typ))
+        if (!defer && !typeConformable(bound, s->u.a.typ))
         {
             printf
             (
@@ -293,7 +344,6 @@ struct typeRecord* checkQualifications
         }
     }
 
-    struct typeRecord* first = qt->u.q.qualifiers ? (struct typeRecord*)qt->u.q.qualifiers->value : 0;
     struct typeRecord* nt = newTypeRecord(first && first->ttyp == genericParameterType
                                           ? appliedType : resolvedType);
     nt->u.r.baseType = qt->u.q.baseType;

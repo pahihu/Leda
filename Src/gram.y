@@ -112,6 +112,97 @@ static void declareMethodType(struct list* names, struct typeRecord* declared, c
     }
 }
 
+/* Unknown class names in revised member types introduce nominal forward
+   declarations in the enclosing program type section. No layout or
+   executable code may use an incomplete class. Generic applications
+   retain the same qualifier-list nodes when its real header is parsed. */
+static struct list* forwardClasses;
+
+static struct typeRecord* memberTypeName(char* name, struct list* args, int applied)
+{
+    int member = 0;
+    for (struct symbolTableRecord* table = syms; table; table = table->surroundingContext)
+    {
+        struct symbolRecord* s = lookupLocal(table, name);
+        if (s) return checkType(s);
+        if (table->ttype == classTable && table->definingType->u.c.revisedClass &&
+            table->definingType->u.c.parent)
+            member = 1;
+    }
+    if (!clpSource() || !member) return checkType(lookupSymbol(syms, name));
+
+    struct typeRecord* t = newTypeRecord(classType);
+    t->u.c.revisedClass = 1;
+    struct symbolRecord* s = newSymbolRecord(name, classDefSymbol);
+    s->u.c.location = globalSyms->size++;
+    t->u.c.globalLocation = s->u.c.location;
+    s->u.c.typ = t;
+    if (applied)
+    {
+        struct typeRecord* q = newTypeRecord(qualifiedType);
+        q->u.q.baseType = t;
+        for (; args; args = args->next)
+        {
+            struct typeRecord* formal = newTypeRecord(genericParameterType);
+            formal->u.u.baseType = objectType;
+            q->u.q.qualifiers = newList((char*)formal, q->u.q.qualifiers);
+        }
+        t->u.c.genericType = s->u.c.typ = q;
+    }
+    addNewSymbol(globalSyms, s);
+    forwardClasses = newList((char*)s, forwardClasses);
+    return s->u.c.typ;
+}
+
+static struct symbolRecord* startRevisedClass(char* name)
+{
+    struct symbolRecord* s = lookupLocal(syms, name);
+    for (struct list* p = forwardClasses; p; p = p->next)
+        if (p->value == (char*)s)
+        {
+            struct typeRecord* t = checkClass(s->u.c.typ);
+            if (t->u.c.symbols) break;
+            t->u.c.symbols = newSymbolTable(classTable, syms);
+            t->u.c.symbols->definingType = t;
+            return s;
+        }
+    return newClassSymbol(syms, globalSyms, name);
+}
+
+static void finishRevisedClassParameters(struct symbolRecord* s, struct list* args)
+{
+    struct typeRecord* t = syms->definingType;
+    int forward = 0;
+    for (struct list* p = forwardClasses; p; p = p->next)
+        if (p->value == (char*)s) { forward = 1; break; }
+    struct typeRecord* prior = s->u.c.typ;
+    if (forward && ((prior->ttyp == qualifiedType) != (args != 0) ||
+        (args && length(prior->u.q.qualifiers) != length(args))))
+        yyserror("forward class type parameters do not match declaration: %s", s->name);
+    if (!args) return;
+    struct typeRecord* q = newQualifiedType(syms, args, t);
+    if (forward)
+    {
+        struct list* p = prior->u.q.qualifiers;
+        struct list* r = q->u.q.qualifiers;
+        for (; p; p = p->next, r = r->next) p->value = r->value;
+        t->u.c.genericType = s->u.c.typ = prior;
+    }
+    else s->u.c.typ = q;
+}
+
+static void finishTypeSection(void)
+{
+    for (struct list* p = forwardClasses; p; p = p->next)
+    {
+        struct symbolRecord* s = (struct symbolRecord*)p->value;
+        if (!checkClass(s->u.c.typ)->u.c.staticTable)
+            yyserror("forward class not defined in type section: %s", s->name);
+    }
+    forwardClasses = 0;
+    finishTypeQualifications();
+}
+
 static void beginMethod(char* cls, char* name)
 {
     struct symbolRecord* c = lookupLocal(syms, cls);
@@ -372,7 +463,8 @@ idlist:
     ;
 
 typedeclarations:
-    TYPEkw typedefinitions
+    TYPEkw { if (clpSource()) beginTypeQualifications(); } typedefinitions
+        { finishTypeSection(); }
     ;
 
 typedefinitions:
@@ -399,19 +491,20 @@ revisedClassStart:
         {
             if (!clpSource()) yyerror("revised class requires --clp");
             if (syms != globalSyms) yyerror("revised classes currently require program scope");
-            $$ = newClassSymbol(syms, globalSyms, $1);
-            $$->u.c.typ->u.c.revisedClass = 1;
-            syms = $$->u.c.typ->u.c.symbols;
+            $$ = startRevisedClass($1);
+            struct typeRecord* t = checkClass($$->u.c.typ);
+            t->u.c.revisedClass = 1;
+            syms = t->u.c.symbols;
         }
     ;
 
 revisedClassQualifications:
     revisedClassStart
-        { $$ = $1; }
+        { $$ = $1; finishRevisedClassParameters($$, 0); }
     | revisedClassStart revisedParameters
         {
             $$ = $1;
-            $$->u.c.typ = newQualifiedType(syms, $2, $$->u.c.typ);
+            finishRevisedClassParameters($$, $2);
         }
     ;
 
@@ -531,14 +624,14 @@ methodName:
 type:
     ID %prec TYPE_NAME
         {
-            $$ = checkType(lookupSymbol(syms, $1));
+            $$ = memberTypeName($1, 0, 0);
             if ($$->ttyp == qualifiedType && !isRevisedGenericFunction($$) && $$->u.q.qualifiers &&
                 ((struct typeRecord*)$$->u.q.qualifiers->value)->ttyp == genericParameterType)
                 yyerror("revised generic class requires type arguments");
         }
     | ID TYPEAPPLY typelist RIGHTPAREN
         {
-            $$ = checkQualifications(checkType(lookupSymbol(syms, $1)), $3);
+            $$ = checkQualifications(memberTypeName($1, $3, 1), $3);
         }
     | arrayTypePrefix typelist RIGHTBRACK
         { $$ = checkQualifications(checkType(lookupSymbol(syms, $1)), $2); }

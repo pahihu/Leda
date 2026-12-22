@@ -1,0 +1,9 @@
+parse ok, starting execution
+mutual 17 17
+specialization text
+plain mutual and shared array
+multiple 23 ordered
+dependent 21
+gc 17 21
+
+execution ended normally

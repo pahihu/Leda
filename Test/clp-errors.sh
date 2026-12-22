@@ -179,3 +179,17 @@ check 'revised type argument must be a class or type parameter' 'type G:=class:(
 check 'shared variable cannot depend on a type parameter' 'type G:=class:(T) shared a:array[2] of T; end; begin ; end;' '--clp' "$@"
 check 'fixed array element must be a class' 'var a:array[2] of function()->integer; begin ; end;' '--clp' "$@"
 check 'incompatible revised method override' 'type G:=class:(T) shared f:method(array[2] of T); end; H:=class of G:(integer) shared f:method(array[3] of integer); end; begin ; end;' '--clp' "$@"
+
+# Forward nominal class references are completed within their type section.
+check 'forward class not defined in type section: Missing' 'type A:=class x:Missing; end; begin ; end;' '--clp' "$@"
+check 'forward class not defined in type section: Missing' 'type A:=class x:Missing:(integer); end; begin ; end;' '--clp' "$@"
+check 'forward class type parameters do not match declaration' 'type A:=class x:B; end; B:=class:(T) end; begin ; end;' '--clp' "$@"
+check 'forward class type parameters do not match declaration' 'type A:=class x:B:(integer); end; B:=class end; begin ; end;' '--clp' "$@"
+check 'forward class type parameters do not match declaration' 'type A:=class x:B:(integer); end; B:=class:(T,U) end; begin ; end;' '--clp' "$@"
+check 'wrong number of qualifiers' 'type A:=class x:B:(integer); y:B:(integer,string); end; B:=class:(T) end; begin ; end;' '--clp' "$@"
+check 'invalid type parameterization' 'type A:=class x:B:(string); end; B:=class:(T < integer) end; begin ; end;' '--clp' "$@"
+check 'invalid type parameterization' 'type Bound:=class:(T < integer) end; A:=class x:Bound:(Future); end; Future:=class end; begin ; end;' '--clp' "$@"
+check 'invalid type parameterization' 'type A:=class x:B:(integer,string); end; B:=class:(T,U < T) end; begin ; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class x:B:(integer); end; B:=class:(T) end; var a:A; b:B:(string); begin a.x:=b; end;' '--clp' "$@"
+check 'parent class must be defined before subclass' 'type A:=class x:B; end; C:=class of B end; B:=class end; begin ; end;' '--clp' "$@"
+check 'forward class not defined in type section: B' 'type A:=class x:B; end; type B:=class end; begin ; end;' '--clp' "$@"

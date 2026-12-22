@@ -377,6 +377,8 @@ struct symbolRecord* newClassSymbol
         {
             yyserror("class %s has non class type field", s->name);
         }
+        if (t->u.c.revisedClass && !t->u.c.symbols)
+            yyerror("forward class requires a revised class definition");
         if (t->u.c.symbols)
         {
             yyserror("class %s multiply defined", s->name);
@@ -435,6 +437,9 @@ void fillInParent
     if (theParent->u.c.genericType &&
         (!theClass->u.c.revisedClass || !u || u->ttyp != appliedType))
         yyerror("revised generic parent requires revised class syntax and type arguments");
+
+    if (!theParent->u.c.symbols)
+        yyerror("parent class must be defined before subclass");
 
     if (theParent->u.c.enumeration)
         yyerror("cannot extend an enumerated type");

@@ -497,7 +497,27 @@ end;
   and pattern bindings involving revised generic values are currently
   unsupported in type declarations and patterns. A raw generic class
   name in a constructor call can infer class arguments from actuals.
-  Forward references between separately declared classes are also not implemented.
+- Revised class member types can refer to later revised classes in the
+  same =type= declaration section, including applied generic classes:
+
+#+begin_src leda
+type Node := class:(T)
+    datum:T;
+    owner:Chain:(T);
+end;
+    Chain := class:(U)
+        root:Node:(U);
+    end;
+#+end_src
+
+  All references share the eventual class identity and actual type
+  arguments; the compiler checks that the later definition has the
+  required number of parameters and validates application bounds after
+  completing the section. Undefined forward names and inconsistent
+  arities are compile-time errors. Forward references in class-member
+  types include arrays, callbacks, shared declarations and method
+  signatures. Superclasses must still be defined before subclasses;
+  forward aliases and unknown names in class headers are not supported.
 - =clp-revised-generics.led= adapts the recursive Link and List
   examples from figures 3, 5 and 6 of the CLEDA paper using explicit
   member names and ordinary default constructors (including explicit
@@ -765,6 +785,11 @@ Link and overloaded List paper adaptations also use inferred construction.
 nested and applied element types, inherited fields, explicit and inferred
 signatures, generic virtual methods, constructor inference, escaped
 closures, reversible element assignments and references across collection.
+
+=clp-revised-forward.led= checks mutually recursive generic and plain
+class members, applied method bounds, callback and array signatures,
+deferred dependent bounds, virtual dispatch, inferred constructors
+and cyclic object graphs through collection.
 
 =clp-revised-family.led= adapts the seven family facts and mother,
 father and grandfather inference rules in figures 8–10. It checks

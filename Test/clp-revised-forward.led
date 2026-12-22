@@ -1,0 +1,94 @@
+include "std.led";
+
+// Both sides refer to the other class; type-parameter names need not agree.
+type Node := class:(T)
+    datum:T;
+    owner:Chain:(T);
+    siblings:array[2] of Node:(T);
+shared
+    mirror:array[1] of Partner;
+    link:method(Chain:(T));
+    fetch:method()->Chain:(T);
+    read:method:(U < Chain:(T))(U)->T;
+end;
+    Chain := class:(X)
+        root:Node:(X);
+    end;
+    Plain := class
+        other:Partner;
+    end;
+    Partner := class
+        back:Plain;
+    end;
+    Bounded := class:(T < integer)
+        datum:T;
+    end;
+    First := class:(T < integer)
+        second:Second:(T,T);
+        bounded:Bounded:(Later);
+        callback:function(Second:(T,T))->T;
+    end;
+    Later := class of integer end;
+    Second := class:(A < integer,B < A)
+        first:First:(B);
+        datum:A;
+    end;
+    Holder := class:(A,B)
+        pairs:array[1] of Pair:(A,B);
+    end;
+    Pair := class:(X,Y)
+        first:X;
+        second:Y;
+        holder:Holder:(X,Y);
+    end;
+    Child := class of Node:(integer)
+    shared
+        fetch:method()->Chain:(integer);
+    end;
+var n:Node:(integer);
+    c:Chain:(integer);
+    child:Child;
+    ns:Node:(string);
+    cs:Chain:(string);
+    p:Plain;
+    q:Partner;
+    f:First:(integer);
+    s:Second:(integer,integer);
+    holder:Holder:(integer,string);
+    pair:Pair:(integer,string);
+    i:integer;
+
+method Node.link(c:Chain:(T));
+begin owner:=c; end;
+method Node.fetch()->Chain:(T);
+begin return owner; end;
+method Node.read:(U < Chain:(T))(x:U)->T;
+begin return x.root.datum; end;
+method Child.fetch()->Chain:(integer);
+begin return Node:(integer).fetch(self); end;
+
+function readSecond(x:Second:(integer,integer))->integer;
+begin return x.datum; end;
+
+begin
+    child:=Child(); n:=child; n.datum:=17;
+    c:=Chain(n); n.link(c); n.siblings[1]:=n;
+    print("mutual "+n.fetch().root.datum+" "+n.read(c)+"\n");
+    ns:=Node:(string)(); ns.datum:="text";
+    cs:=Chain(ns); ns.link(cs);
+    print("specialization "+ns.fetch().root.datum+"\n");
+    p:=Plain(); q:=Partner(p); p.other:=q;
+    Node:(integer).mirror[1]:=q;
+    if p.other.back==p & Node:(string).mirror[1].back==p then
+        print("plain mutual and shared array\n");
+    holder:=Holder:(integer,string)(); pair:=Pair(23,"ordered",holder);
+    holder.pairs[1]:=pair;
+    print("multiple "+holder.pairs[1].first+" "+holder.pairs[1].second+"\n");
+    f:=First:(integer)(); s:=Second(f,21); f.second:=s;
+    f.callback:=readSecond;
+    print("dependent "+f.callback(f.second)+"\n");
+    for i:=1 to 200 do begin
+        c:=Chain(n); ns:=Node:(string)();
+    end;
+    print("gc "+n.siblings[1].owner.root.datum+" "+s.first.second.datum+"\n");
+end;
