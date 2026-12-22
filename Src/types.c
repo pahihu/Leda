@@ -55,6 +55,8 @@ struct typeRecord* checkClass(struct typeRecord* t)
 
         case qualifiedType:
             return checkClass(t->u.q.baseType);
+        case appliedType:
+            return checkClass(t->u.r.baseType);
 
         default:
             // not a class
@@ -88,7 +90,7 @@ struct typeRecord* checkQualifications
     for (; p; p = p->next, q = q->next)
     {
         struct typeRecord* a = (struct typeRecord*) p->value;
-        if (a->ttyp != unresolvedType)
+        if (a->ttyp != unresolvedType && a->ttyp != genericParameterType)
         {
             yyerror("internal compiler error: qualifications");
         }
@@ -101,6 +103,13 @@ struct typeRecord* checkQualifications
         {
             yyerror("cannot use storage form in this context");
         }
+        if (a->ttyp == unresolvedType &&
+            (s->u.a.typ->ttyp == appliedType || usesGenericParameter(s->u.a.typ)))
+            yyerror("revised type argument requires a revised generic class");
+        if (a->ttyp == genericParameterType &&
+            (s->u.a.typ->ttyp != classType && s->u.a.typ->ttyp != appliedType &&
+             s->u.a.typ->ttyp != genericParameterType))
+            yyerror("revised type argument must be a class or type parameter");
         if (! typeConformable(a->u.u.baseType, s->u.a.typ))
         {
             printf
@@ -113,12 +122,107 @@ struct typeRecord* checkQualifications
         }
     }
 
-    struct typeRecord* nt = newTypeRecord(resolvedType);
+    struct typeRecord* first = qt->u.q.qualifiers ? (struct typeRecord*)qt->u.q.qualifiers->value : 0;
+    struct typeRecord* nt = newTypeRecord(first && first->ttyp == genericParameterType
+                                          ? appliedType : resolvedType);
     nt->u.r.baseType = qt->u.q.baseType;
     nt->u.r.patterns = qt->u.q.qualifiers;
     nt->u.r.replacements = args;
 
     return nt;
+}
+
+
+/* Revised generics use explicit, invariant applications. Substitution is
+   structural over signatures and actual arguments, never over a class's
+   recursive member table. Legacy resolved types retain their old rules. */
+static struct typeRecord* substitute(struct typeRecord* t, struct typeRecord* rt)
+{
+    if (!t) return 0;
+    struct list* p = rt->u.r.patterns;
+    struct list* q = rt->u.r.replacements;
+    for (; p; p = p->next, q = q->next)
+        if (t == (struct typeRecord*)p->value)
+            return ((struct symbolRecord*)q->value)->u.a.typ;
+    /* In particular, never expand a recursive legacy continuation
+       signature that has no revised type parameter to substitute. */
+    if (!usesGenericParameter(t)) return t;
+    if (t->ttyp == functionType)
+    {
+        struct list* args = 0;
+        for (p = t->u.f.argumentTypes; p; p = p->next)
+        {
+            struct symbolRecord* a = (struct symbolRecord*)p->value;
+            struct symbolRecord* b = newSymbolRecord(a->name, a->styp);
+            b->u.a = a->u.a;
+            b->u.a.typ = substitute(a->u.a.typ, rt);
+            args = newList((char*)b, args);
+        }
+        struct typeRecord* n = newFunctionType(reverse(args), substitute(t->u.f.returnType, rt));
+        n->u.f.revisedSignature = 1;
+        return n;
+    }
+    if (t->ttyp == appliedType || t->ttyp == resolvedType)
+    {
+        struct typeRecord* n = newTypeRecord(t->ttyp);
+        n->u.r = t->u.r;
+        struct list* args = 0;
+        for (p = t->u.r.replacements; p; p = p->next)
+        {
+            struct symbolRecord* a = (struct symbolRecord*)p->value;
+            struct symbolRecord* b = newSymbolRecord(a->name, a->styp);
+            b->u.a = a->u.a;
+            b->u.a.typ = substitute(a->u.a.typ, rt);
+            args = newList((char*)b, args);
+        }
+        n->u.r.replacements = reverse(args);
+        return n;
+    }
+    if (t->ttyp == constantType)
+        return newConstantType(substitute(t->u.u.baseType, rt));
+    return t;
+}
+
+/* Legacy continuation signatures may be cyclic. Walk only the current
+   path and stop at a previously visited type. */
+struct typeScanPath {
+    struct typeRecord* type;
+    const struct typeScanPath* previous;
+};
+
+static int scanGenericParameter(struct typeRecord* t, const struct typeScanPath* path)
+{
+    if (!t) return 0;
+    for (const struct typeScanPath* p = path; p; p = p->previous)
+        if (p->type == t) return 0;
+    struct typeScanPath here = {t, path};
+    if (t->ttyp == genericParameterType) return 1;
+    if (t->ttyp == functionType)
+    {
+        if (scanGenericParameter(t->u.f.returnType, &here)) return 1;
+        for (struct list* p = t->u.f.argumentTypes; p; p = p->next)
+            if (scanGenericParameter(((struct symbolRecord*)p->value)->u.a.typ, &here)) return 1;
+    }
+    if (t->ttyp == appliedType || t->ttyp == resolvedType)
+        for (struct list* p = t->u.r.replacements; p; p = p->next)
+            if (scanGenericParameter(((struct symbolRecord*)p->value)->u.a.typ, &here)) return 1;
+    if (t->ttyp == constantType) return scanGenericParameter(t->u.u.baseType, &here);
+    if (t->ttyp == fixedArrayType) return scanGenericParameter(t->u.array.element, &here);
+    return 0;
+}
+
+int usesGenericParameter(struct typeRecord* t)
+{
+    return scanGenericParameter(t, 0);
+}
+
+struct typeRecord* revisedSelfType(struct typeRecord* cls)
+{
+    if (!cls->u.c.genericType) return cls;
+    struct list* args = 0;
+    for (struct list* p = cls->u.c.genericType->u.q.qualifiers; p; p = p->next)
+        args = newTypelist((struct typeRecord*)p->value, byValue, args);
+    return checkQualifications(cls->u.c.genericType, reverse(args));
 }
 
 
@@ -132,6 +236,8 @@ struct typeRecord* fixResolvedType
     {
         return t;
     }
+    else if (rt->ttyp == appliedType)
+        return substitute(t, rt);
     else
     {
         struct list* p = rt->u.r.patterns;
@@ -216,6 +322,7 @@ struct typeRecord* newTypeRecord(enum typeForms tt)
         case functionType:
             t->u.f.argumentTypes = 0;
             t->u.f.returnType = 0;
+            t->u.f.revisedSignature = 0;
             break;
         case classType:
             t->u.c.parent = 0;
@@ -224,6 +331,7 @@ struct typeRecord* newTypeRecord(enum typeForms tt)
             t->u.c.enumeration = 0;
             t->u.c.revisedClass = 0;
             t->u.c.globalLocation = -1;
+            t->u.c.genericType = 0;
             break;
         case qualifiedType:
             t->u.q.qualifiers = 0;
@@ -338,6 +446,10 @@ static int functionTypeConformable
         return 0;
     }
 
+    // Revised signatures are contravariant in value/name arguments and
+    // invariant in reference arguments. Preserve legacy library rules.
+    int strict = a->u.f.revisedSignature || usesGenericParameter(a) ||
+        (b->ttyp == functionType && (b->u.f.revisedSignature || usesGenericParameter(b)));
     // Finally make sure argument lists match
     for (int i = 0; p; p = p->next, i++ )
     {
@@ -347,10 +459,14 @@ static int functionTypeConformable
         {
             return 0;
         }
-        if (! typeConformable(pa->u.a.typ, qa->u.a.typ))
+        if (strict)
         {
-            return 0;
+            if (!typeConformable(qa->u.a.typ, pa->u.a.typ) ||
+                (pa->u.a.form == byReference && !typeConformable(pa->u.a.typ, qa->u.a.typ)))
+                return 0;
         }
+        else if (!typeConformable(pa->u.a.typ, qa->u.a.typ))
+            return 0;
     }
 
     // Everything seems to fit, lets go!
@@ -368,6 +484,36 @@ int typeConformable(struct typeRecord* a, struct typeRecord* b)
     if (b->ttyp == constantType)
     {
         return typeConformable(a, b->u.u.baseType);
+    }
+
+    /* A formal is not its bound: the bound may be used for reads, but a
+       different value cannot be assigned to an unknown actual type. */
+    if (a->ttyp == genericParameterType) return 0;
+    if (b->ttyp == genericParameterType)
+        return typeConformable(a, b->u.u.baseType);
+
+    if (a->ttyp == appliedType || b->ttyp == appliedType)
+    {
+        if (a->ttyp == appliedType && b->ttyp == appliedType &&
+            a->u.r.baseType == b->u.r.baseType)
+        {
+            struct list* p = a->u.r.replacements;
+            struct list* q = b->u.r.replacements;
+            for (; p && q; p = p->next, q = q->next)
+            {
+                struct typeRecord* x = ((struct symbolRecord*)p->value)->u.a.typ;
+                struct typeRecord* y = ((struct symbolRecord*)q->value)->u.a.typ;
+                if (!typeConformable(x,y) || !typeConformable(y,x)) return 0;
+            }
+            return !p && !q;
+        }
+        struct typeRecord* cls = b->ttyp == appliedType ? b->u.r.baseType : b;
+        if (cls->ttyp != classType || !cls->u.c.parent || cls->u.c.parent == cls)
+            return 0;
+        /* Do not discard actual arguments even while walking inheritance. */
+        struct typeRecord* parent = b->ttyp == appliedType
+            ? substitute(cls->u.c.parent, b) : cls->u.c.parent;
+        return typeConformable(a, parent);
     }
 
     // With unresolved types can only check the base
@@ -464,7 +610,10 @@ struct typeRecord* newQualifiedType
         }
 
         // Now make a new type record
-        struct typeRecord* nt = newTypeRecord(unresolvedType);
+        int revised = t->ttyp == classType && t->u.c.revisedClass;
+        if (revised && lookupLocal(syms, a->name))
+            yyerror("duplicate type parameter");
+        struct typeRecord* nt = newTypeRecord(revised ? genericParameterType : unresolvedType);
         nt->u.u.baseType = a->theType;
         struct symbolRecord* ns = newSymbolRecord(a->name, typeSymbol);
         ns->u.t.typ = nt;
@@ -473,7 +622,8 @@ struct typeRecord* newQualifiedType
     }
 
     q->u.q.qualifiers = reverse(ql);
-
+    if (t->ttyp == classType && t->u.c.revisedClass)
+        t->u.c.genericType = q;
     return q;
 }
 

@@ -269,6 +269,11 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
                 if (!isfinite(yylval.r)) yyerror("real literal out of range");
                 lexReturn(RCONSTANT);
             }
+":"[ \t\r\n]*"(" {
+                if (!clpSource()) { yyless(1); lexReturn(COLON); }
+                for (char* p = yytext; *p; ++p) if (*p == '\n') ++linenumber;
+                lexReturn(TYPEAPPLY);
+            }
 ":"         {lexReturn(COLON);}
 ";"         {lexReturn(SEMI);}
 ".."        {lexReturn(RANGEkw);}

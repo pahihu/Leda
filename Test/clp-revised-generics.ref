@@ -1,0 +1,12 @@
+parse ok, starting execution
+5 6 7 8 a b
+first of tail 6
+shared 3 3
+choice 10
+choice 20
+restored 6
+inherited 1 a b 7
+nested 6 a
+gc 20100 6 a
+
+execution ended normally

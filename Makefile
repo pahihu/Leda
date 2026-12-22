@@ -79,7 +79,7 @@ pack:
 	    Test/concordanceInput Test/ref Test/amd64.ref \
 	    Test/native-run.sh Test/native-benchmark.py Test/native-semantics.ref AGENTS.md \
 	    Test/clp-search.ref Test/clp-domains.ref Test/clp-errors.sh Test/clp-fd.ref Test/clp-fd-gc.ref Test/clp-syntax.ref Test/clp-linear.ref Test/clp-linear-gc.ref Test/clp-linear-check.py \
-	    Test/clp-tree.ref Test/clp-tree-gc.ref Test/clp-tree-check.py Test/clp-revised-class.ref Test/clp-revised-enum.ref Test/clp-revised-array.ref Test/clp-revised-queens.ref Test/clp-revised-shared.ref Test/clp-array-errors.sh \
+	    Test/clp-tree.ref Test/clp-tree-gc.ref Test/clp-tree-check.py Test/clp-revised-class.ref Test/clp-revised-enum.ref Test/clp-revised-array.ref Test/clp-revised-queens.ref Test/clp-revised-shared.ref Test/clp-revised-generics.ref Test/clp-array-errors.sh \
 	    Test/native-unbox.sh Test/native-unbox.ref \
 	    Test/native-locals.sh Test/native-locals.ref \
 	    Test/native-calls.sh Test/native-calls.ref \

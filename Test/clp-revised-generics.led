@@ -1,0 +1,98 @@
+include "std.led";
+
+// Adapted from the Link/List examples in figures 3, 5 and 6 of CLEDA.
+// Explicit member names and default constructors instead of method aliases
+// and user-defined constructors; no parameterized reduce method yet.
+type Link := class:(T)
+    datum : T;
+    next : Link:(T);
+shared
+    append : method(T);
+    first : method()->T;
+    onEach : method(function(T));
+end;
+    List := class:(T)
+        data : Link:(T);
+    shared
+        count : integer;
+        add : method(T);
+        append : method(List:(T));
+        onEach : method(function(T));
+    end;
+    Pair := class:(A,B)
+        first : A;
+        second : B;
+    shared
+        get : method()->B;
+    end;
+    Child := class:(X) of Pair:(integer,X)
+        extra : X;
+    end;
+    Concrete := class of Child:(string)
+    end;
+    Bounded := class:(T < integer)
+        datum : T;
+    shared
+        plusOne : method()->integer;
+    end;
+var x, added : List:(integer);
+    y : List:(string);
+    p : Pair:(integer,string);
+    c : Child:(string);
+    d : Concrete;
+    h : Bounded:(integer);
+    nested : Pair:(Link:(integer),List:(string));
+    i, sum : integer;
+    rendered : string;
+
+method Link.append(d:T);
+begin
+    if defined(next) then next.append(d)
+    else next:=Link:(T)(d,NIL);
+end;
+method Link.first()->T;
+begin return datum; end;
+method Link.onEach(fn:function(T));
+begin fn(datum); if defined(next) then next.onEach(fn); end;
+method List.add(d:T);
+begin
+    if defined(data) then data.append(d)
+    else data:=Link:(T)(d,NIL);
+end;
+method List.append(other:List:(T));
+begin other.onEach(function(d:T); begin self.add(d); end); end;
+method List.onEach(fn:function(T));
+begin if defined(data) then data.onEach(fn); end;
+method Pair.get()->B;
+begin return second; end;
+method Bounded.plusOne()->integer;
+begin return datum+1; end;
+function bump(var n:integer);
+begin n:=n+1; end;
+
+begin
+    x:=List:(integer)(); added:=List:(integer)(); y:=List:(string)();
+    x.add(5); x.add(6); added.add(7); added.add(8); x.append(added);
+    y.add("a"); y.add("b");
+    rendered:="";
+    x.onEach(function(d:integer); begin rendered:=rendered+d+" "; end);
+    y.onEach(function(d:string); begin rendered:=rendered+d+" "; end);
+    print(rendered+"\n");
+    print("first of tail "+x.data.next.first()+"\n");
+    List:(integer).count:=3;
+    print("shared "+List:(string).count+" "+y.count+"\n");
+    bump(x.data.datum);
+    for x.data.datum <- 10 | x.data.datum <- 20 do print("choice "+x.data.first()+"\n");
+    print("restored "+x.data.first()+"\n");
+    d:=Concrete(1,"a","b"); c:=d; p:=c;
+    h:=Bounded:(integer)(6);
+    print("inherited "+p.first+" "+p.get()+" "+c.extra+" "+h.plusOne()+"\n");
+    nested:=Pair:(Link:(integer),List:(string))(x.data,y);
+    print("nested "+nested.first.first()+" "+nested.second.data.first()+"\n");
+    sum:=0;
+    for i:=1 to 200 do begin
+        added:=List:(integer)(); added.add(i);
+        added.onEach(function(n:integer); begin sum:=sum+n; end);
+    end;
+    print("gc "+sum+" "+nested.first.first()+" "+nested.second.data.first()+"\n");
+end;

@@ -92,6 +92,7 @@ struct symbolRecord
         {
             int location;
             int inherited;
+            int genericDependent;
             struct typeRecord* typ;
             struct statementRecord* code;
         } f;
@@ -193,7 +194,9 @@ enum typeForms
     resolvedType,
     classDefType,
     constantType,
-    fixedArrayType
+    fixedArrayType,
+    genericParameterType,
+    appliedType
 };
 
 struct typeRecord
@@ -206,6 +209,7 @@ struct typeRecord
         {
             struct list* argumentTypes;
             struct typeRecord* returnType;
+            int revisedSignature;
         }f;
 
         struct         // class type
@@ -216,6 +220,7 @@ struct typeRecord
             int enumeration;
             int revisedClass;
             int globalLocation;
+            struct typeRecord* genericType;
         }c;
 
         struct  // qualified types
@@ -247,6 +252,8 @@ struct typeRecord
 struct typeRecord* newTypeRecord(enum typeForms);
 
 struct typeRecord* newConstantType(struct typeRecord*);
+struct typeRecord* revisedSelfType(struct typeRecord*);
+int usesGenericParameter(struct typeRecord*);
 struct typeRecord* newFixedArrayType(LedaInt, LedaInt, struct typeRecord*);
 
 void addFunctionArguments

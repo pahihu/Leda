@@ -250,6 +250,8 @@ struct symbolRecord* addVariable
 void addSharedVariable(struct symbolTableRecord* syms, char* name,
                        struct typeRecord* typ)
 {
+    if (usesGenericParameter(typ))
+        yyerror("shared variable cannot depend on a type parameter");
     int owner = syms->definingType->u.c.globalLocation;
     struct symbolRecord* s = lookupLocal(syms, name);
     if (s)
@@ -417,10 +419,22 @@ void fillInParent
         theParent = theParent->u.q.baseType;
     }
 
+    if (theParent->ttyp == appliedType)
+    {
+        if (!theClass->u.c.revisedClass)
+            yyerror("revised generic parent requires revised class syntax");
+        u = theParent;
+        theParent = u->u.r.baseType;
+    }
     if (theParent->ttyp != classType)
     {
         yyerror("parent field not class type");
     }
+    if (theClass == theParent && theClass->u.c.revisedClass)
+        yyerror("class cannot inherit from itself");
+    if (theParent->u.c.genericType &&
+        (!theClass->u.c.revisedClass || !u || u->ttyp != appliedType))
+        yyerror("revised generic parent requires revised class syntax and type arguments");
 
     if (theParent->u.c.enumeration)
         yyerror("cannot extend an enumerated type");
@@ -435,9 +449,12 @@ void fillInParent
         struct symbolRecord* s = (struct symbolRecord*) p->value;
         if (s->styp == varSymbol)
         {
+            if (lookupLocal(nsyms, s->name))
+                yyerror("type parameter conflicts with inherited field");
             struct symbolRecord* ns = newSymbolRecord(s->name, s->styp);
             ns->u.v.location = s->u.v.location;
-            ns->u.v.typ = s->u.v.typ;
+            ns->u.v.typ = u && u->ttyp == appliedType
+                ? fixResolvedType(s->u.v.typ, u) : s->u.v.typ;
             addNewSymbol(nsyms, ns);
         }
     }
@@ -448,12 +465,15 @@ void fillInParent
     for (struct list* p = syms->u.c.methodTable; p; p = p->next)
     {
         struct symbolRecord* s = (struct symbolRecord*) p->value;
+        if (lookupLocal(nsyms, s->name))
+            yyerror("type parameter conflicts with inherited shared member");
         if (s->styp == functionSymbol)
         {
             struct symbolRecord* ns = newSymbolRecord(s->name, s->styp);
             ns->u.f.location = s->u.f.location;
             ns->u.f.code = s->u.f.code;
             ns->u.f.inherited = 1;
+            ns->u.f.genericDependent = s->u.f.genericDependent;
             ns->u.f.typ = fixResolvedType(s->u.f.typ, u);
             nsyms->u.c.methodTable =
             newList((char*) ns,
@@ -490,6 +510,9 @@ struct symbolTableRecord* addFunctionSymbol
         {
             yyerror("function multiply defined");
         }
+        if (syms->ttype == classTable && !syms->definingType->u.c.revisedClass &&
+            fs->u.f.genericDependent)
+            yyerror("cannot override a type-parameter-dependent method");
         ns->u.f.inheritedFunctionType = checkFunction(fs->u.f.typ);
         fs->u.f.inherited = 0;  // Now it is overridden
         fs->u.f.code = newStatement(nullStatement);
@@ -498,6 +521,7 @@ struct symbolTableRecord* addFunctionSymbol
     {
         fs = newSymbolRecord(name, functionSymbol);
         fs->u.f.code = newStatement(nullStatement);
+        fs->u.f.genericDependent = 0;
         switch(syms->ttype)
         {
             case functionTable:
@@ -532,7 +556,8 @@ struct symbolTableRecord* addFunctionSymbol
         struct symbolRecord* s = newSymbolRecord(newString("self"),
         argumentSymbol);
         s->u.a.location = 1;
-        s->u.a.typ = newConstantType(syms->definingType);
+        s->u.a.typ = newConstantType(revisedSelfType(syms->definingType));
+        s->u.a.form = byValue;
         addNewSymbol(ns, s);
     }
 

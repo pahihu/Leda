@@ -304,7 +304,7 @@ static int numeric_type(struct typeRecord* t)
 static struct typeRecord* base_class(struct typeRecord* t)
 {
     while (t) {
-        if (t->ttyp == resolvedType) t = t->u.r.baseType;
+        if (t->ttyp == resolvedType || t->ttyp == appliedType) t = t->u.r.baseType;
         else if (t->ttyp == qualifiedType) t = t->u.q.baseType;
         else if (t->ttyp == constantType) t = t->u.u.baseType;
         else return t->ttyp == classType ? t : NULL;

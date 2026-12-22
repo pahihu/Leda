@@ -436,13 +436,73 @@ end;
   during assignment. The negative regressions cover invalid overrides,
   read-only bindings, wrong types and undefined receivers.
 
+* Revised parameterized classes
+
+Use the revised colon-parenthesis syntax for declaring and applying
+generic classes (sections 4.3.1 and 4.3.2 of the revised definition):
+
+#+begin_src leda
+type Link := class:(T)
+    datum : T;
+    next : Link:(T);
+shared
+    first : method()->T;
+end;
+method Link.first()->T;
+begin return datum; end;
+var x : Link:(integer);
+begin
+    x := Link:(integer)(42, NIL);
+    print(x.first());
+end;
+#+end_src
+
+- A class can declare multiple named parameters with optional class
+  bounds, e.g. =class:(A, B < integer)=. Unbounded parameters have
+  bound =object=. Type arguments must be classes, revised applied
+  classes or in-scope type parameters. The bounds are enforced, but
+  the unknown formal type is not interchangeable with its bound.
+- Recursive class members, nested applications, typed constructors,
+  member selection, method parameters/results and higher-order
+  callbacks retain actual type arguments. Mutable class applications
+  are invariant: =Link:(integer)= cannot be assigned to
+  =Link:(object)= or =Link:(string)=. By-reference parameters require
+  matching types. Generic-dependent callback signatures use
+  contravariant value/name arguments and invariant reference arguments.
+- A revised generic subclass can specialize or forward a parent's
+  parameters, e.g. =class:(T) of Pair:(integer,T)=. Inherited fields
+  and method signatures are specialized while retaining their original
+  storage offsets and virtual slots. Method bodies are written separately
+  with the class parameters in scope, not repeated for each application.
+- All applications use the same runtime class table and boxed method
+  implementation. Type-independent shared variables are common to all
+  applications; shared variables depending on a type parameter and
+  overrides of type-parameter-dependent methods are rejected.
+- The legacy bracket-based generic library retains its original
+  compatibility rules. Revised applied types and revised formal
+  parameters cannot be supplied to legacy generic templates. Raw
+  revised generic types, class patterns on revised generic templates,
+  pattern bindings involving revised generic values, and class-qualified
+  generic method calls are currently unsupported. Generic fixed-array
+  element types and forward references between separately declared
+  classes are also not implemented.
+- =clp-revised-generics.led= adapts the recursive Link and List
+  examples from figures 3, 5 and 6 of the CLEDA paper using explicit
+  member names and ordinary default constructors (including explicit
+  NIL for absent links). It covers multiple instantiations, nested
+  applications, constrained parameters, specialized inheritance,
+  shared data, closures, mutation, backtracking and forced collection.
+  Parameterized methods (including the paper's reduce method),
+  constructor aliases and operator aliases remain future work.
+
 * Compatibility limits
 
 This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
-Generic revised class/method syntax, instance method-valued declarations,
+Revised parameterized methods and functions, operator/constructor aliases,
+instance method-valued declarations,
 local enumerations and
 local revised classes, enum arithmetic and enum for loops remain
 unsupported. Revised method overriding currently requires matching

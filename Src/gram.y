@@ -23,9 +23,11 @@
 %token RELATIONALOP LEFTARROW
 %token ID CONSTANT CFUNCTIONkw
 %token RCONSTANT ICONSTANT SCONSTANT
-%token COLON SEMI ASSIGN  COMMA ARROW PERIOD
+%token COLON SEMI ASSIGN  COMMA ARROW PERIOD TYPEAPPLY
 %token LEFTPAREN RIGHTPAREN LEFTBRACK RIGHTBRACK RANGEkw INDEX_MODE QUALIFY_MODE
 %token BOUND_ID
+%nonassoc TYPE_NAME
+%nonassoc TYPEAPPLY
 
 %{
 
@@ -89,6 +91,10 @@ static void declareMethod(struct list* names, struct list* args,
 {
     for (names = reverse(names); names; names = names->next)
     {
+        struct symbolRecord* prior = lookupLocal(syms, names->value);
+        if (prior && prior->styp == functionSymbol && prior->u.f.inherited &&
+            prior->u.f.genericDependent)
+            yyerror("cannot override a type-parameter-dependent method");
         struct symbolTableRecord* m = addFunctionSymbol(syms, names->value, 0);
         struct typeRecord* declared = newFunctionType(args, predicateType(result));
         if (m->u.f.inheritedFunctionType &&
@@ -96,6 +102,7 @@ static void declareMethod(struct list* names, struct list* args,
              !typeConformable(m->u.f.inheritedFunctionType, declared)))
             yyerror("incompatible revised method override");
         m->u.f.theFunctionSymbol->u.f.typ = declared;
+        m->u.f.theFunctionSymbol->u.f.genericDependent = usesGenericParameter(declared);
         pendingMethods = newList((char*)m->u.f.theFunctionSymbol, pendingMethods);
     }
 }
@@ -103,9 +110,10 @@ static void declareMethod(struct list* names, struct list* args,
 static void beginMethod(char* cls, char* name)
 {
     struct symbolRecord* c = lookupLocal(syms, cls);
-    if (!c || c->styp != classDefSymbol || c->u.c.typ->ttyp != classType)
-        yyerror("method definition requires a local non-generic class");
-    struct symbolTableRecord* members = c->u.c.typ->u.c.symbols;
+    struct typeRecord* clsType = c && c->styp == classDefSymbol ? checkClass(c->u.c.typ) : 0;
+    if (!clsType || !clsType->u.c.revisedClass)
+        yyerror("method definition requires a local revised class");
+    struct symbolTableRecord* members = clsType->u.c.symbols;
     struct symbolRecord* m = lookupLocal(members, name);
     struct list* p;
     for (p = pendingMethods; p; p = p->next)
@@ -220,11 +228,11 @@ int yylex (void);
 %type <integer> ICONSTANT arrayBound
 %type <l> idlist typelist opttypelist
 %type <l> argumentList optexpressionList expressionList
-%type <l> typeArguments valueArguments
+%type <l> typeArguments valueArguments revisedTypeParameters revisedTypeParameter
 %type <r> RCONSTANT
 %type <s> body
 %type <t> type optReturnType returnType
-%type <y> classStart classQualifications classheading revisedClassStart revisedClassHeading
+%type <y> classStart classQualifications classheading revisedClassStart revisedClassHeading revisedClassQualifications
 %type <sp> statement statements nonReturnStatement nonReturnStatements
 
 %start program
@@ -335,16 +343,44 @@ revisedClassStart:
         }
     ;
 
-revisedClassHeading:
+revisedClassQualifications:
     revisedClassStart
+        { $$ = $1; }
+    | revisedClassStart TYPEAPPLY revisedTypeParameters RIGHTPAREN
+        {
+            $$ = $1;
+            $$->u.c.typ = newQualifiedType(syms, $3, $$->u.c.typ);
+        }
+    ;
+
+revisedTypeParameters:
+    revisedTypeParameter
+        { $$ = $1; }
+    | revisedTypeParameters COMMA revisedTypeParameter
+        { $$ = newList($3->value, $1); }
+    ;
+
+revisedTypeParameter:
+    ID
+        { $$ = newList((char*)newArgument($1, objectType, byValue), 0); }
+    | ID RELATIONALOP type
+        {
+            if (strcmp($2, "less") || ($3->ttyp != classType && $3->ttyp != appliedType))
+                yyerror("type parameter requires a class bound with <");
+            $$ = newList((char*)newArgument($1, $3, byValue), 0);
+        }
+    ;
+
+revisedClassHeading:
+    revisedClassQualifications
         {
             $$ = $1;
             fillInParent(syms->definingType, checkType(lookupSymbol(syms, "object")), 0);
         }
-    | revisedClassStart OFkw ID
+    | revisedClassQualifications OFkw type
         {
             $$ = $1;
-            fillInParent(syms->definingType, checkType(lookupSymbol(syms, $3)), 0);
+            fillInParent(syms->definingType, $3, 0);
         }
     ;
 
@@ -396,8 +432,17 @@ methodName:
     ;
 
 type:
-    ID
-        { $$ = checkType(lookupSymbol(syms, $1)); }
+    ID %prec TYPE_NAME
+        {
+            $$ = checkType(lookupSymbol(syms, $1));
+            if ($$->ttyp == qualifiedType && $$->u.q.qualifiers &&
+                ((struct typeRecord*)$$->u.q.qualifiers->value)->ttyp == genericParameterType)
+                yyerror("revised generic class requires type arguments");
+        }
+    | ID TYPEAPPLY typelist RIGHTPAREN
+        {
+            $$ = checkQualifications(checkType(lookupSymbol(syms, $1)), $3);
+        }
     | arrayTypePrefix typelist RIGHTBRACK
         { $$ = checkQualifications(checkType(lookupSymbol(syms, $1)), $2); }
     | arrayTypePrefix arrayBound RIGHTBRACK OFkw type
@@ -922,6 +967,11 @@ functionCall:
         }
     | functionCall LEFTPAREN optexpressionList RIGHTPAREN
         {$$ = generateFunctionCall(syms, $1, $3, 1); }
+    | functionCall TYPEAPPLY typelist RIGHTPAREN
+        {
+            $$ = $1;
+            $$->resultType = checkQualifications($$->resultType, $3);
+        }
     | bracketPrefix QUALIFY_MODE typelist RIGHTBRACK
         {
             $$ = $1;
