@@ -1,0 +1,40 @@
+include "std.led";
+
+// Adapted from the Point example in section 2.1 of the CLEDA paper.
+type Point := class
+    x, y : real;
+shared
+    distanceSquared : method(Point)->real;
+    description : method()->string;
+    chooseX : method(real, real)->boolean;
+end;
+    ColoredPoint := class of Point
+        color : string;
+    shared
+        description : method()->string;
+    end;
+var p : Point;
+    q : ColoredPoint;
+
+method Point.distanceSquared(other : Point)->real;
+begin
+    return (other.x-x)*(other.x-x)+(other.y-y)*(other.y-y);
+end;
+method Point.chooseX(a : real; b : real)->boolean;
+begin return x <- a | x <- b; end;
+method Point.description()->string;
+begin return "point"; end;
+method ColoredPoint.description()->string;
+begin return color; end;
+
+begin
+    p := Point();
+    p.x := 0.0; p.y := 4.0;
+    print("distance squared " + p.distanceSquared(Point(3.0,0.0)) + "\n");
+    q := ColoredPoint(3.0,0.0,"blue");
+    print("inherited " + q.distanceSquared(p) + "\n");
+    p := q;
+    print("virtual " + p.description() + "\n");
+    for p.chooseX(8.0,9.0) do print("choice " + p.x + "\n");
+    print("restored " + p.x + "\n");
+end;

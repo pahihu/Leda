@@ -866,8 +866,31 @@ struct expressionRecord* generateFunctionCall
 
     if (t->ttyp == classDefType)
     {
-        // constructor
-        // should actually check arguments
+        if (t->u.q.baseType->u.c.enumeration)
+            yyerror("enumerated values cannot be constructed");
+        // Revised constructors accept no arguments, or one for each instance
+        // field in declaration order (including inherited fields).
+        struct typeRecord* cls = t->u.q.baseType;
+        if (cls->u.c.revisedClass && args)
+        {
+            struct symbolTableRecord* members = cls->u.c.symbols;
+            if (length(args) != members->size - 2)
+                yyerror("wrong number of revised constructor arguments");
+            struct list* a = reverse(args);
+            for (int i = 2; a; ++i, a = a->next)
+            {
+                struct symbolRecord* field = 0;
+                for (struct list* p = members->firstSymbol; p; p = p->next)
+                {
+                    struct symbolRecord* s = (struct symbolRecord*)p->value;
+                    if (s->styp == varSymbol && s->u.v.location == i)
+                    { field = s; break; }
+                }
+                if (!field || !typeConformable(field->u.v.typ,
+                          ((struct expressionRecord*)a->value)->resultType))
+                    yyerror("revised constructor argument type mismatch");
+            }
+        }
         struct expressionRecord* e = newExpression(buildInstance);
         e->u.n.table = base;
         e->u.n.size = t->u.q.baseType->u.c.symbols->size;

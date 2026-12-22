@@ -14,7 +14,7 @@
 // -----------------------------------------------------------------------------
 
 %token INCLUDEkw DEFINEDkw
-%token CONSTkw VARkw TYPEkw CLASSkw FUNCTIONkw OFkw
+%token CONSTkw VARkw TYPEkw CLASSkw FUNCTIONkw OFkw SHAREDkw METHODkw
 %token BYNAME BYREF
 %token BEGINkw ENDkw RETURNkw IFkw THENkw ELSEkw WHILEkw DOkw ISkw
 %token FORkw TOkw DOWNTOkw REPEATkw UNTILkw
@@ -34,6 +34,7 @@
 #include "interp.h"
 #include "memory.h"
 #include <string.h>
+#include <stdio.h>
 
 struct symbolTableRecord* syms = 0;
 struct symbolTableRecord* globalSyms = 0;
@@ -55,6 +56,106 @@ static struct typeRecord* predicateType(struct typeRecord* t)
 {
     return clpSource() && t == booleanType ? relationType : t;
 }
+/* Method table entries keep a stable code anchor, even when a subclass
+   is declared before the inherited method's separately written body. */
+static struct list* pendingMethods;
+
+static void declareMethod(struct list* names, struct list* args,
+                          struct typeRecord* result)
+{
+    for (names = reverse(names); names; names = names->next)
+    {
+        struct symbolTableRecord* m = addFunctionSymbol(syms, names->value, 0);
+        struct typeRecord* declared = newFunctionType(args, predicateType(result));
+        if (m->u.f.inheritedFunctionType &&
+            (!typeConformable(declared, m->u.f.inheritedFunctionType) ||
+             !typeConformable(m->u.f.inheritedFunctionType, declared)))
+            yyerror("incompatible revised method override");
+        m->u.f.theFunctionSymbol->u.f.typ = declared;
+        pendingMethods = newList((char*)m->u.f.theFunctionSymbol, pendingMethods);
+    }
+}
+
+static void beginMethod(char* cls, char* name)
+{
+    struct symbolRecord* c = lookupLocal(syms, cls);
+    if (!c || c->styp != classDefSymbol || c->u.c.typ->ttyp != classType)
+        yyerror("method definition requires a local non-generic class");
+    struct symbolTableRecord* members = c->u.c.typ->u.c.symbols;
+    struct symbolRecord* m = lookupLocal(members, name);
+    struct list* p;
+    for (p = pendingMethods; p; p = p->next)
+        if (p->value == (char*)m) break;
+    if (!p || m->u.f.code->next)
+        yyerror("method not declared here or already defined");
+    /* Reuse the ordinary method frame setup, but retain the declaration's
+       code and signature for all earlier references and inherited tables. */
+    struct statementRecord* code = m->u.f.code;
+    struct typeRecord* sig = m->u.f.typ;
+    m->u.f.inherited = 1;
+    syms = addFunctionSymbol(members, name, 0);
+    m->u.f.code = code;
+    syms->u.f.inheritedFunctionType = sig;
+    m->u.f.typ = sig;
+}
+
+static void finishMethodHeader(struct list* args, struct typeRecord* result)
+{
+    struct typeRecord* decl = syms->u.f.inheritedFunctionType;
+    addFunctionArguments(syms, args, result);
+    if (!typeConformable(decl, syms->definingType) ||
+        !typeConformable(syms->definingType, decl))
+        yyerror("method definition does not match declaration");
+}
+
+/* Enum constants are ordinary GC-traced instances, not integers with
+   interchangeable types. Build all members before linking the cyclic ring. */
+static void declareEnumeration(char* name, struct list* names)
+{
+    if (!clpSource()) yyerror("enumeration requires --clp");
+    if (syms != globalSyms) yyerror("enumerations currently require program scope");
+    struct symbolRecord* cls = newClassSymbol(syms, globalSyms, name);
+    struct typeRecord* t = cls->u.c.typ;
+    struct typeRecord* parent = checkType(lookupSymbol(syms, "Leda_enum"));
+    fillInParent(t, parent, newTypelist(t, byValue, 0));
+    buildClassTable(cls);
+    names = reverse(names);
+    int ordinal = 0;
+    for (struct list* p = names; p; p = p->next)
+    {
+        struct list* a = newList((char*)integerConstant(ordinal++), 0);
+        a = newList((char*)stringConstant(p->value), a);
+        addConstant(syms, p->value, generateFunctionCall(syms,
+                    lookupIdentifier(syms, name), a, 1));
+    }
+
+    t->u.c.enumeration = 1;
+    struct expressionRecord* init = lookupIdentifier(syms, "NIL");
+    struct list* last = names;
+    while (last->next) last = last->next;
+    struct list* prev = last;
+    for (struct list* p = names; p; prev = p, p = p->next)
+    {
+        struct expressionRecord* value = lookupIdentifier(syms, p->value);
+        struct expressionRecord* next = lookupIdentifier(syms,
+                                      (p->next ? p->next : names)->value);
+        struct expressionRecord* previous = lookupIdentifier(syms, prev->value);
+        struct expressionRecord* a = newExpression(commaOp);
+        a->u.a.left = genAssignment(lookupField(value, t, "Leda_enumNext"), next);
+        struct expressionRecord* b = newExpression(commaOp);
+        b->u.a.left = genAssignment(lookupField(value, t, "Leda_enumPrevious"), previous);
+        b->u.a.right = init;
+        a->u.a.right = b;
+        a->resultType = init->resultType;
+        b->resultType = init->resultType;
+        init = a;
+    }
+    char hidden[64];
+    static unsigned serial;
+    snprintf(hidden, sizeof hidden, " Leda enum initializer %u", serial++);
+    addConstant(syms, newString(hidden), init);
+}
+
 static const char* cOutput;
 static int initialMemorySize = 200000;
 static int initialStaticMemorySize = 800;
@@ -99,7 +200,7 @@ int yylex (void);
 %type <r> RCONSTANT
 %type <s> body
 %type <t> type optReturnType returnType
-%type <y> classStart classQualifications classheading
+%type <y> classStart classQualifications classheading revisedClassStart revisedClassHeading
 %type <sp> statement statements nonReturnStatement nonReturnStatements
 
 %start program
@@ -108,6 +209,9 @@ int yylex (void);
 program:
     declarations BEGINkw statements ENDkw SEMI
         {
+            for (struct list* p = pendingMethods; p; p = p->next)
+                if (!((struct symbolRecord*)p->value)->u.f.code->next)
+                    yyserror("method declared but not defined: %s", ((struct symbolRecord*)p->value)->name);
             if (cOutput)
                 emitNative(syms, genBody(syms, $3.first), cOutput,
                            initialStaticMemorySize, initialMemorySize);
@@ -127,6 +231,7 @@ declaration:
     | typedeclarations
     | functiondeclaration
     | classdeclaration
+    | methoddeclaration
     | INCLUDEkw SCONSTANT SEMI
         { doInclude($2); }
     ;
@@ -186,6 +291,76 @@ typedefinition:
         { addTypeDeclaration(syms, $1, $3); }
     | ID ASSIGN type SEMI
         { if (!clpSource()) yyerror("type := requires --clp"); addTypeDeclaration(syms, $1, $3); }
+    | ID ASSIGN LEFTPAREN idlist RIGHTPAREN SEMI
+        { declareEnumeration($1, $4); }
+    | revisedClassHeading revisedMembers revisedShared ENDkw SEMI
+        {
+            buildClassTable($1);
+            syms = syms->surroundingContext;
+        }
+    ;
+
+revisedClassStart:
+    ID ASSIGN CLASSkw
+        {
+            if (!clpSource()) yyerror("revised class requires --clp");
+            if (syms != globalSyms) yyerror("revised classes currently require program scope");
+            $$ = newClassSymbol(syms, globalSyms, $1);
+            $$->u.c.typ->u.c.revisedClass = 1;
+            syms = $$->u.c.typ->u.c.symbols;
+        }
+    ;
+
+revisedClassHeading:
+    revisedClassStart
+        {
+            $$ = $1;
+            fillInParent(syms->definingType, checkType(lookupSymbol(syms, "object")), 0);
+        }
+    | revisedClassStart OFkw ID
+        {
+            $$ = $1;
+            fillInParent(syms->definingType, checkType(lookupSymbol(syms, $3)), 0);
+        }
+    ;
+
+revisedMembers:
+    // empty
+    | revisedMembers idlist COLON type SEMI
+        {
+            for (struct list* p = reverse($2); p; p = p->next)
+                addVariable(syms, p->value, $4);
+        }
+    ;
+
+revisedShared:
+    // empty
+    | SHAREDkw revisedMethodMembers
+    ;
+
+revisedMethodMembers:
+    idlist COLON METHODkw opttypelist optReturnType SEMI
+        { declareMethod($1, $4, $5); }
+    | revisedMethodMembers idlist COLON METHODkw opttypelist optReturnType SEMI
+        { declareMethod($2, $5, $6); }
+    ;
+
+methoddeclaration:
+    methodHead declarations body SEMI
+        {
+            syms->u.f.theFunctionSymbol->u.f.code->next = genBody(syms, $3);
+            syms = syms->surroundingContext->surroundingContext;
+        }
+    ;
+
+methodHead:
+    methodName valueArguments optReturnType SEMI
+        { finishMethodHeader($2, $3); }
+    ;
+
+methodName:
+    METHODkw ID PERIOD ID
+        { beginMethod($2, $4); }
     ;
 
 type:
@@ -243,6 +418,11 @@ argumentList:
         { $$ = buildArgumentList($2, $1, $4, 0); }
     | argumentList COMMA storageForm idlist COLON type
         { $$ = buildArgumentList($4, $3, $6, $1); }
+    | argumentList SEMI storageForm idlist COLON type
+        {
+            if (!clpSource()) yyerror("semicolon-separated parameters require --clp");
+            $$ = buildArgumentList($4, $3, $6, $1);
+        }
     ;
 
 storageForm:

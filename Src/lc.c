@@ -390,6 +390,9 @@ void fillInParent
         yyerror("parent field not class type");
     }
 
+    if (theParent->u.c.enumeration)
+        yyerror("cannot extend an enumerated type");
+
     // Then fill in the inherited fields
     struct symbolTableRecord* syms = theParent->u.c.symbols;
     struct symbolTableRecord* nsyms = theClass->u.c.symbols;

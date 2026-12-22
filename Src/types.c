@@ -220,6 +220,8 @@ struct typeRecord* newTypeRecord(enum typeForms tt)
             t->u.c.parent = 0;
             t->u.c.symbols = 0;
             t->u.c.staticTable = 0;
+            t->u.c.enumeration = 0;
+            t->u.c.revisedClass = 0;
             break;
         case qualifiedType:
             t->u.q.qualifiers = 0;

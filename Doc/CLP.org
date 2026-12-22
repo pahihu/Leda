@@ -284,12 +284,63 @@ Local propagation alone need not detect every unsatisfiable constraint
 graph; enumerate the remaining variables to obtain solutions. There is no
 built-in solver, in keeping with the CLEDA paper.
 
+* Revised classes and enumerations
+
+With =--clp=, program-scope declarations also accept the revised forms
+from sections 4.3.2 and 4.3.3 of /A revised Leda language definition/:
+
+#+begin_src leda
+type Color := (red, green, blue);
+     Point := class
+         x, y : real;
+     shared
+         lengthSquared : method()->real;
+     end;
+     ColoredPoint := class of Point
+         color : Color;
+     end;
+method Point.lengthSquared()->real;
+begin return x*x + y*y; end;
+#+end_src
+
+- Enumerated constants are singleton objects of a distinct nominal
+  class, initialized in declaration order. The library's internal
+  =Leda_enum= template supplies ordering, equality, string conversion
+  and cyclic =succ()=/=pred()=; these methods return values of the
+  declared enum type, not integers. The compiler builds and links the
+  constants using normal traced object references. Constants cannot be
+  assigned, constructed directly or reused across enumeration types;
+  enum classes cannot be extended. The internal representation names
+  are reserved in CLP sources.
+- Instance fields occur in source order, including comma-separated
+  names. A revised constructor accepts either no arguments or exactly
+  one typed argument per inherited and declared instance field.
+- Shared method signatures reserve virtual method-table slots before
+  bodies are parsed. =method Class.member(...);= definitions use the
+  normal method frame and receiver. Inherited methods, overriding with
+  matching signatures, and Boolean predicates use the existing virtual
+  dispatch and relation ABI. Method declarations without definitions,
+  incompatible signatures and duplicate bodies are diagnosed.
+- Semicolons between formal parameter groups are accepted in CLP mode.
+- =clp-revised-class.led= adapts the Point example in section 2.1 of
+  /CLEDA -- Leda With Constraint Logic Programming/ (squared distance
+  instead of a library square-root call).
+  =clp-revised-enum.led= adapts the enumerated Names and recursive
+  study query in section 3.1, with all three answers in paper order
+  and restored bindings. Both run in the interpreter and generated C;
+  the enumeration example is also checked with forced collection.
+
 * Compatibility limits
 
 This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
-definition. In particular it retains Leda class, method, enum and
-array syntax and its existing library names. It does not import the
+definition. The revised declarations above coexist with the original
+class and method syntax. Revised arrays and indexing, generic revised
+class/method syntax, non-method shared members, local enumerations and
+local revised classes, enum arithmetic and enum for loops remain
+unsupported. Revised method overriding currently requires matching
+signatures rather than the full variance rules. Existing library names
+are retained. It does not import the
 historical CLEDA distribution's library. Boolean-returning overrides
 of legacy deterministic Boolean methods retain the inherited Boolean ABI
 and evaluate their return expression to the first solution.

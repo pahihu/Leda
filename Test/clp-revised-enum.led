@@ -1,0 +1,37 @@
+include "std.led";
+
+// Section 3.1 of CLEDA: enumerated names and relational study query.
+type Names := (john, mary, prolog, pascal);
+     Single := (only);
+var x,y : Names;
+    count : integer;
+
+function eq(var x : Names; y : Names)->boolean;
+begin
+    if defined(x) then return x = y;
+    return x <- y;
+end;
+function isStudent(var x : Names)->boolean;
+begin return eq(x,john); end;
+function likes(var x,y : Names)->boolean;
+var z : Names;
+begin
+    z := prolog;
+    return (eq(x,mary) & eq(y,pascal)) |
+           (eq(x,mary) & eq(y,prolog)) |
+           (eq(x,john) & eq(y,prolog)) |
+           (eq(x,john) & likes(y,z));
+end;
+function mayStudy(var x,y : Names)->boolean;
+begin return isStudent(x) & likes(x,y); end;
+begin
+    print("order " + john.succ() + " " + john.pred() + " " + only.succ() + "\n");
+    if john < mary & pascal > prolog & pascal.succ() = john & only.pred() = only then
+        print("ordered and cyclic\n");
+    count := 0;
+    for mayStudy(x,y) do begin
+        count := count + 1;
+        print("study " + x + " " + y + "\n");
+    end;
+    if ~defined(x) & ~defined(y) then print("restored " + count + "\n");
+end;

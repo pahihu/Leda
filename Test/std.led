@@ -834,3 +834,29 @@ begin
 	else
 		return NIL;
 end;
+
+{ Compiler support for revised enumerated types. Each declaration derives
+  a distinct nominal class; the compiler builds and links its constants. }
+class Leda_enum [T : ordered] of ordered[T];
+var
+    Leda_enumOrdinal : integer;
+    Leda_enumName : string;
+    Leda_enumNext : T;
+    Leda_enumPrevious : T;
+
+    function asString()->string;
+    begin return Leda_enumName; end;
+
+    function less(arg : T)->boolean;
+    var other : Leda_enum[T];
+    begin
+        other := cfunction Leda_object_cast(arg)->Leda_enum[T];
+        return Leda_enumOrdinal < other.Leda_enumOrdinal;
+    end;
+
+    function succ()->T;
+    begin return Leda_enumNext; end;
+
+    function pred()->T;
+    begin return Leda_enumPrevious; end;
+end;

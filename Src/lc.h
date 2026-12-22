@@ -153,6 +153,8 @@ struct symbolRecord* addVariable
 
 void addNewSymbol(struct symbolTableRecord*, struct symbolRecord*);
 
+struct symbolRecord* lookupLocal(struct symbolTableRecord*, char*);
+
 struct symbolRecord* lookupSymbol(struct symbolTableRecord*, char*);
 
 struct symbolTableRecord* addFunctionSymbol
@@ -199,6 +201,8 @@ struct typeRecord
             struct typeRecord* parent;
             struct symbolTableRecord* symbols;
             struct ledaValue * staticTable;
+            int enumeration;
+            int revisedClass;
         }c;
 
         struct  // qualified types

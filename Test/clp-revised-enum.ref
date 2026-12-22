@@ -1,0 +1,9 @@
+parse ok, starting execution
+order mary pascal only
+ordered and cyclic
+study john prolog
+study john mary
+study john john
+restored 3
+
+execution ended normally

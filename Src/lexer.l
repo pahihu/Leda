@@ -232,6 +232,8 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
 "if"        {yylval.i = linenumber; lexReturn(IFkw);}
 "include"   {lexReturn(INCLUDEkw);}
 "lazy"      {if (clpSource()) {lexReturn(BYNAME);} yylval.c = newString(yytext); lexReturn(ID);}
+"shared"    {if (clpSource()) {lexReturn(SHAREDkw);} yylval.c = newString(yytext); lexReturn(ID);}
+"method"    {if (clpSource()) {lexReturn(METHODkw);} yylval.c = newString(yytext); lexReturn(ID);}
 "repeat"    {if (clpSource()) {yylval.i = linenumber; lexReturn(REPEATkw);} yylval.c = newString(yytext); lexReturn(ID);}
 "until"     {if (clpSource()) {lexReturn(UNTILkw);} yylval.c = newString(yytext); lexReturn(ID);}
 "downto"    {if (clpSource()) {lexReturn(DOWNTOkw);} yylval.c = newString(yytext); lexReturn(ID);}
@@ -243,7 +245,11 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
 "type"      {lexReturn(TYPEkw);}
 "var"       {lexReturn(VARkw);}
 "while"     {yylval.i = linenumber; lexReturn(WHILEkw);}
-{id}        {yylval.c = newString(yytext); lexReturn(ID);}
+{id}        {
+                if (clpSource() && !strncmp(yytext, "Leda_enum", 9))
+                    yyerror("reserved enumeration implementation name");
+                yylval.c = newString(yytext); lexReturn(ID);
+            }
 {digit}+    {
                 errno = 0;
                 uintmax_t value = strtoumax(yytext, NULL, 10);
