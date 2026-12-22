@@ -1,0 +1,18 @@
+parse ok, starting execution
+identity 7 text 8
+polymorphic 9 again constant
+anonymous anon 11
+applied 12 12 6
+dependent 12 12 6
+callback n=13 fallback
+reduce 16 start-child 1
+static 7
+aliases 1 2 4 15
+operators 16 operator
+lazy 2 2
+choice 21
+choice 22
+restored 0
+gc 23 saved 6
+
+execution ended normally

@@ -1006,6 +1006,29 @@ static int argumentsCanMatch( struct typeRecord* t, struct list* args)
 }
 
 
+/* Value expressions are already typed and in reverse source order,
+   matching the argument signature. Inference never evaluates them. */
+static struct typeRecord* inferredCallType(struct typeRecord* t, struct list* args)
+{
+    if (t->ttyp == constantType && isRevisedGenericFunction(t->u.u.baseType))
+        t = t->u.u.baseType;
+    if (!isRevisedGenericFunction(t)) return t;
+    struct list* types = 0;
+    for (; args; args = args->next)
+        types = newList((char*)((struct expressionRecord*)args->value)->resultType, types);
+    return inferRevisedFunction(t, reverse(types));
+}
+
+/* Probing an operator must not diagnose a generic candidate that does
+   not match. Retain the specialized type only for an applicable call. */
+static int applicableCall(struct expressionRecord* e, struct list* args)
+{
+    struct typeRecord* t = inferredCallType(e->resultType, args);
+    if (!t || !argumentsCanMatch(t, args)) return 0;
+    if (t != e->resultType) e->resultType = t;
+    return 1;
+}
+
 /* Compare only applicable, specialized signatures. A dominates B if
    each argument has the same storage form and a no-wider accepted type,
    with at least one strictly narrower type. Reference slots are invariant.
@@ -1061,7 +1084,9 @@ static struct expressionRecord* aliasMethod(struct expressionRecord* base,
             if (!revisedFunctionAcceptsTypes(sig, types)) continue;
             sig = checkQualifications(sig, types);
         }
-        if (!selection && !argumentsCanMatch(sig, args)) continue;
+        if (!selection && !types)
+            sig = inferredCallType(sig, args);
+        if (!selection && (!sig || !argumentsCanMatch(sig, args))) continue;
         struct expressionRecord* chosen = candidate ? candidate : newExpression(makeMethodContext);
         if (!candidate)
         {
@@ -1385,7 +1410,11 @@ struct expressionRecord* generateFunctionCall
     }
 
     if (isRevisedGenericFunction(t))
-        yyerror("revised generic function requires type arguments");
+    {
+        t = inferredCallType(t, args);
+        if (!t) yyerror("cannot infer generic type arguments; supply explicit type arguments");
+        base->resultType = newConstantType(t);
+    }
     struct typeRecord* ft = checkFunction(t);
     if (ft == 0)
     {
@@ -1557,7 +1586,7 @@ static struct expressionRecord* checkBinarySymbol
 
     struct expressionRecord* e = genFromSymbol(base, s, 0, 0);
 
-    if (argumentsCanMatch(e->resultType, args))
+    if (applicableCall(e, args))
     {
         return generateFunctionCall(syms, e, args, 1);
     }
@@ -1661,8 +1690,7 @@ static struct expressionRecord* generateBinaryOperatorMode
         struct expressionRecord* e = lookupField(left, t, name);
         if (e)
         {
-            t = e->resultType;
-            if (argumentsCanMatch(t, args))
+            if (applicableCall(e, args))
             {
                 return generateFunctionCall(syms, e, args, isFun);
             }
@@ -1736,8 +1764,7 @@ struct expressionRecord* generateUnaryOperator
         struct expressionRecord* e = lookupField(arg, t, name);
         if (e)
         {
-            t = e->resultType;
-            if (argumentsCanMatch(t, 0))
+            if (applicableCall(e, 0))
             {
                 return generateFunctionCall(syms, e, 0, 1);
             }

@@ -518,9 +518,11 @@ end;
 
 The method definition repeats the type parameters and their bounds;
 it may rename the parameters provided the signature still matches.
-Callers must explicitly apply type arguments, for example
-=identity:(integer)(7)= or =box.fold:(real)(0.0, fn)=. A type
-application without value arguments produces a specialized closure.
+Callers may explicitly apply type arguments, for example
+=identity:(integer)(7)= or =box.fold:(real)(0.0, fn)=. They may also
+omit type arguments at a call when the static value argument types
+determine them, e.g. =identity(7)= or =box.fold(0.0, fn)=.
+A type application without value arguments produces a specialized closure.
 Polymorphic function types such as =function:(T)(T)->T= may also be
 assigned and passed as higher-order arguments. Their parameter names
 are immaterial, but their bounds and signatures must match.
@@ -547,7 +549,28 @@ end;
 
 The closure can capture surrounding variables and class/function type
 parameters, and can be passed or returned just like a named function.
-Applications remain explicit and read-only.
+Explicit specialized closure selections remain read-only; calls can infer type arguments.
+
+*** Implicit type inference
+
+Inference is local to a call and never changes the declaration,
+polymorphic variable, runtime closure or virtual method slot. It
+collects exact static type evidence from value, lazy and reference
+arguments, invariant actual parameters of applied classes (including
+specialized ancestors), and ordinary callback parameter and result types.
+An applied dependent bound can propagate information from an inferred
+formal to another, e.g. =readBox:(X,T < Box:(X))(T)->X= can recover
+=X= from the known =T=.
+
+All inferred parameters must be present, agree in both directions
+when repeated, satisfy their substituted bounds, and pass the normal
+argument-conformance checks. =NIL= supplies no evidence. Inference
+does not invent a superclass for differing actual types, infer from an
+expected result or assignment type, infer from nested quantified
+callback signatures, or specialize a closure selected without value
+arguments. A bare dependent bound =B < A= alone does not determine =A=.
+In such cases an explicit type application remains available. Distinct
+storage forms in overloads are not ranked against one another.
 
 A revised subclass may override a method whose signature depends on its
 class parameters, or a method with its own type parameters. Compare
@@ -619,8 +642,11 @@ end;
   aliases, a real member name takes precedence and ambiguous matches
   are rejected. Specificity compares the specialized value argument
   signatures, not the strength of the original quantifier bounds.
-  No implicit type inference for operators or generic constructors
-  is provided.
+  A call without explicit type arguments also probes generic aliases
+  using inference before comparing applicable specialized signatures.
+  Generic operator methods/aliases can infer their parameters from
+  operands. Class construction still requires explicit class arguments,
+  and independently parameterized constructor methods are unsupported.
 - A method body (including a lexically nested function) can use an
   alias without spelling =self.=, e.g. =replace(x)= or
   =reduce:(integer)(0,integer.plus)=. A real lexical binding, including
@@ -670,6 +696,13 @@ alpha-renamed polymorphic callbacks and static and virtual closures.
 aliases, operators, a unique winner over incomparable candidates,
 lazy arguments and virtual dispatch. Both run in the interpreter and
 native C backend, including forced collection.
+
+=clp-revised-inference.led= checks inferred named/anonymous calls, constant
+and variable polymorphic closures, applied ancestor and dependent bound
+inference, callbacks, virtual methods, static and implicit aliases,
+operators, lazy/reference arguments, backtracking and escaped closures.
+The integer and real reductions in =clp-revised-reduce.led= also use
+inference; explicit specialization remains covered by other calls.
 
 =clp-revised-family.led= adapts the seven family facts and mother,
 father and grandfather inference rules in figures 8–10. It checks

@@ -1,0 +1,131 @@
+include "std.led";
+
+// Only the call is specialized. Polymorphic storage and method slots
+// remain shared across calls with different inferred type arguments.
+type Box := class:(X)
+    datum:X;
+shared
+    get:method()->X;
+    fold:method reduce:(Z)(Z,function(Z,X)->Z)->Z;
+    numberCase:method choose:(T < integer)(T)->integer;
+    stringCase:method choose:(T < string)(T)->integer;
+    broad:method select(object)->integer;
+    narrow:method select:(T)(T)->integer;
+    add:method plus:(T)(T)->T;
+    echoValue:method echo:(T)(T)->T;
+    assign:method alter:(T)(var T,lazy T);
+    pair:method alternatives:(T)(var T,T,T)->boolean;
+    useAlias:method(X)->X;
+end;
+    TextBox := class of Box:(string)
+    shared
+        fold:method:(U)(U,function(U,string)->U)->U;
+    end;
+    IntBox := class of Box:(integer)
+    end;
+    Nested := class:(X) of Box:(Box:(X))
+    end;
+    NamedOperator := class
+    shared
+        plus:method:(T)(T)->T;
+    end;
+
+var b:Box:(integer);
+    child:TextBox;
+    txt:Box:(string);
+    ib:IntBox;
+    nested:Nested:(integer);
+    op:NamedOperator;
+    f:function:(T)(T)->T;
+    saved:function:(T)(T)->T;
+    i,j,n:integer;
+    s:string;
+
+method Box.get()->X;
+begin return datum; end;
+method Box.fold:(Z)(x:Z; fn:function(Z,X)->Z)->Z;
+begin return fn(x,datum); end;
+method Box.numberCase:(T < integer)(x:T)->integer;
+begin return 1; end;
+method Box.stringCase:(T < string)(x:T)->integer;
+begin return 2; end;
+method Box.broad(x:object)->integer;
+begin return 3; end;
+method Box.narrow:(T)(x:T)->integer;
+begin return 4; end;
+method Box.add:(T)(x:T)->T;
+begin return x; end;
+method Box.echoValue:(T)(x:T)->T;
+begin return x; end;
+method Box.assign:(T)(var x:T; lazy y:T);
+begin x:=y; x:=y; end;
+method Box.pair:(T)(var x:T; a,b:T)->boolean;
+begin return x <- a | x <- b; end;
+method Box.useAlias(x:X)->X;
+begin return echo(x); end;
+method TextBox.fold:(U)(x:U; fn:function(U,string)->U)->U;
+begin n:=n+1; return fn(x,datum); end;
+method NamedOperator.plus:(T)(x:T)->T;
+begin return x; end;
+
+function identity:(T)(x:T)->T;
+begin return x; end;
+const savedIdentity := identity;
+function recurse:(T)(x:T; depth:integer)->T;
+begin if depth=0 then return x else return recurse(x,depth-1); end;
+function read:(T)(b:Box:(T))->T;
+begin return b.get(); end;
+function readBound:(X,T < Box:(X))(b:T)->X;
+begin return b.get(); end;
+function forwardBound:(X,T < Box:(X))(b:T)->X;
+begin return readBound(b); end;
+function recover:(A,B < A)(a:A; b:B)->A;
+begin return b; end;
+function recoverChain:(X,A < Box:(X),B < Box:(A))(b:B)->X;
+begin return b.get().get(); end;
+function readNested:(T)(b:Box:(Box:(T)))->T;
+begin return b.get().get(); end;
+function apply:(A,B)(x:A; fn:function(A)->B)->B;
+begin return fn(x); end;
+function toText(x:integer)->string;
+begin return "n="+x; end;
+function fallback:(T)(a,b:T)->T;
+begin if defined(a) then return a else return b; end;
+function capture(k:integer)->function:(T)(T)->T;
+begin return function:(U)(x:U)->U begin n:=n+k; return x; end; end;
+function tick()->integer;
+begin n:=n+1; return n; end;
+function combine(a,b:string)->string;
+begin return a+b; end;
+
+begin
+    print("identity "+identity(7)+" "+identity("text")+" "+recurse(8,3)+"\n");
+    f:=identity;
+    print("polymorphic "+f(9)+" "+f("again")+" "+savedIdentity("constant")+"\n");
+    f:=function:(T)(x:T)->T begin return x; end;
+    print("anonymous "+f("anon")+" "+(function:(T)(x:T)->T begin return x; end)(11)+"\n");
+    b:=Box:(integer)(6); ib:=IntBox(12);
+    nested:=Nested:(integer)(b);
+    print("applied "+read(ib)+" "+readBound(ib)+" "+readNested(nested)+"\n");
+    print("dependent "+forwardBound(ib)+" "+read(recover(b,ib))+" "+recoverChain(nested)+"\n");
+    print("callback "+apply(13,toText)+" "+fallback(NIL,"fallback")+"\n");
+    child:=TextBox("child"); txt:=child;
+    n:=0;
+    print("reduce "+b.reduce(10,integer.plus)+" "+txt.reduce("start-",combine)+" "+n+"\n");
+    print("static "+Box:(integer).reduce(b,1,integer.plus)+"\n");
+    print("aliases "+b.choose(1)+" "+b.choose("x")+" "+b.select(1)+" "+b.useAlias(15)+"\n");
+    op:=NamedOperator();
+    print("operators "+(b+16)+" "+(op+"operator")+"\n");
+    n:=0; b.alter(i,tick());
+    print("lazy "+i+" "+n+"\n");
+    i:=0;
+    for b.alternatives(i,21,22) do print("choice "+i+"\n");
+    print("restored "+i+"\n");
+    n:=0; saved:=capture(3);
+    for j:=1 to 200 do begin
+        b:=Box:(integer)(j);
+        f:=capture(0);
+        s:=f("gc");
+    end;
+    print("gc "+saved(23)+" "+saved("saved")+" "+n+"\n");
+end;

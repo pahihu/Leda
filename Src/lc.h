@@ -286,6 +286,7 @@ struct typeRecord* newQualifiedType
 
 int isRevisedGenericFunction(struct typeRecord*);
 int revisedFunctionAcceptsTypes(struct typeRecord*, struct list*);
+struct typeRecord* inferRevisedFunction(struct typeRecord*, struct list*);
 int genericBoundsMatch(struct list*, struct list*);
 struct typeRecord* newRevisedQualifiedType(struct symbolTableRecord*, struct list*, struct typeRecord*);
 

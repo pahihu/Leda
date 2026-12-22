@@ -96,6 +96,131 @@ int revisedFunctionAcceptsTypes(struct typeRecord* qt, struct list* args)
     return 1;
 }
 
+/* Infer a revised quantifier from static argument types only. Do not
+   guess a common superclass for conflicting evidence, or use NIL as a
+   type argument. Ordinary conformance is checked after specialization. */
+static int inferTypes(struct typeRecord* pattern, struct typeRecord* actual,
+                      struct typeRecord* map, int* changed)
+{
+    if (!pattern || !actual) return 1;
+    while (actual->ttyp == constantType) actual = actual->u.u.baseType;
+    if (actual == undefinedType) return 1;
+    struct list* p = map->u.r.patterns;
+    struct list* q = map->u.r.replacements;
+    for (; p; p = p->next, q = q->next)
+        if (pattern == (struct typeRecord*)p->value)
+        {
+            struct symbolRecord* slot = (struct symbolRecord*)q->value;
+            if (actual->ttyp != classType && actual->ttyp != appliedType &&
+                actual->ttyp != genericParameterType) return 0;
+            if (slot->u.a.typ)
+                return typeConformable(slot->u.a.typ, actual) &&
+                       typeConformable(actual, slot->u.a.typ);
+            slot->u.a.typ = actual;
+            *changed = 1;
+            return 1;
+        }
+
+    if (!usesGenericParameter(pattern)) return 1;
+    if (pattern->ttyp == appliedType)
+    {
+        /* Recover the applied ancestor without erasing its invariant
+           arguments. A caller's own formal may have an applied bound. */
+        while (actual && actual->ttyp == genericParameterType)
+            actual = actual->u.u.baseType;
+        while (actual)
+        {
+            struct typeRecord* cls = actual->ttyp == appliedType
+                ? actual->u.r.baseType : actual;
+            if (actual->ttyp == appliedType && cls == pattern->u.r.baseType)
+            {
+                p = pattern->u.r.replacements;
+                q = actual->u.r.replacements;
+                for (; p && q; p = p->next, q = q->next)
+                    if (!inferTypes(((struct symbolRecord*)p->value)->u.a.typ,
+                                    ((struct symbolRecord*)q->value)->u.a.typ,
+                                    map, changed)) return 0;
+                return !p && !q;
+            }
+            if (cls->ttyp != classType || !cls->u.c.parent ||
+                cls->u.c.parent == cls) break;
+            actual = actual->ttyp == appliedType
+                ? substitute(cls->u.c.parent, actual) : cls->u.c.parent;
+        }
+        /* Other arguments may determine the missing types; final
+           conformance will reject an incompatible argument. */
+        return 1;
+    }
+    if (pattern->ttyp == functionType)
+    {
+        struct typeRecord* fn = checkFunction(actual);
+        if (!fn || length(pattern->u.f.argumentTypes) != length(fn->u.f.argumentTypes))
+            return 1;
+        p = pattern->u.f.argumentTypes;
+        for (int i = 0; p; p = p->next, ++i)
+        {
+            struct symbolRecord* a = (struct symbolRecord*)p->value;
+            struct symbolRecord* b = argumentNumber(actual, i);
+            if (a->u.a.form != b->u.a.form ||
+                !inferTypes(a->u.a.typ, b->u.a.typ, map, changed)) return 0;
+        }
+        return inferTypes(pattern->u.f.returnType,
+                          fixResolvedType(fn->u.f.returnType,
+                              actual->ttyp == resolvedType ? actual : 0), map, changed);
+    }
+    /* Nested polymorphic signatures have their own binders. Never infer
+       from them; the ordinary alpha-equivalent type check handles them. */
+    return 1;
+}
+
+/* Return a specialized function signature, or NULL for an incomplete,
+   inconsistent or out-of-bound application. No diagnostic is issued:
+   overload resolution can examine another candidate. */
+struct typeRecord* inferRevisedFunction(struct typeRecord* qt, struct list* actuals)
+{
+    if (!isRevisedGenericFunction(qt)) return 0;
+    struct typeRecord* fn = qt->u.q.baseType;
+    if (length(fn->u.f.argumentTypes) != length(actuals)) return 0;
+
+    struct list* replacements = 0;
+    for (struct list* p = qt->u.q.qualifiers; p; p = p->next)
+        replacements = newTypelist(0, byValue, replacements);
+    struct typeRecord map;
+    map.ttyp = appliedType;
+    map.u.r.patterns = qt->u.q.qualifiers;
+    map.u.r.replacements = reverse(replacements);
+
+    int changed = 0;
+    struct list* p = fn->u.f.argumentTypes;
+    for (; p; p = p->next, actuals = actuals->next)
+        if (!inferTypes(((struct symbolRecord*)p->value)->u.a.typ,
+                        (struct typeRecord*)actuals->value, &map, &changed)) return 0;
+
+    /* Applied dependent bounds can supply exact invariant arguments:
+       T < Box:(X) plus T=IntBox can determine X from its ancestry.
+       A bare upper bound B < A is not evidence that A must equal B. */
+    do
+    {
+        changed = 0;
+        p = map.u.r.patterns;
+        struct list* q = map.u.r.replacements;
+        for (; p; p = p->next, q = q->next)
+        {
+            struct typeRecord* bound = ((struct typeRecord*)p->value)->u.u.baseType;
+            struct typeRecord* actual = ((struct symbolRecord*)q->value)->u.a.typ;
+            if (bound->ttyp == appliedType && actual &&
+                !inferTypes(bound, actual, &map, &changed)) return 0;
+        }
+    } while (changed);
+
+    for (p = map.u.r.replacements; p; p = p->next)
+        if (!((struct symbolRecord*)p->value)->u.a.typ) return 0;
+
+    if (!revisedFunctionAcceptsTypes(qt, map.u.r.replacements)) return 0;
+    return checkQualifications(qt, map.u.r.replacements);
+}
+
+
 struct typeRecord* checkQualifications
 (
     struct typeRecord* qt,
@@ -173,7 +298,7 @@ struct typeRecord* checkQualifications
 }
 
 
-/* Revised generics use explicit, invariant applications. Substitution is
+/* Revised generics use invariant applications. Substitution is
    structural over signatures and actual arguments, never over a class's
    recursive member table. Legacy resolved types retain their old rules. */
 static struct typeRecord* substitute(struct typeRecord* t, struct typeRecord* rt)
