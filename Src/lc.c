@@ -514,7 +514,8 @@ struct symbolTableRecord* addFunctionSymbol
         if (syms->ttype == classTable && !syms->definingType->u.c.revisedClass &&
             fs->u.f.genericDependent)
             yyerror("cannot override a type-parameter-dependent method");
-        ns->u.f.inheritedFunctionType = checkFunction(fs->u.f.typ);
+        ns->u.f.inheritedFunctionType = isRevisedGenericFunction(fs->u.f.typ)
+            ? fs->u.f.typ : checkFunction(fs->u.f.typ);
         fs->u.f.inherited = 0;  // Now it is overridden
         fs->u.f.code = newStatement(nullStatement);
     }

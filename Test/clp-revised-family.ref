@@ -1,0 +1,10 @@
+parse ok, starting execution
+child helen
+child castor
+child pollux
+restored 3
+grandchild hermione
+grandfather zeus
+reverse restored
+
+execution ended normally

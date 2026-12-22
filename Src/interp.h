@@ -250,6 +250,7 @@ struct expressionRecord* generateFunctionCall
     int
 );
 
+struct expressionRecord* generateTypedMember(struct symbolTableRecord*, struct expressionRecord*, char*, struct list*, struct list*, int);
 struct expressionRecord* generateMemberCall(struct symbolTableRecord*, struct expressionRecord*, char*, struct list*, int);
 struct expressionRecord* generateBinaryOperatorStatement(struct symbolTableRecord*, char*, struct expressionRecord*, struct expressionRecord*);
 

@@ -1,0 +1,97 @@
+include "std.led";
+
+// A generic class method and an independently quantified virtual method
+// share the same slots after specialization and overriding.
+type Box := class:(X)
+    datum:X;
+shared
+    get:method()->X;
+    pick:method choose:(T)(T,X)->T;
+    change:method alter:(T)(var T,T);
+    fromInt:method select:(T < integer)(T)->T;
+    fromString:method select:(T < string)(T)->T;
+    numberCase:method chooseBy:(T)(T,integer)->T;
+    textCase:method chooseBy:(T)(T,string)->T;
+end;
+    TextBox := class of Box:(string)
+    shared
+        get:method()->string;
+        pick:method:(U)(U,object)->U;
+        change:method:(U)(var U,U);
+    end;
+    Child := class:(Y) of Box:(Y)
+    shared
+        get:method()->Y;
+        pick:method:(U)(U,Y)->U;
+    end;
+
+var base:Box:(string);
+    child:TextBox;
+    ints:Child:(integer);
+    intBase:Box:(integer);
+    f:function:(T)(T)->T;
+    mono:function(integer)->integer;
+    saved:function(integer,string)->integer;
+    setValue:function:(T)(var T,T);
+    chooseValue:function:(T)(var T,T,T)->boolean;
+    i,n:integer;
+    s:string;
+
+method Box.get()->X;
+begin return datum; end;
+method Box.pick:(T)(x:T; ignored:X)->T;
+begin return x; end;
+method Box.change:(T)(var x:T; y:T);
+begin x:=y; end;
+method Box.fromInt:(T < integer)(x:T)->T;
+begin return x; end;
+method Box.fromString:(T < string)(x:T)->T;
+begin return x; end;
+method Box.numberCase:(T)(x:T; ignored:integer)->T;
+begin n:=n+1; return x; end;
+method Box.textCase:(T)(x:T; ignored:string)->T;
+begin n:=n+2; return x; end;
+method TextBox.get()->string;
+begin return datum+"!"; end;
+method TextBox.pick:(U)(x:U; ignored:object)->U;
+begin n:=n+1; return x; end;
+method TextBox.change:(U)(var x:U; y:U);
+begin n:=n+10; x:=y; end;
+method Child.get()->Y;
+begin return datum; end;
+method Child.pick:(U)(x:U; ignored:Y)->U;
+begin n:=n+100; return x; end;
+
+function capture(k:integer)->function:(T)(T)->T;
+begin
+    return function:(U)(x:U)->U
+    begin n:=n+k; return x; end;
+end;
+
+begin
+    child:=TextBox("text"); base:=child;
+    ints:=Child:(integer)(42); intBase:=ints;
+    n:=0;
+    f:=capture(3);
+    print(f:(string)("closure")+" "+f:(integer)(5)+"\n");
+    mono:=f:(integer);
+    print("mono "+mono(9)+"\n");
+    print("dispatch "+base.get()+" "+base.choose:(integer)(7,"x")+" "+intBase.choose:(string)("ok",1)+"\n");
+    saved:=base.choose:(integer);
+    print("saved "+saved(8,"x")+"\n");
+    base.alter:(string)(s,"changed");
+    print("ref "+s+"\n");
+    print("overloads "+base.select:(integer)(11)+" "+base.select:(string)("eleven")+"\n");
+    print("value overloads "+base.chooseBy:(string)("number",1)+" "+base.chooseBy:(string)("text","x")+"\n");
+    setValue:=function:(T)(var x:T; y:T); begin x:=y; end;
+    setValue:(integer)(i,21);
+    chooseValue:=function:(T)(var x:T; a,b:T)->boolean begin return x <- a | x <- b; end;
+    for chooseValue:(integer)(i,31,41) do print("alternative "+i+"\n");
+    print("restored "+i+"\n");
+    for i:=1 to 200 do begin
+        child:=TextBox("new");
+        f:=capture(0);
+        s:=f:(string)("gc");
+    end;
+    print("gc "+saved(12,"x")+" "+mono(13)+" "+n+"\n");
+end;

@@ -112,6 +112,10 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-reduce.ref clp-revised-reduce.log
 	@$(LC) --clp -m 3000 clp-revised-aliases.led > clp-revised-aliases.log
 	@diff --ignore-space-change clp-revised-aliases.ref clp-revised-aliases.log
+	@$(LC) --clp -m 3000 clp-revised-polymorphism.led > clp-revised-polymorphism.log
+	@diff --ignore-space-change clp-revised-polymorphism.ref clp-revised-polymorphism.log
+	@$(LC) --clp -m 5000 clp-revised-family.led > clp-revised-family.log
+	@diff --ignore-space-change clp-revised-family.ref clp-revised-family.log
 	@sh ./clp-errors.sh $(LC)
 	@sh ./clp-array-errors.sh $(LC)
 
@@ -170,6 +174,16 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-aliases-stress.log > clp-revised-aliases-stress-result.log
 	@grep -Ev '^$$' clp-revised-aliases.ref > clp-revised-aliases-stress-expected.log
 	@diff --ignore-space-change clp-revised-aliases-stress-expected.log clp-revised-aliases-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-revised-polymorphism.led > clp-revised-polymorphism-stress.log
+	@grep -q '^finished gc$$' clp-revised-polymorphism-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-polymorphism-stress.log > clp-revised-polymorphism-stress-result.log
+	@grep -Ev '^$$' clp-revised-polymorphism.ref > clp-revised-polymorphism-stress-expected.log
+	@diff --ignore-space-change clp-revised-polymorphism-stress-expected.log clp-revised-polymorphism-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 5000 clp-revised-family.led > clp-revised-family-stress.log
+	@grep -q '^finished gc$$' clp-revised-family-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-family-stress.log > clp-revised-family-stress-result.log
+	@grep -Ev '^$$' clp-revised-family.ref > clp-revised-family-stress-expected.log
+	@diff --ignore-space-change clp-revised-family-stress-expected.log clp-revised-family-stress-result.log
 	@echo "GC stress: `grep -c '^finished gc$$' $(GC_LOG)` completed collections; PASS ($(GC_LOG))"
 
 TOCLEAN = log amd64.log gc-opt.log gc-debug.log gc-sanitize.log
@@ -268,6 +282,16 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-aliases-stress.log > clp-revised-aliases-stress-result.log
 	@grep -Ev '^$$' clp-revised-aliases.ref > clp-revised-aliases-stress-expected.log
 	@diff --ignore-space-change clp-revised-aliases-stress-expected.log clp-revised-aliases-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 3000 clp-revised-polymorphism.led > clp-revised-polymorphism-stress.log
+	@grep -q '^finished gc$$' clp-revised-polymorphism-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-polymorphism-stress.log > clp-revised-polymorphism-stress-result.log
+	@grep -Ev '^$$' clp-revised-polymorphism.ref > clp-revised-polymorphism-stress-expected.log
+	@diff --ignore-space-change clp-revised-polymorphism-stress-expected.log clp-revised-polymorphism-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 5000 clp-revised-family.led > clp-revised-family-stress.log
+	@grep -q '^finished gc$$' clp-revised-family-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-family-stress.log > clp-revised-family-stress-result.log
+	@grep -Ev '^$$' clp-revised-family.ref > clp-revised-family-stress-expected.log
+	@diff --ignore-space-change clp-revised-family-stress-expected.log clp-revised-family-stress-result.log
 	@echo "Native C regression and GC stress: PASS"
 
 TOCLEAN += native-semantics.log native-gc.log numeric.log native-unbox.log native-locals.log native-calls.log native-calls-gc.log native-arrays.log native-arrays-gc.log
@@ -296,3 +320,5 @@ TOCLEAN += clp-revised-shared.log clp-revised-shared-stress.log clp-revised-shar
 TOCLEAN += clp-revised-generics.log clp-revised-generics-stress.log clp-revised-generics-stress-expected.log clp-revised-generics-stress-result.log
 TOCLEAN += clp-revised-reduce.log clp-revised-reduce-stress.log clp-revised-reduce-stress-expected.log clp-revised-reduce-stress-result.log
 TOCLEAN += clp-revised-aliases.log clp-revised-aliases-stress.log clp-revised-aliases-stress-expected.log clp-revised-aliases-stress-result.log
+TOCLEAN += clp-revised-polymorphism.log clp-revised-polymorphism-stress.log clp-revised-polymorphism-stress-expected.log clp-revised-polymorphism-stress-result.log
+TOCLEAN += clp-revised-family.log clp-revised-family-stress.log clp-revised-family-stress-expected.log clp-revised-family-stress-result.log

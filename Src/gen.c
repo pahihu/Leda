@@ -914,12 +914,13 @@ static int argumentsCanMatch( struct typeRecord* t, struct list* args)
 /* Resolve an alias against the statically visible method table. The
    selected expression still uses the original virtual slot at runtime. */
 static struct expressionRecord* aliasMethod(struct expressionRecord* base,
-    struct typeRecord* t, char* name, struct list* args, int* present)
+    struct typeRecord* t, char* name, struct list* args, int* present,
+    struct list* types, int selection)
 {
     if (!t) return 0;
     if (t->ttyp == constantType || t->ttyp == genericParameterType ||
         t->ttyp == unresolvedType)
-        return aliasMethod(base, t->u.u.baseType, name, args, present);
+        return aliasMethod(base, t->u.u.baseType, name, args, present, types, selection);
     struct typeRecord* applied = t->ttyp == appliedType ? t : 0;
     struct typeRecord* cls = applied ? t->u.r.baseType : t;
     if (cls->ttyp != classType || !cls->u.c.revisedClass) return 0;
@@ -931,7 +932,12 @@ static struct expressionRecord* aliasMethod(struct expressionRecord* base,
             strcmp(m->u.f.alias, name)) continue;
         *present = 1;
         struct typeRecord* sig = fixResolvedType(m->u.f.typ, applied);
-        if (!argumentsCanMatch(sig, args)) continue;
+        if (types)
+        {
+            if (!revisedFunctionAcceptsTypes(sig, types)) continue;
+            sig = checkQualifications(sig, types);
+        }
+        if (!selection && !argumentsCanMatch(sig, args)) continue;
         if (chosen) yyserror("ambiguous method alias: %s", name);
         chosen = newExpression(makeMethodContext);
         chosen->u.o.base = base;
@@ -949,11 +955,40 @@ struct expressionRecord* generateMemberCall(struct symbolTableRecord* syms,
     if (!e && clpSource())
     {
         int present = 0;
-        e = aliasMethod(receiver, receiver->resultType, name, args, &present);
+        e = aliasMethod(receiver, receiver->resultType, name, args, &present, 0, 0);
         if (!e && present) yyserror("no matching method alias: %s", name);
     }
     if (!e) yyserror("unknown field name used: %s", name);
     return generateFunctionCall(syms, e, args, isFun);
+}
+
+/* A typed member call selects an overload only after specializing its
+   method parameters; the resulting closure still uses the virtual slot.
+   Named members retain priority over aliases. */
+struct expressionRecord* generateTypedMember(struct symbolTableRecord* syms,
+    struct expressionRecord* receiver, char* name, struct list* types,
+    struct list* args, int isFun)
+{
+    struct expressionRecord* e = lookupField(receiver, receiver->resultType, name);
+    if (e)
+    {
+        struct typeRecord* t = e->resultType;
+        if (t->ttyp == constantType && isRevisedGenericFunction(t->u.u.baseType))
+            t = t->u.u.baseType;
+        int generic = isRevisedGenericFunction(t);
+        e->resultType = checkQualifications(t, types);
+        if (generic) e->resultType = newConstantType(e->resultType);
+    }
+    else if (clpSource())
+    {
+        int present = 0;
+        e = aliasMethod(receiver, receiver->resultType, name, args, &present,
+                        types, isFun < 0);
+        if (!e && present) yyserror("no matching method alias: %s", name);
+        if (e) e->resultType = newConstantType(e->resultType);
+    }
+    if (!e) yyserror("unknown field name used: %s", name);
+    return isFun < 0 ? e : generateFunctionCall(syms, e, args, isFun);
 }
 
 /* Constructor calls use a private activation, not a temporary in the
@@ -1081,7 +1116,7 @@ struct expressionRecord* generateFunctionCall
                 if (!argumentsCanMatch(initializer->resultType, args))
                     initializer = 0;
             }
-            if (!initializer) initializer = aliasMethod(instance, result, "new", args, &present);
+            if (!initializer) initializer = aliasMethod(instance, result, "new", args, &present, 0, 0);
             if (present && !initializer) yyerror("no matching constructor method");
             if (initializer)
             {
@@ -1431,7 +1466,7 @@ static struct expressionRecord* generateBinaryOperatorMode
         if (!e && clpSource())
         {
             int present = 0;
-            e = aliasMethod(left, left->resultType, name, args, &present);
+            e = aliasMethod(left, left->resultType, name, args, &present, 0, 0);
             if (e) return generateFunctionCall(syms, e, args, isFun);
         }
     }
@@ -1506,7 +1541,7 @@ struct expressionRecord* generateUnaryOperator
         if (!e && clpSource())
         {
             int present = 0;
-            e = aliasMethod(arg, arg->resultType, name, 0, &present);
+            e = aliasMethod(arg, arg->resultType, name, 0, &present, 0, 0);
             if (e) return generateFunctionCall(syms, e, 0, 1);
         }
     }

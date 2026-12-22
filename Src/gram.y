@@ -27,8 +27,8 @@
 %token LEFTPAREN RIGHTPAREN LEFTBRACK RIGHTBRACK RANGEkw INDEX_MODE QUALIFY_MODE
 %token BOUND_ID
 %nonassoc TYPE_NAME
-%nonassoc TYPEAPPLY
 %nonassoc MEMBER_NAME
+%nonassoc TYPEAPPLY
 %nonassoc LEFTPAREN
 
 %{
@@ -93,9 +93,6 @@ static void declareMethodType(struct list* names, struct typeRecord* declared, c
     for (names = reverse(names); names; names = names->next)
     {
         struct symbolRecord* prior = lookupLocal(syms, names->value);
-        if (prior && prior->styp == functionSymbol && prior->u.f.inherited &&
-            prior->u.f.genericDependent)
-            yyerror("cannot override a type-parameter-dependent method");
         char* inheritedAlias = prior && prior->styp == functionSymbol ? prior->u.f.alias : 0;
         if (inheritedAlias && alias && strcmp(inheritedAlias, alias))
             yyerror("cannot change inherited method alias");
@@ -106,8 +103,7 @@ static void declareMethodType(struct list* names, struct typeRecord* declared, c
         struct symbolTableRecord* m = addFunctionSymbol(syms, names->value, 0);
         m->u.f.theFunctionSymbol->u.f.alias = effectiveAlias;
         if (m->u.f.inheritedFunctionType &&
-            (!typeConformable(declared, m->u.f.inheritedFunctionType) ||
-             !typeConformable(m->u.f.inheritedFunctionType, declared)))
+            !revisedMethodOverride(m->u.f.inheritedFunctionType, declared))
             yyerror("incompatible revised method override");
         m->u.f.theFunctionSymbol->u.f.typ = declared;
         m->u.f.theFunctionSymbol->u.f.genericDependent = usesGenericParameter(declared);
@@ -289,7 +285,7 @@ int yylex (void);
 %type <l> typeArguments valueArguments revisedTypeParameters revisedTypeParameter
 %type <r> RCONSTANT
 %type <s> body
-%type <t> type optReturnType returnType genericMethodPrefix genericFunctionTypePrefix
+%type <t> type optReturnType returnType genericMethodPrefix genericFunctionTypePrefix functionExpressionHead
 %type <y> classStart classQualifications classheading revisedClassStart revisedClassHeading revisedClassQualifications
 %type <sp> statement statements nonReturnStatement nonReturnStatements
 
@@ -468,6 +464,10 @@ revisedSharedMember:
         { declareMethodType($1, newFunctionType($5, predicateType($6)), $4); }
     | idlist COLON genericMethodPrefix opttypelist optReturnType SEMI
         { declareMethodType($1, finishGenericSignature($3, $4, $5), 0); }
+    | idlist COLON METHODkw ID TYPEAPPLY revisedTypeParameters RIGHTPAREN
+        { $<t>$ = genericSignature($6); }
+      opttypelist optReturnType SEMI
+        { declareMethodType($1, finishGenericSignature($<t>8, $9, $10), $4); }
     | idlist COLON type SEMI
         {
             for (struct list* p = reverse($1); p; p = p->next)
@@ -1054,6 +1054,8 @@ procedureCall:
         {$$ = generateFunctionCall(syms, $1, $3, 0); }
     | functionCall PERIOD ID LEFTPAREN optexpressionList RIGHTPAREN
         { $$ = generateMemberCall(syms, $1, $3, $5, 0); }
+    | functionCall PERIOD ID TYPEAPPLY typelist RIGHTPAREN LEFTPAREN optexpressionList RIGHTPAREN
+        { $$ = generateTypedMember(syms, $1, $3, $5, $8, 0); }
     | CFUNCTIONkw ID LEFTPAREN optexpressionList RIGHTPAREN
         {$$ = generateCFunctionCall($2, $4, 0);}
     ;
@@ -1072,6 +1074,10 @@ functionCall:
         {$$ = generateFunctionCall(syms, $1, $3, 1); }
     | functionCall PERIOD ID LEFTPAREN optexpressionList RIGHTPAREN
         { $$ = generateMemberCall(syms, $1, $3, $5, 1); }
+    | functionCall PERIOD ID TYPEAPPLY typelist RIGHTPAREN LEFTPAREN optexpressionList RIGHTPAREN
+        { $$ = generateTypedMember(syms, $1, $3, $5, $8, 1); }
+    | functionCall PERIOD ID TYPEAPPLY typelist RIGHTPAREN %prec MEMBER_NAME
+        { $$ = generateTypedMember(syms, $1, $3, $5, 0, -1); }
     | functionCall TYPEAPPLY typelist RIGHTPAREN
         {
             $$ = $1;
@@ -1102,7 +1108,7 @@ basicExpression:
             $$ = newExpression(makeClosure);
             $$->u.l.context = newExpression(getCurrentContext);
             $$->u.l.code = genBody(syms, $3);
-            $$->resultType = syms->definingType;
+            $$->resultType = $1;
             syms = syms->surroundingContext;
         }
     | LEFTBRACK expressionList RIGHTBRACK
@@ -1139,8 +1145,25 @@ reference:
     ;
 
 functionExpressionHead:
-    FUNCTIONkw valueArguments optReturnType SEMI
-        {syms = generateFunctionExpression(syms, $2, predicateType($3));}
+    FUNCTIONkw valueArguments optReturnType anonymousSeparator
+        {
+            syms = generateFunctionExpression(syms, $2, predicateType($3));
+            $$ = syms->definingType;
+        }
+    | genericFunctionTypePrefix valueArguments optReturnType anonymousSeparator
+        {
+            $$ = $1;
+            syms->definingType = $1->u.q.baseType;
+            syms->definingType->u.f.revisedSignature = 1;
+            addFunctionArguments(syms, $2, $3);
+        }
+    ;
+
+/* The revised paper omits the semicolon before an anonymous body. */
+anonymousSeparator:
+    SEMI
+    | /* empty */
+        { if (!clpSource()) yyerror("anonymous function header requires semicolon"); }
     ;
 
 %%

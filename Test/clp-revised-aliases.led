@@ -75,7 +75,7 @@ begin
     else data:=Link:(X)(d);
 end;
 method List.append(lst:List:(X));
-begin lst.onEach(function(d:X); begin self + d; end); end;
+begin lst.onEach(function(d:X) begin self + d; end); end;
 method List.onEach(fn:function(X));
 begin if defined(data) then data.onEach(fn); end;
 method List.reduce:(Z)(ident:Z; fn:function(Z,X)->Z)->Z;

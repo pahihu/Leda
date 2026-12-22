@@ -476,8 +476,9 @@ end;
   with the class parameters in scope, not repeated for each application.
 - All applications use the same runtime class table and boxed method
   implementation. Type-independent shared variables are common to all
-  applications; shared variables depending on a type parameter and
-  overrides of type-parameter-dependent methods are rejected.
+  applications; shared variables depending on a type parameter are
+  rejected. Type-parameter-dependent methods may be overridden after
+  specializing the inherited signature (see below).
 - The legacy bracket-based generic library retains its original
   compatibility rules. Revised applied types and revised formal
   parameters cannot be supplied to legacy generic templates. Raw
@@ -528,8 +529,31 @@ inherited parameterized methods, polymorphic higher-order arguments,
 recursion, reference arguments, backtracking and escaped closures
 under forced collection.
 
-Anonymous parameterized functions, bounds depending on other type
-parameters, and overriding polymorphic methods are not yet supported.
+Anonymous functions may also declare type parameters. The header's
+semicolon is optional in CLP mode, as in the paper:
+
+#+begin_src leda
+var id:function:(T)(T)->T;
+begin
+    id:=function:(U)(x:U)->U begin return x; end;
+    print(id:(integer)(42));
+end;
+#+end_src
+
+The closure can capture surrounding variables and class/function type
+parameters, and can be passed or returned just like a named function.
+Applications remain explicit and read-only.
+
+A revised subclass may override a method whose signature depends on its
+class parameters, or a method with its own type parameters. Compare
+against the inherited signature after replacing the parent's class
+parameters. Method parameters are alpha-renamed; their count and bounds
+must match. The replacement accepts contravariant value/name arguments,
+invariant reference arguments, and a covariant result, retaining the
+inherited virtual slot, alias and Boolean/relational calling convention.
+Erasing a method's own quantifiers or narrowing its accepted types is
+rejected. Legacy class syntax still cannot override a generic-dependent
+method. Bounds depending on other type parameters remain unsupported.
 
 ** Overloaded method aliases and constructors
 
@@ -572,10 +596,17 @@ end;
 - Classes without initializers retain the original revised default
   constructor (zero arguments or one argument per instance field).
   Ambiguous overloads, missing constructor overloads, and constructor
-  methods returning a value are diagnosed. Generic method aliases,
-  selecting an alias rather than its declared member as a first-class
-  closure, implicit-receiver alias calls, and most-specific overload
-  ranking are not implemented.
+  methods returning a value are diagnosed.
+- Parameterized methods may declare aliases, e.g.
+  =fold:method reduce:(Z)(Z,function(Z,X)->Z)->Z;=.
+  =lst.reduce:(integer)(0,integer.plus)= filters overloads by type
+  parameter count, bounds and specialized argument signature. A
+  specialized closure may be selected using =lst.reduce:(integer)=
+  if exactly one alias matches the type arguments. As with ordinary
+  aliases, a real member name takes precedence and ambiguous matches
+  are rejected. There is no implicit type inference for operators,
+  no generic constructors, no implicit-receiver alias lookup, and no
+  most-specific overload ranking.
 - =clp-revised-aliases.led= adapts the CLEDA List examples with
   =method new=, =method plus=, operator statements and =lst.plus(x)=.
   It adds an explicit one-argument Link initializer rather than
@@ -584,18 +615,35 @@ end;
   It also checks inherited alias dispatch, argument storage forms,
   independently initialized arrays and collection.
 
+* Additional paper examples and polymorphism checks
+
+=clp-revised-polymorphism.led= checks anonymous parameterized closures,
+captured state surviving collection, explicit generic alias overloads,
+specialized method closures, reference arguments, and virtual dispatch
+through applied parent types, including a contravariant override.
+
+=clp-revised-family.led= adapts the seven family facts and mother,
+father and grandfather inference rules in figures 8–10. It checks
+forward and reverse queries with restored variable bindings. The
+original PROLOG clauses and historical LEDA =suspend= syntax are
+expressed using current CLEDA goals and reversible assignment, not a
+second parser. Existing tests also cover the paper's map coloring,
+N-Queens, interval and age examples. The historical library API and
+examples are not claimed to be source-identical.
+
 * Compatibility limits
 
 This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
-Anonymous parameterized functions, generic method aliases,
+Implicit-receiver aliases, ordinary alias closure selection,
 instance method-valued declarations,
 local enumerations and
 local revised classes, enum arithmetic and enum for loops remain
-unsupported. Revised method overriding currently requires matching
-signatures rather than the full variance rules. Existing library names
+unsupported. Revised polymorphic method overrides require matching
+quantifier bounds; dependent bounds and legacy generic overriding are
+not supported. Existing library names
 are retained. It does not import the
 historical CLEDA distribution's library. Boolean-returning overrides
 of legacy deterministic Boolean methods retain the inherited Boolean ABI

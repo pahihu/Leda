@@ -1,0 +1,50 @@
+include "std.led";
+
+// Adapt the family facts and inference rules in CLEDA figures 8–10
+// to this dialect's Boolean goals and reversible reference bindings.
+type Person := (helen, leda, zeus, hermione, menelaus,
+    castor, tyndareus, pollux, aeneas, aphrodite, anchises,
+    telemachus, penelope, odysseus, hercules, alcmene);
+var who, relative:Person;
+    count:integer;
+
+function bind(var x:Person; value:Person)->boolean;
+begin
+    if defined(x) then return x=value;
+    return x <- value;
+end;
+function fact(var kid,mom,dad:Person; k,m,d:Person)->boolean;
+begin return bind(kid,k) & bind(mom,m) & bind(dad,d); end;
+function child(var kid,mom,dad:Person)->boolean;
+begin
+    return fact(kid,mom,dad,helen,leda,zeus)
+         | fact(kid,mom,dad,hermione,helen,menelaus)
+         | fact(kid,mom,dad,castor,leda,tyndareus)
+         | fact(kid,mom,dad,pollux,leda,zeus)
+         | fact(kid,mom,dad,aeneas,aphrodite,anchises)
+         | fact(kid,mom,dad,telemachus,penelope,odysseus)
+         | fact(kid,mom,dad,hercules,alcmene,zeus);
+end;
+function mother(var mom,kid:Person)->boolean;
+var dad:Person;
+begin return child(kid,mom,dad); end;
+function father(var dad,kid:Person)->boolean;
+var mom:Person;
+begin return child(kid,mom,dad); end;
+function grandfather(var gf,kid:Person)->boolean;
+var parent:Person;
+begin return (father(gf,parent) & father(parent,kid))
+           | (father(gf,parent) & mother(parent,kid)); end;
+begin
+    relative:=leda;
+    count:=0;
+    for mother(relative,who) do begin
+        print("child "+who+"\n"); count:=count+1;
+    end;
+    if ~defined(who) then print("restored "+count+"\n");
+    relative:=zeus;
+    for grandfather(relative,who) do print("grandchild "+who+"\n");
+    relative:=NIL; who:=hermione;
+    for grandfather(relative,who) do print("grandfather "+relative+"\n");
+    if ~defined(relative) & who=hermione then print("reverse restored\n");
+end;

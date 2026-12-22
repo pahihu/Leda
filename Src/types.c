@@ -73,6 +73,25 @@ int isRevisedGenericFunction(struct typeRecord* t)
         t->u.q.qualifiers && ((struct typeRecord*)t->u.q.qualifiers->value)->ttyp == genericParameterType;
 }
 
+/* Probe overloads without issuing a diagnostic for a rejected candidate. */
+int revisedFunctionAcceptsTypes(struct typeRecord* qt, struct list* args)
+{
+    if (!isRevisedGenericFunction(qt) || length(qt->u.q.qualifiers) != length(args))
+        return 0;
+    struct list* p = qt->u.q.qualifiers;
+    for (; p; p = p->next, args = args->next)
+    {
+        struct typeRecord* a = (struct typeRecord*)p->value;
+        struct symbolRecord* s = (struct symbolRecord*)args->value;
+        if (s->u.a.form != byValue ||
+            (s->u.a.typ->ttyp != classType && s->u.a.typ->ttyp != appliedType &&
+             s->u.a.typ->ttyp != genericParameterType) ||
+            !typeConformable(a->u.u.baseType, s->u.a.typ))
+            return 0;
+    }
+    return 1;
+}
+
 struct typeRecord* checkQualifications
 (
     struct typeRecord* qt,
@@ -493,6 +512,74 @@ static int functionTypeConformable
 }
 
 
+/* Alpha-rename the candidate's quantifiers to the expected signature.
+   Bounds must match; never erase the type parameters when overriding. */
+static struct typeRecord* alignGenericSignature(struct typeRecord* a, struct typeRecord* b)
+{
+    if (!isRevisedGenericFunction(a) || !isRevisedGenericFunction(b)) return 0;
+    struct list* p = a->u.q.qualifiers;
+    struct list* q = b->u.q.qualifiers;
+    struct list* args = 0;
+    for (; p && q; p = p->next, q = q->next)
+    {
+        struct typeRecord* x = (struct typeRecord*)p->value;
+        struct typeRecord* y = (struct typeRecord*)q->value;
+        if (!typeConformable(x->u.u.baseType, y->u.u.baseType) ||
+            !typeConformable(y->u.u.baseType, x->u.u.baseType)) return 0;
+        args = newTypelist(x, byValue, args);
+    }
+    if (p || q) return 0;
+    struct typeRecord map;
+    map.ttyp = appliedType;
+    map.u.r.patterns = b->u.q.qualifiers;
+    map.u.r.replacements = reverse(args);
+    return substitute(b->u.q.baseType, &map);
+}
+
+/* Check nested callbacks with revised variance, not the legacy
+   covariant-argument rule. Identical types also terminate recursive
+   standard-library signatures without expanding them. */
+static int revisedOverrideType(struct typeRecord* expected, struct typeRecord* replacement)
+{
+    if (expected == replacement) return 1;
+    if (expected && replacement &&
+        (expected->ttyp == functionType || isRevisedGenericFunction(expected)) &&
+        (replacement->ttyp == functionType || isRevisedGenericFunction(replacement)))
+        return revisedMethodOverride(expected, replacement);
+    return typeConformable(expected, replacement);
+}
+
+/* The inherited slot has the caller's signature. The replacement accepts
+   at least those value/name arguments and returns a conformable result.
+   Keep the reference ABI and deterministic/relational Boolean ABI exact. */
+int revisedMethodOverride(struct typeRecord* expected, struct typeRecord* replacement)
+{
+    if (isRevisedGenericFunction(expected) || isRevisedGenericFunction(replacement))
+    {
+        replacement = alignGenericSignature(expected, replacement);
+        if (!replacement) return 0;
+        expected = expected->u.q.baseType;
+    }
+    if (expected->ttyp != functionType || replacement->ttyp != functionType) return 0;
+    struct typeRecord* a = expected->u.f.returnType;
+    struct typeRecord* b = replacement->u.f.returnType;
+    if ((a == booleanType) != (b == booleanType) ||
+        (a == relationType) != (b == relationType) ||
+        !revisedOverrideType(a, b)) return 0;
+    struct list* p = expected->u.f.argumentTypes;
+    struct list* q = replacement->u.f.argumentTypes;
+    for (; p && q; p = p->next, q = q->next)
+    {
+        struct symbolRecord* x = (struct symbolRecord*)p->value;
+        struct symbolRecord* y = (struct symbolRecord*)q->value;
+        if (x->u.a.form != y->u.a.form ||
+            !revisedOverrideType(y->u.a.typ, x->u.a.typ) ||
+            (x->u.a.form == byReference && !revisedOverrideType(x->u.a.typ, y->u.a.typ)))
+            return 0;
+    }
+    return !p && !q;
+}
+
 int typeConformable(struct typeRecord* a, struct typeRecord* b)
 {
     if (a == b) return 1;
@@ -505,29 +592,11 @@ int typeConformable(struct typeRecord* a, struct typeRecord* b)
         return typeConformable(a, b->u.u.baseType);
     }
 
-    /* Polymorphic closures must preserve their quantifiers. Compare
-       independently named formals by position, then compare signatures. */
+    /* Polymorphic closure assignments preserve quantifiers and signatures. */
     if (isRevisedGenericFunction(a) || isRevisedGenericFunction(b))
     {
-        if (!isRevisedGenericFunction(a) || !isRevisedGenericFunction(b)) return 0;
-        struct list* p = a->u.q.qualifiers;
-        struct list* q = b->u.q.qualifiers;
-        struct list* args = 0;
-        for (; p && q; p = p->next, q = q->next)
-        {
-            struct typeRecord* x = (struct typeRecord*)p->value;
-            struct typeRecord* y = (struct typeRecord*)q->value;
-            if (!typeConformable(x->u.u.baseType, y->u.u.baseType) ||
-                !typeConformable(y->u.u.baseType, x->u.u.baseType)) return 0;
-            args = newTypelist(x, byValue, args);
-        }
-        if (p || q) return 0;
-        struct typeRecord map;
-        map.ttyp = appliedType;
-        map.u.r.patterns = b->u.q.qualifiers;
-        map.u.r.replacements = reverse(args);
-        struct typeRecord* sig = substitute(b->u.q.baseType, &map);
-        return typeConformable(a->u.q.baseType, sig) &&
+        struct typeRecord* sig = alignGenericSignature(a, b);
+        return sig && typeConformable(a->u.q.baseType, sig) &&
                typeConformable(sig, a->u.q.baseType);
     }
 

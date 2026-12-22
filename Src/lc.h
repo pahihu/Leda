@@ -285,6 +285,7 @@ struct typeRecord* newQualifiedType
 );
 
 int isRevisedGenericFunction(struct typeRecord*);
+int revisedFunctionAcceptsTypes(struct typeRecord*, struct list*);
 struct typeRecord* newRevisedQualifiedType(struct symbolTableRecord*, struct list*, struct typeRecord*);
 
 struct typeRecord* fixResolvedType(struct typeRecord*, struct typeRecord*);
@@ -382,6 +383,7 @@ void fillInParent
 );
 
 int typeConformable(struct typeRecord* a, struct typeRecord* b);
+int revisedMethodOverride(struct typeRecord*, struct typeRecord*);
 
 int length(struct list* p);
 

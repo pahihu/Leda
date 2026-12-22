@@ -1,0 +1,14 @@
+parse ok, starting execution
+closure 5
+mono 9
+dispatch text! 7 ok
+saved 8
+ref changed
+overloads 11 eleven
+value overloads number text
+alternative 31
+alternative 41
+restored 21
+gc 12 13 128
+
+execution ended normally

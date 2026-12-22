@@ -37,7 +37,7 @@ method List.onEach(fn:function(X));
 begin if defined(data) then data.onEach(fn); end;
 method List.reduce:(Z)(ident:Z; fn:function(Z,X)->Z)->Z;
 begin
-    onEach(function(d:X); begin ident:=fn(ident,d); end);
+    onEach(function(d:X) begin ident:=fn(ident,d); end);
     return ident;
 end;
 method List.identity:(N < integer)(x:N)->N;
