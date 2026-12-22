@@ -136,22 +136,36 @@ static void beginMethod(char* cls, char* name)
     m->u.f.typ = sig;
 }
 
+/* Parse each bound with earlier formals in scope, then move the
+   already-created formal identities into the real declaration scope. */
+static struct list* parsedRevisedParameter(char* name, struct typeRecord* bound)
+{
+    if (lookupLocal(syms, name)) yyerror("duplicate type parameter");
+    struct typeRecord* formal = newTypeRecord(genericParameterType);
+    formal->u.u.baseType = bound;
+    struct symbolRecord* sym = newSymbolRecord(name, typeSymbol);
+    sym->u.t.typ = formal;
+    addNewSymbol(syms, sym);
+    return newList((char*)newArgument(name, formal, byValue), 0);
+}
+
 static void bindMethodParameters(struct list* args)
 {
     struct typeRecord* sig = syms->u.f.theFunctionSymbol->u.f.typ;
     if (!isRevisedGenericFunction(sig) || length(sig->u.q.qualifiers) != length(args))
         yyerror("method type parameters do not match declaration");
+    struct list* formals = 0;
+    for (struct list* p = args; p; p = p->next)
+        formals = newList((char*)((struct argumentRecord*)p->value)->theType, formals);
+    if (!genericBoundsMatch(sig->u.q.qualifiers, reverse(formals)))
+        yyerror("method type parameter bound does not match declaration");
     struct list* p = sig->u.q.qualifiers;
     for (; p; p = p->next, args = args->next)
     {
-        struct typeRecord* t = (struct typeRecord*)p->value;
         struct argumentRecord* a = (struct argumentRecord*)args->value;
-        if (!typeConformable(t->u.u.baseType, a->theType) ||
-            !typeConformable(a->theType, t->u.u.baseType))
-            yyerror("method type parameter bound does not match declaration");
         if (lookupLocal(syms, a->name)) yyerror("duplicate type parameter");
         struct symbolRecord* sym = newSymbolRecord(a->name, typeSymbol);
-        sym->u.t.typ = t;
+        sym->u.t.typ = (struct typeRecord*)p->value;
         addNewSymbol(syms, sym);
     }
 }
@@ -275,7 +289,7 @@ int yylex (void);
 %type <integer> ICONSTANT arrayBound
 %type <l> idlist typelist opttypelist
 %type <l> argumentList optexpressionList expressionList
-%type <l> typeArguments valueArguments revisedTypeParameters revisedTypeParameter
+%type <l> typeArguments valueArguments revisedTypeParameters revisedTypeParameter revisedParameters
 %type <r> RCONSTANT
 %type <s> body
 %type <t> type optReturnType returnType genericMethodPrefix genericFunctionTypePrefix functionExpressionHead
@@ -393,11 +407,24 @@ revisedClassStart:
 revisedClassQualifications:
     revisedClassStart
         { $$ = $1; }
-    | revisedClassStart TYPEAPPLY revisedTypeParameters RIGHTPAREN
+    | revisedClassStart revisedParameters
         {
             $$ = $1;
-            $$->u.c.typ = newQualifiedType(syms, $3, $$->u.c.typ);
+            $$->u.c.typ = newQualifiedType(syms, $2, $$->u.c.typ);
         }
+    ;
+
+revisedParameterStart:
+    TYPEAPPLY
+        {
+            if (!clpSource()) yyerror("revised type parameters require --clp");
+            syms = newSymbolTable(functionTable, syms);
+        }
+    ;
+
+revisedParameters:
+    revisedParameterStart revisedTypeParameters RIGHTPAREN
+        { $$ = $2; syms = syms->surroundingContext; }
     ;
 
 revisedTypeParameters:
@@ -409,12 +436,13 @@ revisedTypeParameters:
 
 revisedTypeParameter:
     ID
-        { $$ = newList((char*)newArgument($1, objectType, byValue), 0); }
+        { $$ = parsedRevisedParameter($1, objectType); }
     | ID RELATIONALOP type
         {
-            if (strcmp($2, "less") || ($3->ttyp != classType && $3->ttyp != appliedType))
+            if (strcmp($2, "less") || ($3->ttyp != classType && $3->ttyp != appliedType &&
+                                      $3->ttyp != genericParameterType))
                 yyerror("type parameter requires a class bound with <");
-            $$ = newList((char*)newArgument($1, $3, byValue), 0);
+            $$ = parsedRevisedParameter($1, $3);
         }
     ;
 
@@ -457,10 +485,10 @@ revisedSharedMember:
         { declareMethodType($1, newFunctionType($5, predicateType($6)), $4); }
     | idlist COLON genericMethodPrefix opttypelist optReturnType SEMI
         { declareMethodType($1, finishGenericSignature($3, $4, $5), 0); }
-    | idlist COLON METHODkw ID TYPEAPPLY revisedTypeParameters RIGHTPAREN
-        { $<t>$ = genericSignature($6); }
+    | idlist COLON METHODkw ID revisedParameters
+        { $<t>$ = genericSignature($5); }
       opttypelist optReturnType SEMI
-        { declareMethodType($1, finishGenericSignature($<t>8, $9, $10), $4); }
+        { declareMethodType($1, finishGenericSignature($<t>6, $7, $8), $4); }
     | idlist COLON type SEMI
         {
             for (struct list* p = reverse($1); p; p = p->next)
@@ -469,8 +497,8 @@ revisedSharedMember:
     ;
 
 genericMethodPrefix:
-    METHODkw TYPEAPPLY revisedTypeParameters RIGHTPAREN
-        { $$ = genericSignature($3); }
+    METHODkw revisedParameters
+        { $$ = genericSignature($2); }
     ;
 
 methoddeclaration:
@@ -490,8 +518,8 @@ methodDefinitionName:
     methodName
         { if (isRevisedGenericFunction(syms->u.f.theFunctionSymbol->u.f.typ))
               yyerror("method definition requires type parameters"); }
-    | methodName TYPEAPPLY revisedTypeParameters RIGHTPAREN
-        { bindMethodParameters($3); }
+    | methodName revisedParameters
+        { bindMethodParameters($2); }
     ;
 
 methodName:
@@ -533,8 +561,8 @@ type:
     ;
 
 genericFunctionTypePrefix:
-    FUNCTIONkw TYPEAPPLY revisedTypeParameters RIGHTPAREN
-        { $$ = genericSignature($3); }
+    FUNCTIONkw revisedParameters
+        { $$ = genericSignature($2); }
     ;
 
 arrayTypePrefix:
@@ -599,14 +627,14 @@ functionHead:
 functionname:
     FUNCTIONkw ID typeArguments
         { syms = addFunctionSymbol(syms, $2, $3); }
-    | FUNCTIONkw ID TYPEAPPLY revisedTypeParameters RIGHTPAREN
+    | FUNCTIONkw ID revisedParameters
         {
             if (!clpSource()) yyerror("revised type parameters require --clp");
             if (syms->ttype == classTable)
                 yyerror("revised parameterized methods require separate definitions");
             syms = addFunctionSymbol(syms, $2, 0);
             syms->u.f.theFunctionSymbol->u.f.typ =
-                newRevisedQualifiedType(syms, $4, syms->definingType);
+                newRevisedQualifiedType(syms, $3, syms->definingType);
         }
     ;
 

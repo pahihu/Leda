@@ -1,0 +1,96 @@
+include "std.led";
+
+// Earlier type parameters may constrain later parameters, including
+// invariant applications. Captured quantifiers must specialize independently.
+type Box := class:(X)
+    datum:X;
+shared
+    get:method()->X;
+end;
+    TextBox := class of Box:(string)
+    end;
+    Pair := class:(A,B < A)
+        first:A;
+        second:B;
+    end;
+    Reader := class:(X)
+    shared
+        read:method:(T < Box:(X))(T)->X;
+        asBase:method:(A,B < A)(B)->A;
+        closure:method()->function:(T < Box:(X))(T)->X;
+        broad:method select:(T)(object,T)->integer;
+        narrow:method select:(T < Box:(X))(Box:(X),T)->integer;
+    end;
+    TextReader := class of Reader:(string)
+    shared
+        read:method:(U < Box:(string))(U)->string;
+    end;
+    ForwardReader := class:(Y) of Reader:(Y)
+    shared
+        read:method:(V < Box:(Y))(V)->Y;
+    end;
+
+var pair:Pair:(object,string);
+    r:Reader:(string);
+    child:TextReader;
+    fwd:ForwardReader:(integer);
+    rInt:Reader:(integer);
+    b:TextBox;
+    bi:Box:(integer);
+    bs:Box:(string);
+    f:function:(A,B < A)(B)->A;
+    g:function:(Z < Box:(string))(Z)->string;
+    h:function:(Z < Box:(integer))(Z)->integer;
+    unbound:function:(Z < Box:(string))(Reader:(string),Z)->string;
+    i:integer;
+
+method Box.get()->X;
+begin return datum; end;
+method Reader.read:(U < Box:(X))(u:U)->X;
+begin return u.get(); end;
+method Reader.asBase:(C,D < C)(d:D)->C;
+begin return d; end;
+method Reader.closure()->function:(T < Box:(X))(T)->X;
+begin return function:(Z < Box:(X))(z:Z)->X begin return z.get(); end; end;
+method Reader.broad:(T)(ignored:object; x:T)->integer;
+begin return 1; end;
+method Reader.narrow:(U < Box:(X))(ignored:Box:(X); x:U)->integer;
+begin return 2; end;
+method TextReader.read:(T < Box:(string))(t:T)->string;
+begin return t.get()+"!"; end;
+method ForwardReader.read:(U < Box:(Y))(u:U)->Y;
+begin return u.get(); end;
+
+function promote:(A,B < A)(b:B)->A;
+begin return b; end;
+function chain:(A,B < A,C < B)(c:C)->A;
+begin return promote:(A,B)(promote:(B,C)(c)); end;
+function readBox:(X,T < Box:(X))(t:T)->X;
+begin return t.get(); end;
+function viaCallback:(A,B < A)(fn:function:(U,V < U)(V)->U; b:B)->A;
+begin return fn:(A,B)(b); end;
+
+begin
+    pair:=Pair:(object,string)(7,"two");
+    print("pair "+pair.second+"\n");
+    b:=TextBox("text"); bs:=Box:(string)("base"); bi:=Box:(integer)(42);
+    print("chain "+chain:(string,string,string)("chain")+"\n");
+    print("bound "+readBox:(string,TextBox)(b)+" "+readBox:(integer,Box:(integer))(bi)+"\n");
+    f:=promote;
+    print("callback "+viaCallback:(string,string)(f,"yes")+"\n");
+    f:=function:(C,D < C)(d:D)->C begin return d; end;
+    print("anonymous "+f:(string,string)("ok")+"\n");
+    child:=TextReader(); r:=child;
+    fwd:=ForwardReader:(integer)(); rInt:=fwd;
+    print("virtual "+r.read:(TextBox)(b)+" "+rInt.read:(Box:(integer))(bi)+"\n");
+    g:=r.read; h:=rInt.closure();
+    unbound:=Reader:(string).read;
+    print("closures "+g:(TextBox)(b)+" "+h:(Box:(integer))(bi)+" "+unbound:(TextBox)(r,b)+"\n");
+    print("aliases "+r.select:(TextBox)(b,b)+" "+r.select:(integer)(b,7)+"\n");
+    g:=r.closure();
+    for i:=1 to 200 do begin
+        bs:=Box:(string)("tmp");
+        bs:=Box:(string)(g:(Box:(string))(bs));
+    end;
+    print("gc "+g:(TextBox)(b)+" "+h:(Box:(integer))(bi)+"\n");
+end;

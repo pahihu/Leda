@@ -1,0 +1,10 @@
+parse ok, starting execution
+constructor 42
+fallback 0
+dispatch 9 1 2 4
+implicit 9 static 3
+operator 6 5
+lazy 3 2
+gc 200 9
+
+execution ended normally

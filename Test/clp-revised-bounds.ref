@@ -1,0 +1,12 @@
+parse ok, starting execution
+pair two
+chain chain
+bound text 42
+callback yes
+anonymous ok
+virtual text! 42
+closures text! 42 text
+aliases 2 1
+gc text 42
+
+execution ended normally

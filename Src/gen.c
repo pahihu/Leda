@@ -1006,6 +1006,32 @@ static int argumentsCanMatch( struct typeRecord* t, struct list* args)
 }
 
 
+/* Compare only applicable, specialized signatures. A dominates B if
+   each argument has the same storage form and a no-wider accepted type,
+   with at least one strictly narrower type. Reference slots are invariant.
+   The result type and declaration order never break ties. */
+static int moreSpecificAlias(struct typeRecord* a, struct typeRecord* b)
+{
+    struct typeRecord* af = checkFunction(a);
+    struct typeRecord* bf = checkFunction(b);
+    if (!af || !bf || length(af->u.f.argumentTypes) != length(bf->u.f.argumentTypes))
+        return 0;
+    int strict = 0;
+    for (int i = 0; i < length(af->u.f.argumentTypes); ++i)
+    {
+        struct symbolRecord* x = argumentNumber(a, i);
+        struct symbolRecord* y = argumentNumber(b, i);
+        if (x->u.a.form != y->u.a.form ||
+            !typeConformable(y->u.a.typ, x->u.a.typ)) return 0;
+        if (!typeConformable(x->u.a.typ, y->u.a.typ))
+        {
+            if (x->u.a.form == byReference) return 0;
+            strict = 1;
+        }
+    }
+    return strict;
+}
+
 /* Resolve an alias against the statically visible method table. The
    selected expression still uses the original virtual slot at runtime. */
 static struct expressionRecord* aliasMethod(struct expressionRecord* base,
@@ -1021,7 +1047,7 @@ static struct expressionRecord* aliasMethod(struct expressionRecord* base,
     struct typeRecord* applied = instance->ttyp == appliedType ? instance : 0;
     struct typeRecord* cls = applied ? instance->u.r.baseType : instance;
     if (cls->ttyp != classType || !cls->u.c.revisedClass) return 0;
-    struct expressionRecord* chosen = 0;
+    struct list* candidates = 0;
     for (struct list* p = cls->u.c.symbols->u.c.methodTable; p; p = p->next)
     {
         struct symbolRecord* m = (struct symbolRecord*)p->value;
@@ -1036,8 +1062,7 @@ static struct expressionRecord* aliasMethod(struct expressionRecord* base,
             sig = checkQualifications(sig, types);
         }
         if (!selection && !argumentsCanMatch(sig, args)) continue;
-        if (chosen) yyserror("ambiguous method alias: %s", name);
-        chosen = candidate ? candidate : newExpression(makeMethodContext);
+        struct expressionRecord* chosen = candidate ? candidate : newExpression(makeMethodContext);
         if (!candidate)
         {
             chosen->u.o.base = base;
@@ -1045,6 +1070,24 @@ static struct expressionRecord* aliasMethod(struct expressionRecord* base,
             chosen->u.o.symbol = m->name;
         }
         chosen->resultType = sig;
+        candidates = newList((char*)chosen, candidates);
+    }
+    /* Find the unique undominated candidate. Do not reject an early tie:
+       a later candidate may be more specific than both. Selection
+       without value arguments still requires a unique candidate. */
+    struct expressionRecord* chosen = 0;
+    for (struct list* p = candidates; p; p = p->next)
+    {
+        struct expressionRecord* e = (struct expressionRecord*)p->value;
+        struct list* q = candidates;
+        if (!selection)
+            for (; q; q = q->next)
+                if (q != p && moreSpecificAlias(
+                    ((struct expressionRecord*)q->value)->resultType, e->resultType))
+                    break;
+        if (!selection && q) continue;
+        if (chosen) yyserror("ambiguous method alias: %s", name);
+        chosen = e;
     }
     return chosen;
 }

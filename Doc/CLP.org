@@ -462,6 +462,11 @@ end;
   bound =object=. Type arguments must be classes, revised applied
   classes or in-scope type parameters. The bounds are enforced, but
   the unknown formal type is not interchangeable with its bound.
+  Bounds may refer to enclosing formals and earlier parameters in the
+  same list, e.g. =class:(A,B < A)= or =function:(X,T < Box:(X))=.
+  Bounds are checked after substituting all actual type arguments;
+  a value of =B= can be used as =A=, but not the reverse. Self and
+  forward bounds are not introduced by the parameter list.
 - Recursive class members, nested applications, typed constructors,
   member selection, method parameters/results and higher-order
   callbacks retain actual type arguments. Mutable class applications
@@ -553,7 +558,10 @@ invariant reference arguments, and a covariant result, retaining the
 inherited virtual slot, alias and Boolean/relational calling convention.
 Erasing a method's own quantifiers or narrowing its accepted types is
 rejected. Legacy class syntax still cannot override a generic-dependent
-method. Bounds depending on other type parameters remain unsupported.
+method. Dependent method bounds are specialized with the class
+arguments before checking an override or selecting a method. Quantifiers
+are alpha-renamed in nested polymorphic signatures as well; their bounds
+must match after renaming.
 
 ** Overloaded method aliases and constructors
 
@@ -576,8 +584,13 @@ end;
   member first, then for a matching alias if no named member exists.
   The alias can also be called directly: =lst.plus(x)=. Matching is
   performed against its specialized signature, including parameter
-  storage forms. If more than one alias matches, compilation fails
-  rather than silently selecting one by declaration order.
+  storage forms. Among applicable overloads, a signature dominates
+  another if all argument forms are identical, every value/name type
+  is conformable to the corresponding other type, and at least one
+  is strictly narrower. Reference types must match in both directions.
+  A unique undominated overload is required; crossing or identical
+  signatures and differing storage forms remain ambiguous. Results
+  and declaration order do not break ties.
 - Procedure-valued arithmetic, relational and other non-logical
   binary operators can be used as statements in CLP mode,
   e.g. =lst + x;=. Ordinary expressions still require a result.
@@ -604,8 +617,10 @@ end;
   specialized closure may be selected using =lst.reduce:(integer)=
   if exactly one alias matches the type arguments. As with ordinary
   aliases, a real member name takes precedence and ambiguous matches
-  are rejected. There is no implicit type inference for operators,
-  no generic constructors, and no most-specific overload ranking.
+  are rejected. Specificity compares the specialized value argument
+  signatures, not the strength of the original quantifier bounds.
+  No implicit type inference for operators or generic constructors
+  is provided.
 - A method body (including a lexically nested function) can use an
   alias without spelling =self.=, e.g. =replace(x)= or
   =reduce:(integer)(0,integer.plus)=. A real lexical binding, including
@@ -648,6 +663,14 @@ name precedence, bound and unbound generic method closures,
 class-qualified static parent dispatch, reference/lazy arguments,
 shared storage, relational alternatives and escaped closures under GC.
 
+=clp-revised-bounds.led= checks dependent class, function and method
+bounds, transitive formal subtyping, substitution through inheritance,
+alpha-renamed polymorphic callbacks and static and virtual closures.
+=clp-revised-specificity.led= checks constructors, explicit and implicit
+aliases, operators, a unique winner over incomparable candidates,
+lazy arguments and virtual dispatch. Both run in the interpreter and
+native C backend, including forced collection.
+
 =clp-revised-family.led= adapts the seven family facts and mother,
 father and grandfather inference rules in figures 8–10. It checks
 forward and reverse queries with restored variable bindings. The
@@ -663,12 +686,11 @@ This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
-Most-specific overload ranking, instance method-valued declarations,
+Instance method-valued declarations,
 local enumerations and
 local revised classes, enum arithmetic and enum for loops remain
 unsupported. Revised polymorphic method overrides require matching
-quantifier bounds; dependent bounds and legacy generic overriding are
-not supported. Existing library names
+quantifier bounds; legacy generic overriding is not supported. Existing library names
 are retained. It does not import the
 historical CLEDA distribution's library. Boolean-returning overrides
 of legacy deterministic Boolean methods retain the inherited Boolean ABI

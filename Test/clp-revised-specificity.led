@@ -1,0 +1,69 @@
+include "std.led";
+
+// Neither of the two incomparable middle overloads may cause an early
+// ambiguity when a third overload dominates both.
+type Choose := class
+    tag:integer;
+shared
+    intInit:method new(integer);
+    objInit:method new(object);
+    one:method pick(object,integer)->integer;
+    two:method pick(integer,object)->integer;
+    both:method pick(integer,integer)->integer;
+    any:method pick(object,object)->integer;
+    addObj:method plus(object)->integer;
+    addInt:method plus(integer)->integer;
+    lazyObj:method eval(lazy object)->integer;
+    lazyInt:method eval(lazy integer)->integer;
+    inside:method()->integer;
+end;
+    Child := class of Choose
+    shared
+        both:method(integer,integer)->integer;
+    end;
+var x:Choose;
+    child:Child;
+    ticks,i:integer;
+method Choose.intInit(n:integer);
+begin tag:=n; end;
+method Choose.objInit(n:object);
+begin tag:=0; end;
+method Choose.one(a:object; b:integer)->integer;
+begin return 1; end;
+method Choose.two(a:integer; b:object)->integer;
+begin return 2; end;
+method Choose.both(a,b:integer)->integer;
+begin return 3; end;
+method Choose.any(a,b:object)->integer;
+begin return 4; end;
+method Choose.addObj(a:object)->integer;
+begin return 5; end;
+method Choose.addInt(a:integer)->integer;
+begin return 6; end;
+method Choose.lazyObj(lazy a:object)->integer;
+begin return 7; end;
+method Choose.lazyInt(lazy a:integer)->integer;
+begin return a+a; end;
+method Choose.inside()->integer;
+begin return pick(1,2); end;
+method Child.both(a,b:integer)->integer;
+begin return 9; end;
+function tick()->integer;
+begin ticks:=ticks+1; return ticks; end;
+begin
+    x:=Choose(42);
+    print("constructor "+x.tag+"\n");
+    x:=Choose("other");
+    print("fallback "+x.tag+"\n");
+    child:=Child(10); x:=child;
+    print("dispatch "+x.pick(1,2)+" "+x.pick("a",2)+" "+x.pick(1,"b")+" "+x.pick("a","b")+"\n");
+    print("implicit "+x.inside()+" static "+Choose.pick(x,1,2)+"\n");
+    print("operator "+(x+1)+" "+(x+"other")+"\n");
+    ticks:=0;
+    print("lazy "+x.eval(tick())+" "+ticks+"\n");
+    for i:=1 to 200 do begin
+        child:=Child(i); x:=child;
+        ticks:=x.pick(i,i);
+    end;
+    print("gc "+x.tag+" "+ticks+"\n");
+end;
