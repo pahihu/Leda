@@ -46,9 +46,11 @@ include $(P_DIR)/Make/Makefile.rules
 $(OBJDIR):
 	$B mkdir -p $(OBJDIR)
 
+ifneq ($(strip $(PRODUCT)),)
 $(OBJEXE): $(OBJECTS) $(OBJLIBDEP)
 	$B $(LD) $(OBJECTS) $(LDFLAGS) $(LDFLAGS_$(OBJEXE))		\
 		 -L$(OBJROOT) $(OBJLIBRARIES) $(GC_LDLIBS) -o $(OBJEXE)
+endif
 
 $(OBJLIBRARY) lib: $(OBJECTS)
 	$B $(AR) -r $@ $(OBJECTS); $(RANLIB) $@

@@ -1,20 +1,15 @@
 /* Exercise the collector contract independent of generated code. */
 #include <stdio.h>
-#include <stdlib.h>
-#include "memory.h"
+#include "native_runtime.h"
 
-int displayOperators;
-int yyerror(char* message)
-{
-    fprintf(stderr, "%s\n", message);
-    exit(1);
-}
+/* Use the runtime-owned diagnostics and globals, even when a linker
+ * loads every member of libleda.a. */
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "GC check: %s\n", #c); return 1; } } while (0)
 
 int main(void)
 {
-    gcinit(512, 512);
-    currentContext = globalContext = staticAllocate(3);
+    native_init(512, 512, 3);
+    currentContext = globalContext;
     /* A binary object's data[0] may be the only edge to a reference target. */
     globalContext->data[0] = gcalloc_binary(2);
     globalContext->data[0]->data[0] = gcalloc(1);
