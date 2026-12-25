@@ -857,6 +857,44 @@ var
     function succ()->T;
     begin return Leda_enumNext; end;
 
+    function Leda_enumSize()->integer;
+    var p : Leda_enum[T];
+        size : integer;
+    begin
+        size := 1;
+        p := cfunction Leda_object_cast(Leda_enumNext)->Leda_enum[T];
+        while p.Leda_enumOrdinal <> Leda_enumOrdinal do begin
+            size := size + 1;
+            p := cfunction Leda_object_cast(p.Leda_enumNext)->Leda_enum[T];
+        end;
+        return size;
+    end;
+
+    { offsets wrap around, in the same way as succ and pred }
+    function plus(n : integer)->T;
+    var p : Leda_enum[T];
+        result : T;
+        size, left : integer;
+    begin
+        size := Leda_enumSize();
+        left := n % size;
+        if left < 0 then
+            left := left + size;
+        result := cfunction Leda_object_cast(self)->T;
+        while left > 0 do begin
+            p := cfunction Leda_object_cast(result)->Leda_enum[T];
+            result := p.Leda_enumNext;
+            left := left - 1;
+        end;
+        return result;
+    end;
+
+    function minus(n : integer)->T;
+    begin
+        { reduce first, so that negating cannot overflow }
+        return plus(0 - n % Leda_enumSize());
+    end;
+
     function pred()->T;
     begin return Leda_enumPrevious; end;
 end;

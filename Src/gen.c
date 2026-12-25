@@ -2211,6 +2211,30 @@ struct statementRecord* generateArithmeticForStatement
         target,
         bound
     );
+    // Now put all the pieces together
+    if (s) s->next = s2;
+
+    struct typeRecord* enumType = target->resultType;
+    if (clpSource() && enumType->ttyp == classType && enumType->u.c.enumeration)
+    {
+        /* succ() and pred() are cyclic. Leave the loop, without advancing,
+           when the next value would wrap around. This does not evaluate the
+           limit a second time. */
+        struct expressionRecord* step = generateFunctionCall(syms,
+            lookupField(target, enumType, descending ? "pred" : "succ"), 0, 1);
+        struct expressionRecord* wraps = generateBinaryOperator(syms,
+            newString(descending ? "greaterEqual" : "lessEqual"), step, target);
+        struct statementRecord* advance = genAssignmentStatement(target, step);
+        struct statementRecord* leave = newStatement(nullStatement);
+        struct statementRecord* check = genConditionalStatement(ln,
+            clpBooleanCheck(syms, wraps), leave, leave, 0, 0, nullState);
+        check->u.c.falsePart = advance;
+        stLast->next = check;
+        s2->next = genWhileStatement(ln, clpBooleanCheck(syms, test),
+                                     stFirst, advance, nullState);
+        return s2;
+    }
+
     struct statementRecord* is = genAssignmentStatement
     (
         target,
@@ -2219,8 +2243,6 @@ struct statementRecord* generateArithmeticForStatement
         integerConstant(1))
     );
 
-    // Now put all the pieces together
-    if (s) s->next = s2;
     stLast->next = is;
     s2->next = genWhileStatement(ln, clpSource() ? clpBooleanCheck(syms, test) : test, stFirst, is, nullState);
 

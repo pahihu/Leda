@@ -1,0 +1,16 @@
+parse ok, starting execution
+plus green violet blue
+minus violet red blue
+large blue red red
+violet blue green yellow orange red | red
+red orange yellow green blue violet | violet
+blue green yellow | orange
+empty violet
+only only 
+violet blue green | 4
+violet | red
+violet green orange | red
+violet blue green | yellow
+orange red | 6
+
+execution ended normally

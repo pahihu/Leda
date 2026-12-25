@@ -330,6 +330,19 @@ begin return x*x + y*y; end;
   and restored bindings. Both run in the interpreter and generated C;
   the enumeration example is also checked with forced collection.
 
+** Enumeration arithmetic and loops
+
+- =c + n= and =c - n= (methods =plus= and =minus=) take an integer
+  offset and wrap around, like =succ()= and =pred()=.
+- =for c := a to b= and =for c := a downto b= work on enumerations.
+  Because =succ()= and =pred()= are cyclic, the loop also ends after
+  the body if advancing would wrap around, leaving =c= at that
+  constant. The revised definition's test alone (stop when =c= passes
+  the limit) would never end a loop whose limit is the last constant.
+
+=clp-revised-enum-loops.led= checks both directions, empty ranges, a
+single-constant type, limit re-evaluation and assignments in the body.
+
 * Revised fixed arrays
 
 In CLP mode, arrays may be declared directly, independently of the
@@ -808,7 +821,7 @@ definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
 Instance method-valued declarations,
 local enumerations and
-local revised classes, enum arithmetic and enum for loops remain
+and local revised classes remain
 unsupported. Revised polymorphic method overrides require matching
 quantifier bounds; legacy generic overriding is not supported. Existing library names
 are retained. It does not import the

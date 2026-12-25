@@ -25,6 +25,8 @@ check 'for limit type does not match loop variable' 'var x : integer; begin for 
 check 'name must be unique' 'type E := (a,a); begin end;' '--clp' "$@"
 check 'name must be unique' 'type E := (a,b); F := (a,c); begin end;' '--clp' "$@"
 check 'assignment types are not conformable' 'type E := (a,b); F := (c,d); var x:E; begin x := c; end;' '--clp' "$@"
+check 'for limit type does not match loop variable' 'type E := (a,b); F := (c,d); var x:E; begin for x := a to d do ; end;' '--clp' "$@"
+check 'cannot find match for binary operator plus' 'type E := (a,b); var x:E; begin x := x + x; end;' '--clp' "$@"
 check 'enumerated values cannot be constructed' 'type E := (a,b); var x:E; begin x := E(); end;' '--clp' "$@"
 check 'cannot assign to a constant' 'type E := (a,b); begin a := b; end;' '--clp' "$@"
 check 'method declared but not defined' 'type A := class shared m:method(); end; begin ; end;' '--clp' "$@"

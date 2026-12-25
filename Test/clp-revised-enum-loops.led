@@ -1,0 +1,72 @@
+include "std.led";
+
+// Sections 4.3.3 and 6.4 of the revised definition: enum arithmetic and loops.
+type Color := (violet, blue, green, yellow, orange, red);
+     Single := (only);
+const N := 3;
+var c, last : Color;
+    s : Single;
+    a : array [N] of Color;
+    i, evaluations : integer;
+    line : string;
+
+function limit()->Color;
+begin
+    evaluations := evaluations + 1;
+    return green;
+end;
+
+begin
+    line := "";
+    print("plus " + (violet + 2) + " " + (red + 1) + " " + (blue + 0) + "\n");
+    print("minus " + (green - 2) + " " + (violet - 1) + " " + (blue - 0) + "\n");
+    print("large " + (violet + 601) + " " + (violet - 601) + " " + (blue + (0 - 2)) + "\n");
+
+    for c := violet to red do line := line + c + " ";
+    print(line + "| " + c + "\n");
+    line := "";
+    for c := red downto violet do line := line + c + " ";
+    print(line + "| " + c + "\n");
+    line := "";
+    for c := blue to yellow do line := line + c + " ";
+    print(line + "| " + c + "\n");
+    line := "";
+
+    line := "empty ";
+    for c := red to violet do line := line + "bad";
+    for c := violet downto red do line := line + "bad";
+    print(line + c + "\n");
+    line := "";
+
+    for s := only to only do line := line + s + " ";
+    for s := only downto only do line := line + s + " ";
+    print(line + "\n");
+    line := "";
+
+    evaluations := 0;
+    for c := violet to limit() do line := line + c + " ";
+    print(line + "| " + evaluations + "\n");
+    line := "";
+
+    // the body may move the loop variable
+    for c := violet to yellow do begin line := line + c + " "; c := red; end;
+    print(line + "| " + c + "\n");
+    line := "";
+    for c := violet to red do begin line := line + c + " "; c := c + 1; end;
+    print(line + "| " + c + "\n");
+    line := "";
+
+    last := blue;
+    for c := violet to last do begin line := line + c + " "; last := green; end;
+    print(line + "| " + c + "\n");
+    line := "";
+
+    i := 0;
+    for c := violet to red do begin
+        i := i + 1;
+        if i <= N then a[i] := c;
+    end;
+    for a[1] := orange to red do line := line + a[1] + " ";
+    print(line + "| " + i + "\n");
+    line := "";
+end;

@@ -100,6 +100,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-class.ref clp-revised-class.log
 	@$(LC) --clp -m 5000 clp-revised-enum.led > clp-revised-enum.log
 	@diff --ignore-space-change clp-revised-enum.ref clp-revised-enum.log
+	@$(LC) --clp -m 5000 clp-revised-enum-loops.led > clp-revised-enum-loops.log
+	@diff --ignore-space-change clp-revised-enum-loops.ref clp-revised-enum-loops.log
 	@$(LC) --clp -m 2000 clp-revised-array.led > clp-revised-array.log
 	@diff --ignore-space-change clp-revised-array.ref clp-revised-array.log
 	@$(LC) --clp -m 20000 clp-revised-queens.led > clp-revised-queens.log
@@ -163,6 +165,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-enum-stress.log > clp-revised-enum-stress-result.log
 	@grep -Ev '^$$' clp-revised-enum.ref > clp-revised-enum-stress-expected.log
 	@diff --ignore-space-change clp-revised-enum-stress-expected.log clp-revised-enum-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 5000 clp-revised-enum-loops.led > clp-revised-enum-loops-stress.log
+	@grep -q '^finished gc$$' clp-revised-enum-loops-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-enum-loops-stress.log > clp-revised-enum-loops-stress-result.log
+	@grep -Ev '^$$' clp-revised-enum-loops.ref > clp-revised-enum-loops-stress-expected.log
+	@diff --ignore-space-change clp-revised-enum-loops-stress-expected.log clp-revised-enum-loops-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 2000 clp-revised-array.led > clp-revised-array-stress.log
 	@grep -q '^finished gc$$' clp-revised-array-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-array-stress.log > clp-revised-array-stress-result.log
@@ -306,6 +313,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-enum-stress.log > clp-revised-enum-stress-result.log
 	@grep -Ev '^$$' clp-revised-enum.ref > clp-revised-enum-stress-expected.log
 	@diff --ignore-space-change clp-revised-enum-stress-expected.log clp-revised-enum-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 5000 clp-revised-enum-loops.led > clp-revised-enum-loops-stress.log
+	@grep -q '^finished gc$$' clp-revised-enum-loops-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-enum-loops-stress.log > clp-revised-enum-loops-stress-result.log
+	@grep -Ev '^$$' clp-revised-enum-loops.ref > clp-revised-enum-loops-stress-expected.log
+	@diff --ignore-space-change clp-revised-enum-loops-stress-expected.log clp-revised-enum-loops-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 2000 clp-revised-array.led > clp-revised-array-stress.log
 	@grep -q '^finished gc$$' clp-revised-array-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-array-stress.log > clp-revised-array-stress-result.log
@@ -394,6 +406,7 @@ BENCH_ARGS ?=
 benchmark-native:
 	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS) $(GC_LDLIBS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)
 
+TOCLEAN += clp-revised-enum-loops.log clp-revised-enum-loops-stress.log clp-revised-enum-loops-stress-expected.log clp-revised-enum-loops-stress-result.log
 TOCLEAN += clp-revised-class.log clp-revised-enum.log
 TOCLEAN += clp-revised-enum-stress.log clp-revised-enum-stress-expected.log clp-revised-enum-stress-result.log
 
