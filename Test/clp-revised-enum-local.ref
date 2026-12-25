@@ -1,0 +1,10 @@
+parse ok, starting execution
+cycle violet red green violet violet
+cycle violet red green violet violet
+total 6
+same constants
+qs pq
+outer green
+yx
+
+execution ended normally

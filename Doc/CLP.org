@@ -343,6 +343,14 @@ begin return x*x + y*y; end;
 =clp-revised-enum-loops.led= checks both directions, empty ranges, a
 single-constant type, limit re-evaluation and assignments in the body.
 
+** Local enumerations
+
+Functions and methods, including nested ones, may declare enumerations.
+The names are visible only there. The type and its constant objects are
+created once per program, so a constant compares equal to itself in every
+activation. Enumerations still cannot be declared inside a class.
+=clp-revised-enum-local.led= covers this.
+
 * Revised fixed arrays
 
 In CLP mode, arrays may be declared directly, independently of the
@@ -820,7 +828,6 @@ implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
 Instance method-valued declarations,
-local enumerations and
 and local revised classes remain
 unsupported. Revised polymorphic method overrides require matching
 quantifier bounds; legacy generic overriding is not supported. Existing library names

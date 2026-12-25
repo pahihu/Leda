@@ -1,0 +1,86 @@
+include "std.led";
+
+// Section 4.3.3 of the revised definition: enumerations local to subprograms.
+type Outer := (red, green);
+var total : integer;
+
+// The same names as at program scope, and as in another function.
+function cycle()->integer;
+type Color := (violet, red, green);
+var c : Color;
+    n : integer;
+    line : string;
+begin
+    line := "cycle";
+    n := 0;
+    for c := violet to green do begin
+        line := line + " " + c;
+        n := n + 1;
+    end;
+    print(line + " " + (green + 1) + " " + red.pred() + "\n");
+    return n;
+end;
+
+// Constants keep their identity from one activation to the next.
+function same(depth : integer)->boolean;
+type Step := (first, second);
+
+    function descend(x : Step; k : integer)->boolean;
+    begin
+        if k = 0 then
+            return x = second & x == second;
+        return descend(x, k - 1);
+    end;
+
+begin
+    if depth = 0 then
+        return descend(second, 3);
+    return same(depth - 1);
+end;
+
+// A nested function may declare its own enumeration.
+function outer()->string;
+type A := (p, q);
+
+    function inner()->string;
+    type B := (r, s);
+    var b : B;
+        a : A;
+    begin
+        a := q;
+        b := r + 1;
+        return "" + a + b;
+    end;
+
+var a : array [2] of A;
+begin
+    a[1] := p;
+    a[2] := a[1].succ();
+    return inner() + " " + a[1] + a[2];
+end;
+
+// A method body may declare one too.
+type Box := class
+    shared show : method();
+end;
+
+method Box.show();
+type M := (x, y);
+var m : M;
+begin
+    for m := y downto x do print("" + m);
+    print("\n");
+end;
+
+var c : Outer;
+    box : Box;
+begin
+    total := cycle() + cycle();
+    print("total " + total + "\n");
+    if same(3) then print("same constants\n");
+    print(outer() + "\n");
+    c := red + 1;
+    print("outer " + c + "\n");
+    box := Box();
+    box.show();
+end;

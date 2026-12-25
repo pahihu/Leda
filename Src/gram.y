@@ -289,21 +289,24 @@ static void finishMethodHeader(struct list* args, struct typeRecord* result)
 
 /* Enum constants are ordinary GC-traced instances, not integers with
    interchangeable types. Build all members before linking the cyclic ring. */
-static void declareEnumeration(char* name, struct list* names)
+/* names are the symbols to define and printed what print() shows for each;
+   both are in reverse declaration order. */
+static void declareProgramEnumeration(char* name, struct list* names,
+                                      struct list* printed)
 {
-    if (!clpSource()) yyerror("enumeration requires --clp");
-    if (syms != globalSyms) yyerror("enumerations currently require program scope");
     struct symbolRecord* cls = newClassSymbol(syms, globalSyms, name);
     struct typeRecord* t = cls->u.c.typ;
     struct typeRecord* parent = checkType(lookupSymbol(syms, "Leda_enum"));
     fillInParent(t, parent, newTypelist(t, byValue, 0));
     buildClassTable(cls);
     names = reverse(names);
+    printed = reverse(printed);
     int ordinal = 0;
     for (struct list* p = names; p; p = p->next)
     {
         struct list* a = newList((char*)integerConstant(ordinal++), 0);
-        a = newList((char*)stringConstant(p->value), a);
+        a = newList((char*)stringConstant(printed->value), a);
+        printed = printed->next;
         addConstant(syms, p->value, generateFunctionCall(syms,
                     lookupIdentifier(syms, name), a, 1));
     }
@@ -333,6 +336,69 @@ static void declareEnumeration(char* name, struct list* names)
     static unsigned serial;
     snprintf(hidden, sizeof hidden, " Leda enum initializer %u", serial++);
     addConstant(syms, newString(hidden), init);
+}
+
+static char* hiddenName(const char* name, const char* suffix)
+{
+    char buffer[256];
+    if (snprintf(buffer, sizeof buffer, "%s%s", name, suffix) >= (int)sizeof buffer)
+        yyerror("identifier too long");
+    return newString(buffer);
+}
+
+/* A local enumeration has one type and one set of constant objects for the
+   whole program, so that equality (object identity) holds between different
+   activations. They are declared at program scope under names that no source
+   program can spell; the enclosing function gets local names for them. */
+static void declareEnumeration(char* name, struct list* names)
+{
+    if (!clpSource()) yyerror("enumeration requires --clp");
+    if (syms == globalSyms)
+    {
+        struct list* printed = 0;
+        for (struct list* p = names; p; p = p->next)
+            printed = newList(p->value, printed);
+        declareProgramEnumeration(name, names, reverse(printed));
+        return;
+    }
+    if (syms->ttype != functionTable)
+        yyerror("enumerations cannot be declared in a class");
+
+    static unsigned serial;
+    char hidden[64];
+    snprintf(hidden, sizeof hidden, " %u", serial++);
+
+    struct list* local = 0;      /* source names, in declaration order */
+    struct list* program = 0;    /* hidden names, in reverse, like idlist */
+    for (struct list* p = names; p; p = p->next)
+    {
+        for (struct list* q = local; q; q = q->next)
+            if (!strcmp(p->value, q->value))
+                yyerror("enumeration constant names must be unique");
+        local = newList(p->value, local);
+    }
+    for (struct list* p = local; p; p = p->next)
+        program = newList(hiddenName(p->value, hidden), program);
+
+    struct symbolTableRecord* enclosing = syms;
+    char* typeName = hiddenName(name, hidden);
+    syms = globalSyms;
+    /* reversing local again gives the order of names */
+    struct list* printed = 0;
+    for (struct list* p = local; p; p = p->next)
+        printed = newList(p->value, printed);
+    declareProgramEnumeration(typeName, program, printed);
+    syms = enclosing;
+
+    addTypeDeclaration(syms, name, checkType(lookupSymbol(globalSyms, typeName)));
+    struct typeRecord* type = checkType(lookupSymbol(syms, name));
+    for (struct list* p = local; p; p = p->next)
+    {
+        struct expressionRecord* value =
+            lookupIdentifier(syms, hiddenName(p->value, hidden));
+        value->resultType = type;   /* addConstant makes it constant */
+        addConstant(syms, p->value, value);
+    }
 }
 
 static const char* cOutput;
