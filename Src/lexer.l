@@ -172,6 +172,8 @@ char* readLiteralString()
                 }
 
             default:
+                if (p >= buffer + sizeof(buffer) - 1)
+                    yyerror("literal string too long");
                 *p++ = c;
         }
     }
