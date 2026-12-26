@@ -1,0 +1,98 @@
+include "std.led";
+
+// Each object stores independently quantified functions, with the
+// declaring receiver as their first parameter.
+type Holder := class
+    value:integer;
+    pick, other:method:(T)(T)->T;
+    change:method:(T)(var T,T);
+    choose:method:(T)(var T,T,T)->boolean;
+    defer:method:(T)(lazy T)->T;
+shared
+    run:method:(T)(T)->T;
+    identity:method:(T)(T)->T;
+end;
+    Child := class of Holder
+        tag:string;
+    end;
+    Box := class:(X)
+        datum:X;
+        pick:method:(T < X)(T)->T;
+    end;
+    TextBox := class of Box:(string) end;
+    Derived := class:(Y) of Box:(Y)
+        tag:string;
+    end;
+
+var made:integer;
+
+function capture(k:integer)->function:(T)(Holder,T)->T;
+begin
+    return function:(U)(self:Holder; x:U)->U
+    begin self.value:=self.value+k; return x; end;
+end;
+
+function changeValue:(T)(self:Holder; var x:T; y:T);
+begin x:=y; end;
+
+function chooseValue:(T)(self:Holder; var x:T; a,b:T)->boolean;
+begin return x <- a | x <- b; end;
+
+function deferValue:(T)(self:Holder; lazy x:T)->T;
+begin return x; end;
+
+method Holder.run:(T)(x:T)->T;
+    function nested()->T;
+    begin return pick(x); end;
+begin return other:(T)(nested()); end;
+
+method Holder.identity:(T)(x:T)->T;
+begin return x; end;
+
+function textPick:(U < string)(self:Box:(string); x:U)->U;
+begin return x; end;
+
+function make()->Holder;
+begin
+    made:=made+1;
+    return Holder(0,capture(2),capture(3),changeValue,chooseValue,deferValue);
+end;
+
+function delayed()->integer;
+begin made:=made+10; return 42; end;
+
+var h,k:Holder;
+    child:Child;
+    box:Box:(string);
+    text:TextBox;
+    derived:Derived:(string);
+    f:function:(U)(Holder,U)->U;
+    mono:function(Holder,integer)->integer;
+    i,n:integer;
+    s,line:string;
+begin
+    made:=0;
+    h:=make(); k:=make();
+    print("inferred "+h.pick(7)+" explicit "+h.pick:(string)("x")+"\n");
+    print("implicit "+h.run("nested")+" count "+h.value+"\n");
+    f:=h.pick;
+    mono:=h.pick:(integer);
+    print("unbound "+f(k,"saved")+" "+mono(h,8)+" "+k.value+"\n");
+    h.pick:=Holder.identity;
+    print("replaced "+h.pick("shared")+" "+h.value+"\n");
+    print("receiver "+make().pick:(integer)(9)+" "+made+"\n");
+    child:=Child(10,capture(4),capture(5),changeValue,chooseValue,deferValue,"tag");
+    print("inherited "+child.pick("child")+" "+child.run:(integer)(6)+" "+child.value+"\n");
+    h.change(s,"changed");
+    print("ref "+s+"\n");
+    n:=0; line:="";
+    for h.choose:(integer)(n,11,22) do line:=line+n+" ";
+    print("choices "+line+"restored "+n+"\n");
+    print("lazy "+h.defer(delayed())+" made "+made+"\n");
+    box:=Box("data",textPick);
+    text:=TextBox("text",textPick);
+    derived:=Derived:(string)("derived",textPick,"tag");
+    print("bounded "+box.pick("a")+" "+text.pick:(string)("b")+" "+derived.pick("c")+"\n");
+    for i:=1 to 100 do k:=make();
+    print("gc "+f(h,13)+" "+mono(h,14)+" "+h.value+" "+made+"\n");
+end;

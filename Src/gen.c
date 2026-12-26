@@ -1298,22 +1298,28 @@ struct expressionRecord* selectMember(struct expressionRecord* receiver, char* n
     return e;
 }
 
+/* Evaluate the receiver once, both to select the stored function and to
+   pass it. Specialization changes only the static type of that function. */
+static struct expressionRecord* generateInstanceMethodCall(
+    struct symbolTableRecord* syms, struct expressionRecord* receiver,
+    char* name, struct list* types, struct list* args, int isFun)
+{
+    struct expressionRecord* temp =
+        generateTemporary(syms, receiver->resultType);
+    struct expressionRecord* comma = newExpression(commaOp);
+    comma->u.a.left = genAssignment(temp, receiver);
+    struct expressionRecord* e = lookupField(temp, temp->resultType, name);
+    if (types) applyExpressionType(e, types);
+    comma->u.a.right = callWithReceiver(syms, e, temp, args, isFun);
+    comma->resultType = comma->u.a.right->resultType;
+    return comma;
+}
+
 struct expressionRecord* generateMemberCall(struct symbolTableRecord* syms,
     struct expressionRecord* receiver, char* name, struct list* args, int isFun)
 {
     if (clpSource() && isMethodMember(receiver->resultType, name))
-    {
-        /* evaluate the receiver once, both to find the function and to
-           pass it */
-        struct expressionRecord* temp =
-            generateTemporary(syms, receiver->resultType);
-        struct expressionRecord* comma = newExpression(commaOp);
-        comma->u.a.left = genAssignment(temp, receiver);
-        comma->u.a.right = callWithReceiver(syms,
-            lookupField(temp, temp->resultType, name), temp, args, isFun);
-        comma->resultType = comma->u.a.right->resultType;
-        return comma;
-    }
+        return generateInstanceMethodCall(syms, receiver, name, 0, args, isFun);
     struct expressionRecord* e = lookupField(receiver, receiver->resultType, name);
     if (!e && clpSource())
     {
@@ -1332,6 +1338,8 @@ struct expressionRecord* generateTypedMember(struct symbolTableRecord* syms,
     struct expressionRecord* receiver, char* name, struct list* types,
     struct list* args, int isFun)
 {
+    if (isFun >= 0 && clpSource() && isMethodMember(receiver->resultType, name))
+        return generateInstanceMethodCall(syms, receiver, name, types, args, isFun);
     struct expressionRecord* e = lookupField(receiver, receiver->resultType, name);
     if (e)
         applyExpressionType(e, types);

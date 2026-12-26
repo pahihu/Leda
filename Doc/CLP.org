@@ -408,9 +408,23 @@ own method. The member holds a function whose first parameter is the
 receiver (the coercions of section 6.1.1), so =x.step := f= accepts such
 a function, =g := x.step= yields one, and =x.step(n)= evaluates =x= once
 and passes it first. Inside the class's methods =step(n)= means the
-current receiver's member. There are no generic (=method:(T)=) instance
-members, and a bound method such as =y.describe= is not coerced; use
-=Class.describe=. =clp-revised-method-members.led= covers this.
+current receiver's member. For a generic member, for example
+=pick : method:(T)(T)->T;=, the stored value is a polymorphic function
+=function:(T)(Class,T)->T=. The method's type parameters are independent
+of the class's parameters; bounds may refer to enclosing class parameters.
+Calls =x.pick:(integer)(1)= and =x.pick(1)= use explicit and inferred
+type arguments respectively, including unqualified calls within methods.
+Selecting =x.pick= (or specializing =x.pick:(integer)= without a call)
+yields an unbound function that takes the receiver explicitly. Inherited
+members keep the original declaring class as the receiver type, specialized
+with the inherited class arguments. As with other nested polymorphic
+signatures, default constructor inference does not deduce class parameters
+from a polymorphic function argument alone; supply class arguments explicitly
+if no other field determines them.
+
+A selected shared method such as =y.describe= is still not coerced; use
+=Class.describe=. See =clp-revised-method-members.led= and
+=clp-revised-generic-method-members.led=.
 
 In CLEDA source, function assignment and argument matching are
 contravariant in value and lazy parameters, invariant in reference

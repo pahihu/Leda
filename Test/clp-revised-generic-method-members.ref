@@ -1,0 +1,14 @@
+parse ok, starting execution
+inferred 7 explicit x
+implicit nested count 9
+unbound saved 8 2
+replaced shared 11
+receiver 9 3
+inherited child 6 23
+ref changed
+choices 11 22 restored 0
+lazy 42 made 13
+bounded a b c
+gc 13 14 15 113
+
+execution ended normally

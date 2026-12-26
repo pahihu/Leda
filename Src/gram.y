@@ -115,19 +115,17 @@ static void declareMethodType(struct list* names, struct typeRecord* declared, c
 /* Instance members with a method type. Following the coercion rules of the
    revised definition, the stored value is a function which takes the
    receiver first. Parameter lists are in reverse source order. */
-static void declareMethodMembers(struct list* names, struct list* args,
-                                 struct typeRecord* result)
+static void declareMethodMembers(struct list* names, struct typeRecord* declared)
 {
     struct typeRecord* self = revisedSelfType(syms->definingType);
-    struct list* parameters =
-        reverse(newTypelist(self, byValue, reverse(args)));
+    struct typeRecord* signature = isRevisedGenericFunction(declared)
+        ? declared->u.q.baseType : declared;
+    signature->u.f.argumentTypes = reverse(newTypelist(self, byValue,
+        reverse(signature->u.f.argumentTypes)));
+    signature->u.f.revisedSignature = 1;
+    signature->u.f.methodReceiver = 1;
     for (names = reverse(names); names; names = names->next)
-    {
-        struct typeRecord* signature = newFunctionType(parameters, result);
-        signature->u.f.revisedSignature = 1;
-        signature->u.f.methodReceiver = 1;
-        addVariable(syms, names->value, signature)->methodMember = 1;
-    }
+        addVariable(syms, names->value, declared)->methodMember = 1;
 }
 
 /* Unknown class names in revised member types introduce nominal forward
@@ -678,7 +676,9 @@ revisedMembers:
                 addVariable(syms, p->value, $4);
         }
     | revisedMembers idlist COLON METHODkw opttypelist optReturnType SEMI
-        { declareMethodMembers($2, $5, predicateType($6)); }
+        { declareMethodMembers($2, newFunctionType($5, predicateType($6))); }
+    | revisedMembers idlist COLON genericMethodPrefix opttypelist optReturnType SEMI
+        { declareMethodMembers($2, finishGenericSignature($4, $5, $6)); }
     ;
 
 revisedShared:

@@ -110,6 +110,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-type-order.ref clp-revised-type-order.log
 	@$(LC) --clp -m 1500 clp-revised-method-members.led > clp-revised-method-members.log
 	@diff --ignore-space-change clp-revised-method-members.ref clp-revised-method-members.log
+	@$(LC) --clp -m 3000 clp-revised-generic-method-members.led > clp-revised-generic-method-members.log
+	@diff --ignore-space-change clp-revised-generic-method-members.ref clp-revised-generic-method-members.log
 	@$(LC) --clp -m 1500 clp-revised-function-variance.led > clp-revised-function-variance.log
 	@diff --ignore-space-change clp-revised-function-variance.ref clp-revised-function-variance.log
 	@$(LC) --clp -m 2000 clp-revised-array.led > clp-revised-array.log
@@ -203,6 +205,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-method-members-stress.log > clp-revised-method-members-stress-result.log
 	@grep -Ev '^$$' clp-revised-method-members.ref > clp-revised-method-members-stress-expected.log
 	@diff --ignore-space-change clp-revised-method-members-stress-expected.log clp-revised-method-members-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-revised-generic-method-members.led > clp-revised-generic-method-members-stress.log
+	@grep -q '^finished gc$$' clp-revised-generic-method-members-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-generic-method-members-stress.log > clp-revised-generic-method-members-stress-result.log
+	@grep -Ev '^$$' clp-revised-generic-method-members.ref > clp-revised-generic-method-members-stress-expected.log
+	@diff --ignore-space-change clp-revised-generic-method-members-stress-expected.log clp-revised-generic-method-members-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 1000 clp-revised-literals.led > clp-revised-literals-stress.log 2>&1
 	@grep -q '^finished gc$$' clp-revised-literals-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-literals-stress.log > clp-revised-literals-stress-result.log
@@ -376,6 +383,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-method-members-stress.log > clp-revised-method-members-stress-result.log
 	@grep -Ev '^$$' clp-revised-method-members.ref > clp-revised-method-members-stress-expected.log
 	@diff --ignore-space-change clp-revised-method-members-stress-expected.log clp-revised-method-members-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 3000 clp-revised-generic-method-members.led > clp-revised-generic-method-members-stress.log
+	@grep -q '^finished gc$$' clp-revised-generic-method-members-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-generic-method-members-stress.log > clp-revised-generic-method-members-stress-result.log
+	@grep -Ev '^$$' clp-revised-generic-method-members.ref > clp-revised-generic-method-members-stress-expected.log
+	@diff --ignore-space-change clp-revised-generic-method-members-stress-expected.log clp-revised-generic-method-members-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 1000 clp-revised-literals.led > clp-revised-literals-stress.log 2>&1
 	@grep -q '^finished gc$$' clp-revised-literals-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-literals-stress.log > clp-revised-literals-stress-result.log
@@ -474,6 +486,7 @@ TOCLEAN += clp-revised-enum-local.log clp-revised-enum-local-stress.log clp-revi
 TOCLEAN += clp-revised-class-local.log clp-revised-class-local-stress.log clp-revised-class-local-stress-expected.log clp-revised-class-local-stress-result.log
 TOCLEAN += clp-revised-type-order.log clp-revised-type-order-stress.log clp-revised-type-order-stress-expected.log clp-revised-type-order-stress-result.log
 TOCLEAN += clp-revised-method-members.log clp-revised-method-members-stress.log clp-revised-method-members-stress-expected.log clp-revised-method-members-stress-result.log
+TOCLEAN += clp-revised-generic-method-members.log clp-revised-generic-method-members-stress.log clp-revised-generic-method-members-stress-expected.log clp-revised-generic-method-members-stress-result.log
 TOCLEAN += clp-revised-class.log clp-revised-enum.log
 TOCLEAN += clp-revised-enum-stress.log clp-revised-enum-stress-expected.log clp-revised-enum-stress-result.log
 
