@@ -1,0 +1,93 @@
+include "std.led";
+
+// Section 4.2 of the revised definition: declarations in any order.
+// Superclasses and type aliases may be declared after their first use.
+const N := 2;
+type Puppy := class of Dog
+     shared
+        speak : method()->string;
+     end;
+     Dog := class of Animal
+        owner : Name;
+        friends : Kennel;
+     shared
+        speak : method()->string;
+     end;
+     Kennel := array [N] of Animal;
+     Name := Text;
+     Text := string;
+     Animal := class
+        mood : Mood;
+     shared
+        describe : method()->string;
+        speak : method()->string;
+     end;
+     Mood := (calm, happy);
+     Words := Box:(Name);
+     Crate := class:(T) of Box:(T)
+     end;
+     Box := class:(T)
+        value : T;
+     end;
+type
+     Late := class of Later end;
+     Later := class
+        tag : Label;
+     end;
+     Label := string;
+     // a member names Base before the subclass that needs it is declared
+     Holder := class
+        item : Base;
+     end;
+     Derived := class of Base end;
+     Base := class
+        id : integer;
+     end;
+
+method Animal.describe()->string;
+begin return speak() + " " + mood; end;
+method Animal.speak()->string;
+begin return "..."; end;
+method Dog.speak()->string;
+begin return "woof " + owner; end;
+method Puppy.speak()->string;
+begin return "yip " + owner; end;
+
+// The same inside a subprogram.
+function local()->string;
+type B := class of A end;
+     A := class
+        v : Tag;
+     end;
+     Tag := string;
+var b : B;
+begin
+    b := B("local");
+    return b.v;
+end;
+
+var k : Kennel;
+    d : Dog;
+    a : Animal;
+    w : Words;
+    c : Crate:(integer);
+    l : Late;
+    h : Holder;
+    i : integer;
+begin
+    d := Dog(happy, "Ann", k);
+    a := Puppy(calm, "Bo", k);
+    d.friends[1] := a;
+    print(d.describe() + "\n");
+    print(d.friends[1].describe() + "\n");
+    w := Box:(string)("boxed");
+    c := Crate:(integer)(7);
+    l := Late("late");
+    print(w.value + " " + c.value + " " + l.tag + "\n");
+    print(local() + "\n");
+    h := Holder(Derived(5));
+    print("held " + h.item.id + "\n");
+    // enough garbage to need collection
+    for i := 1 to 200 do c := Crate:(integer)(i);
+    print(d.friends[1].describe() + " " + c.value + "\n");
+end;

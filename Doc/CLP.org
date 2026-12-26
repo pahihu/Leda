@@ -361,6 +361,15 @@ compile-time error. Classes local to a generic subprogram, and forward
 declarations of local classes, are not supported.
 =clp-revised-class-local.led= covers this.
 
+** Declaration order in type sections
+
+In =--clp= mode a superclass or alias target may be declared later in the
+same =type= section. The lexer reads the section and hands the parser its
+declarations in dependency order. Cycles through inheritance or aliases
+are errors, including a class whose members use an alias of that same
+class. Forward references do not cross separate =type= sections.
+=clp-revised-type-order.led= covers this.
+
 * Revised fixed arrays
 
 In CLP mode, arrays may be declared directly, independently of the
@@ -547,8 +556,8 @@ end;
   completing the section. Undefined forward names and inconsistent
   arities are compile-time errors. Forward references in class-member
   types include arrays, callbacks, shared declarations and method
-  signatures. Superclasses must still be defined before subclasses;
-  forward aliases and unknown names in class headers are not supported.
+  signatures. Superclasses and aliases may also
+  come later in the same type section (see below).
 - =clp-revised-generics.led= adapts the recursive Link and List
   examples from figures 3, 5 and 6 of the CLEDA paper using explicit
   member names and ordinary default constructors (including explicit

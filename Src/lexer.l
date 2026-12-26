@@ -29,6 +29,7 @@ static int input(void);
 #define YY_DECL static int lexToken(void)
 extern int bracketModeToken, scanArrayBoundName;
 extern int isArrayBoundName(char*);
+extern int clpSource(void);
 
 struct inputSources
 {
@@ -311,6 +312,218 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
 
 %%
 
+/* One token from the input, with the array bound name handling. */
+static int scanToken(void)
+{
+    int token = lexToken();
+    if (token == RANGEkw)
+        scanArrayBoundName = clpSource();
+    else if (scanArrayBoundName && token != MINUSop && token != PLUSop)
+    {
+        scanArrayBoundName = 0;
+        if (token == ID && isArrayBoundName(yylval.c)) return BOUND_ID;
+    }
+    return token;
+}
+
+/* -----------------------------------------------------------------------------
+    CLEDA allows a type declaration to name a superclass, or another type, that
+    is declared later in the same type section. The parser needs those first,
+    so read the whole section and hand its declarations over in dependency
+    order. Each token keeps its source position for diagnostics.
+----------------------------------------------------------------------------- */
+struct savedToken
+{
+    int token;
+    YYSTYPE value;
+    int line;
+    char* file;
+    char* text;
+};
+
+static struct savedToken* saved;    /* the tokens, as read */
+static int savedCount, savedSize;
+static struct savedToken* queue;    /* the tokens, in the order to parse */
+static int queueCount, queueNext;
+static char* liveText;              /* yytext while replaying */
+
+/* Declaration d is saved[first .. end-1] */
+struct typeDecl
+{
+    int first, end, state;
+};
+
+static struct typeDecl* decls;
+static int declCount, declSize;
+
+static void* grow(void* array, int* size, size_t element)
+{
+    *size = *size ? 2 * *size : 64;
+    array = realloc(array, *size * element);
+    if (!array) yyerror("out of memory");
+    return array;
+}
+
+static int readToken(void)
+{
+    if (savedCount == savedSize)
+        saved = grow(saved, &savedSize, sizeof *saved);
+    int n = savedCount;
+    int token = scanToken();
+    saved[n].token = token;
+    saved[n].value = yylval;
+    saved[n].line = linenumber;
+    saved[n].file = fileName;
+    saved[n].text = strdup(yytext);
+    savedCount++;
+    /* the parser would turn this on after reading "array [" */
+    if (token == LEFTBRACK && n > 0 && saved[n-1].token == ID &&
+        !strcmp(saved[n-1].value.c, "array"))
+        scanArrayBoundName = clpSource();
+    return token;
+}
+
+static int opens(int token)
+{
+    return token == LEFTPAREN || token == TYPEAPPLY || token == LEFTBRACK;
+}
+
+static int closes(int token)
+{
+    return token == RIGHTPAREN || token == RIGHTBRACK;
+}
+
+/* Read one declaration. Returns 0 at the end of the section; the tokens
+   read past the end stay in saved[]. */
+static int readDeclaration(void)
+{
+    int first = savedCount;
+    if (readToken() != ID) return 0;
+    int token = readToken();
+    if (token != ASSIGN && token != COLON) return 0;
+    token = readToken();
+    if (token == CLASSkw)
+    {
+        int previous = 0;
+        while (!(previous == ENDkw && token == SEMI))
+        {
+            previous = token;
+            if ((token = readToken()) == 0) return 0;
+        }
+    }
+    else
+    {
+        int depth = 0;
+        while (token != SEMI || depth > 0)
+        {
+            if (opens(token)) depth++;
+            else if (closes(token)) depth--;
+            if ((token = readToken()) == 0) return 0;
+        }
+    }
+    if (declCount == declSize)
+        decls = grow(decls, &declSize, sizeof *decls);
+    decls[declCount].first = first;
+    decls[declCount].end = savedCount;
+    decls[declCount].state = 0;
+    declCount++;
+    return 1;
+}
+
+static int isClass(int d)
+{
+    return saved[decls[d].first + 2].token == CLASSkw;
+}
+
+static void placeDeclaration(int d);
+
+/* Declaration d mentions the name in saved[i]. A soft mention is a member
+   type: classes may refer to each other there, but aliases and enumerations
+   still have to come first. */
+static void need(int d, int i, int soft)
+{
+    if (saved[i].token != ID) return;
+    for (int e = 0; e < declCount; e++)
+        if (!strcmp(saved[i].value.c, saved[decls[e].first].value.c))
+        {
+            if (e == d || (soft && isClass(e))) return;
+            if (decls[e].state == 1)
+            {
+                linenumber = saved[i].line;
+                fileName = saved[i].file;
+                yytext = saved[i].text;
+                yyerror("cyclic dependency between type declarations");
+            }
+            placeDeclaration(e);
+            return;
+        }
+}
+
+/* Visit the bracketed group starting at i; returns the index after it.
+   In a type parameter list, the parameter names are not dependencies. */
+static int needGroup(int d, int i, int parameters)
+{
+    int depth = 0;
+    do
+    {
+        if (opens(saved[i].token)) depth++;
+        else if (closes(saved[i].token)) depth--;
+        else if (!parameters || depth != 1 ||
+                 (saved[i-1].token != TYPEAPPLY && saved[i-1].token != COMMA))
+            need(d, i, 0);
+        i++;
+    } while (depth > 0 && i < decls[d].end);
+    return i;
+}
+
+static void placeDeclaration(int d)
+{
+    if (decls[d].state) return;
+    decls[d].state = 1;
+    int i = decls[d].first + 2, end = decls[d].end;
+    if (isClass(d))
+    {
+        i++;
+        if (saved[i].token == TYPEAPPLY) i = needGroup(d, i, 1);
+        if (saved[i].token == OFkw)     /* the superclass */
+        {
+            need(d, ++i, 0);
+            if (opens(saved[++i].token)) i = needGroup(d, i, 0);
+        }
+        /* member types lie between ':' and the ';' that ends the member */
+        for (int inType = 0, depth = 0; i < end; i++)
+        {
+            int token = saved[i].token;
+            if (opens(token)) depth++;
+            else if (closes(token)) depth--;
+            if (token == COLON && depth == 0) inType = 1;
+            else if (token == SEMI && depth == 0) inType = 0;
+            else if (inType) need(d, i, 1);
+        }
+    }
+    else if (saved[i].token != LEFTPAREN)   /* not an enumeration */
+        while (i < end) need(d, i++, 0);
+
+    for (i = decls[d].first; i < end; i++)
+        queue[queueCount++] = saved[i];
+    decls[d].state = 2;
+}
+
+static void readTypeSection(void)
+{
+    savedCount = declCount = queueCount = queueNext = 0;
+    while (readDeclaration())
+        ;
+    queue = realloc(queue, savedCount * sizeof *queue);
+    if (!queue) yyerror("out of memory");
+    for (int d = 0; d < declCount; d++)
+        placeDeclaration(d);
+    /* and then whatever ended the section */
+    for (int i = declCount ? decls[declCount-1].end : 0; i < savedCount; i++)
+        queue[queueCount++] = saved[i];
+    scanArrayBoundName = 0;
+}
+
 int yylex(void)
 {
     if (bracketModeToken)
@@ -319,13 +532,33 @@ int yylex(void)
         bracketModeToken = 0;
         return token;
     }
-    int token = lexToken();
-    if (token == RANGEkw)
-        scanArrayBoundName = clpSource();
-    else if (scanArrayBoundName && token != MINUSop && token != PLUSop)
+    if (queueNext < queueCount)
     {
+        struct savedToken t = queue[queueNext++];
+        /* another type section may directly follow this one */
+        if (t.token == TYPEkw && queueNext == queueCount && clpSource())
+        {
+            yytext = liveText;
+            readTypeSection();
+            liveText = yytext;
+        }
+        yylval = t.value;
+        linenumber = t.line;
+        fileName = t.file;
+        yytext = t.text;
         scanArrayBoundName = 0;
-        if (token == ID && isArrayBoundName(yylval.c)) return BOUND_ID;
+        return t.token;
+    }
+    if (liveText)       /* done replaying: give flex its pointer back */
+    {
+        yytext = liveText;
+        liveText = 0;
+    }
+    int token = scanToken();
+    if (token == TYPEkw && clpSource())
+    {
+        readTypeSection();
+        liveText = yytext;
     }
     return token;
 }
