@@ -1484,7 +1484,7 @@ static void fixClassTable
     }
     table->data[0] = classClass;
     table->data[1] = globalContext;
-    table->data[2] = newStringConstant(sym->name);
+    table->data[2] = newStringConstant(printedName(sym->name));
     table->data[3] = newIntegerConstant(t->u.c.symbols->u.c.methodTableSize);
     struct typeRecord* pt = checkClass(t->u.c.parent);
     if (pt == 0)

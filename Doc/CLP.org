@@ -351,6 +351,16 @@ created once per program, so a constant compares equal to itself in every
 activation. Enumerations still cannot be declared inside a class.
 =clp-revised-enum-local.led= covers this.
 
+** Local revised classes
+
+Functions and methods may declare revised classes, visible only there.
+Each is created once per program. Its methods can use their own fields,
+program-scope names, and local classes and enumerations, but not the
+enclosing subprogram's variables, parameters or constants; that is a
+compile-time error. Classes local to a generic subprogram, and forward
+declarations of local classes, are not supported.
+=clp-revised-class-local.led= covers this.
+
 * Revised fixed arrays
 
 In CLP mode, arrays may be declared directly, independently of the
@@ -828,8 +838,8 @@ implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
 Instance method-valued declarations,
-and local revised classes remain
-unsupported. Revised polymorphic method overrides require matching
+and some local revised classes remain
+unsupported (see below). Revised polymorphic method overrides require matching
 quantifier bounds; legacy generic overriding is not supported. Existing library names
 are retained. It does not import the
 historical CLEDA distribution's library. Boolean-returning overrides

@@ -1,0 +1,110 @@
+include "std.led";
+
+// Classes local to subprograms. Their methods see their own fields,
+// program names and local types, but not the enclosing subprogram's data.
+var total : integer;
+
+function bump(x : integer)->integer;
+begin total := total + 1; return x + 1; end;
+
+function lengths(n : integer)->integer;
+type Color := (red, green);
+     Node := class
+        next : Node;
+        color : Color;
+     shared
+        init : method new(Node);
+        size : method()->integer;
+        name : string;
+     end;
+     Leaf := class of Node
+     shared
+        size : method()->integer;
+     end;
+
+    method Node.init(tail : Node);
+    begin
+        next := tail;
+        color := green;
+    end;
+
+    method Node.size()->integer;
+    begin
+        if defined(next) then return bump(next.size());
+        return bump(0);
+    end;
+
+    method Leaf.size()->integer;
+    begin return 100; end;
+
+var list, tail : Node;
+    i : integer;
+begin
+    list := Node(tail);
+    for i := 2 to n do list := Node(list);
+    print("color " + list.color + " " + red + "\n");
+    tail := Leaf(list);
+    print("leaf " + tail.size() + "\n");
+    return list.size();
+end;
+
+// The same name again, generic, in a nested function.
+function outer()->string;
+    function inner()->string;
+    type Node := class:(T)
+            value : T;
+        shared
+            set : method(T);
+            get : method()->T;
+        end;
+    method Node.set(x : T); begin value := x; end;
+    method Node.get()->T; begin return value; end;
+    var a : Node:(string);
+    begin
+        a := Node:(string)();
+        a.set("generic");
+        return a.get();
+    end;
+begin
+    return inner();
+end;
+
+// A class local to a method, also used from a function nested in it.
+type Holder := class
+        base : integer;
+    shared
+        run : method();
+    end;
+
+method Holder.run();
+type Cell := class
+        n : integer;
+    shared
+        show : method();
+    end;
+method Cell.show();
+    function twice()->integer;
+    begin return bump(n) + bump(n); end;
+begin
+    print("cell " + twice() + "\n");
+end;
+    function use();
+    var c : Cell;
+    begin
+        c := Cell(20);
+        c.show();
+    end;
+begin
+    use();
+end;
+
+var holder : Holder;
+begin
+    total := 0;
+    holder := Holder();
+    holder.run();
+    print("length " + lengths(3) + "\n");
+    print("length " + lengths(5) + "\n");
+    print("bumps " + total + "\n");
+    print(outer() + "\n");
+end;

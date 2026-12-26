@@ -1399,7 +1399,7 @@ void emitNative(struct symbolTableRecord* syms, struct statementRecord* entry,
             if (!t->u.c.staticTable) continue;
             fprintf(out, "native_finish_class(%d,%d,%d,", s->u.c.location,
                 class_slot(syms,checkClass(t->u.c.parent)->u.c.staticTable), slot(syms,"Class"));
-            quote(s->name); fputs(");\n", out);
+            quote(printedName(s->name)); fputs(");\n", out);
         }
     }
     fputs("native_start(&c0);\nreturn 0;\n}\n", out);

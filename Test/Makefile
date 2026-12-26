@@ -104,6 +104,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-enum-loops.ref clp-revised-enum-loops.log
 	@$(LC) --clp -m 5000 clp-revised-enum-local.led > clp-revised-enum-local.log
 	@diff --ignore-space-change clp-revised-enum-local.ref clp-revised-enum-local.log
+	@$(LC) --clp -m 1500 clp-revised-class-local.led > clp-revised-class-local.log
+	@diff --ignore-space-change clp-revised-class-local.ref clp-revised-class-local.log
 	@$(LC) --clp -m 2000 clp-revised-array.led > clp-revised-array.log
 	@diff --ignore-space-change clp-revised-array.ref clp-revised-array.log
 	@$(LC) --clp -m 20000 clp-revised-queens.led > clp-revised-queens.log
@@ -177,6 +179,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-enum-local-stress.log > clp-revised-enum-local-stress-result.log
 	@grep -Ev '^$$' clp-revised-enum-local.ref > clp-revised-enum-local-stress-expected.log
 	@diff --ignore-space-change clp-revised-enum-local-stress-expected.log clp-revised-enum-local-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 1500 clp-revised-class-local.led > clp-revised-class-local-stress.log
+	@grep -q '^finished gc$$' clp-revised-class-local-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-class-local-stress.log > clp-revised-class-local-stress-result.log
+	@grep -Ev '^$$' clp-revised-class-local.ref > clp-revised-class-local-stress-expected.log
+	@diff --ignore-space-change clp-revised-class-local-stress-expected.log clp-revised-class-local-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 2000 clp-revised-array.led > clp-revised-array-stress.log
 	@grep -q '^finished gc$$' clp-revised-array-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-array-stress.log > clp-revised-array-stress-result.log
@@ -330,6 +337,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-enum-local-stress.log > clp-revised-enum-local-stress-result.log
 	@grep -Ev '^$$' clp-revised-enum-local.ref > clp-revised-enum-local-stress-expected.log
 	@diff --ignore-space-change clp-revised-enum-local-stress-expected.log clp-revised-enum-local-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 1500 clp-revised-class-local.led > clp-revised-class-local-stress.log
+	@grep -q '^finished gc$$' clp-revised-class-local-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-class-local-stress.log > clp-revised-class-local-stress-result.log
+	@grep -Ev '^$$' clp-revised-class-local.ref > clp-revised-class-local-stress-expected.log
+	@diff --ignore-space-change clp-revised-class-local-stress-expected.log clp-revised-class-local-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 2000 clp-revised-array.led > clp-revised-array-stress.log
 	@grep -q '^finished gc$$' clp-revised-array-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-array-stress.log > clp-revised-array-stress-result.log
@@ -420,6 +432,7 @@ benchmark-native:
 
 TOCLEAN += clp-revised-enum-loops.log clp-revised-enum-loops-stress.log clp-revised-enum-loops-stress-expected.log clp-revised-enum-loops-stress-result.log
 TOCLEAN += clp-revised-enum-local.log clp-revised-enum-local-stress.log clp-revised-enum-local-stress-expected.log clp-revised-enum-local-stress-result.log
+TOCLEAN += clp-revised-class-local.log clp-revised-class-local-stress.log clp-revised-class-local-stress-expected.log clp-revised-class-local-stress-result.log
 TOCLEAN += clp-revised-class.log clp-revised-enum.log
 TOCLEAN += clp-revised-enum-stress.log clp-revised-enum-stress-expected.log clp-revised-enum-stress-result.log
 

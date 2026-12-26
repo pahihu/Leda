@@ -1,0 +1,12 @@
+parse ok, starting execution
+cell 42
+color green red
+leaf 100
+length 3
+color green red
+leaf 100
+length 5
+bumps 10
+generic
+
+execution ended normally

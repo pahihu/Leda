@@ -180,6 +180,26 @@ void addNewSymbol(struct symbolTableRecord* syms, struct symbolRecord* s)
 }
 
 
+char* printedName(const char* name)
+{
+    char* copy = newString((char*)name);
+    char* space = copy[0] == ' ' ? 0 : strchr(copy, ' ');
+    if (space) *space = 0;
+    return copy;
+}
+
+void addProgramAlias(struct symbolTableRecord* syms, const char* name,
+                     struct symbolRecord* target)
+{
+    uniqueName(syms, newString((char*)name));
+    struct symbolRecord* s = newSymbolRecord(newString((char*)name), target->styp);
+    *s = *target;
+    s->name = newString((char*)name);
+    s->programScope = 1;
+    addNewSymbol(syms, s);
+}
+
+
 // -----------------------------------------------------------------------------
 ///  Symbol records themselves
 // -----------------------------------------------------------------------------
@@ -194,6 +214,7 @@ struct symbolRecord* newSymbolRecord(char* n, enum symbolTypes st)
     }
     p->name = n;
     p->styp = st;
+    p->programScope = 0;
 
     return p;
 }

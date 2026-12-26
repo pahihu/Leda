@@ -296,7 +296,7 @@ struct statementRecord* genBody
     for (struct list* p = syms->firstSymbol; p; p = p->next)
     {
         struct symbolRecord* sym = (struct symbolRecord*) p->value;
-        if (sym->styp == constSymbol)
+        if (sym->styp == constSymbol && !sym->programScope)
         {
             struct statementRecord* st = genAssignmentStatement
             (
@@ -889,6 +889,24 @@ struct expressionRecord* lookupField
     return 0;
 }
 
+/* The context expression for program scope, seen from table syms. */
+static struct expressionRecord* programContext
+(
+    struct symbolTableRecord* syms,
+    struct expressionRecord* base
+)
+{
+    while (syms->ttype != globals)
+    {
+        base = genOffset(base, 1, 0, 0);
+        if (syms->ttype == classTable && syms->definingType->u.c.revisedClass)
+            break;  /* the class table refers to program scope directly */
+        syms = syms->surroundingContext;
+    }
+    return base;
+}
+
+
 static struct expressionRecord* lookupAddress
 (
     struct symbolTableRecord* syms,
@@ -915,6 +933,8 @@ static struct expressionRecord* lookupAddress
                 struct symbolRecord* s = (struct symbolRecord*) p->value;
                 if (strcmp(name, s->name) == 0)
                 {
+                    if (s->programScope)
+                        return genFromSymbol(programContext(syms, base), s, 0, 1);
                     return genFromSymbol(base, s, 1, 0);
                 }
             }
@@ -935,10 +955,29 @@ static struct expressionRecord* lookupAddress
                     return e;
                 }
 
+                struct symbolTableRecord* outer = syms->surroundingContext;
+                if (syms->definingType->u.c.revisedClass)
+                {
+                    /* A local class is created once for the whole program, so
+                       it cannot reach into an activation of the subprogram
+                       around it. */
+                    for (; outer->ttype != globals;
+                         outer = outer->surroundingContext)
+                    {
+                        struct symbolRecord* s = lookupLocal(outer, name);
+                        if (!s) continue;
+                        if (s->programScope)
+                            return genFromSymbol(genOffset(base, 1, 0, 0),
+                                                 s, 0, 1);
+                        yyserror("local class cannot use %s from the "
+                                 "enclosing subprogram", name);
+                    }
+                }
+
                 // Not local, try next level
                 return lookupAddress
                 (
-                    syms->surroundingContext,
+                    outer,
                     name,
                     genOffset(base, 1, 0, 0)
                 );

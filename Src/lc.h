@@ -61,6 +61,8 @@ struct symbolRecord
 {
     char* name;
     enum symbolTypes styp;
+    /* A local name for something that lives at program scope */
+    int programScope;
     union
     {
         struct         // variable Symbols
@@ -371,6 +373,13 @@ void finishTypeQualifications(void);
 struct expressionRecord* checkExpression(struct symbolRecord*);
 
 char* newString(char*);
+
+/* Symbols for local declarations carry a space and a serial number, which
+   no source identifier can contain. Do not show that part to programs. */
+void uniqueName(struct symbolTableRecord* syms, char* name);
+char* printedName(const char* name);
+void addProgramAlias(struct symbolTableRecord* syms, const char* name,
+                     struct symbolRecord* target);
 
 void addConstant
 (

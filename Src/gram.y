@@ -154,8 +154,43 @@ static struct typeRecord* memberTypeName(char* name, struct list* args, int appl
     return s->u.c.typ;
 }
 
+static char* hiddenName(const char* name, const char* suffix)
+{
+    char buffer[256];
+    if (snprintf(buffer, sizeof buffer, "%s%s", name, suffix) >= (int)sizeof buffer)
+        yyerror("identifier too long");
+    return newString(buffer);
+}
+
+/* The local class being declared, and its name in the source. */
+static struct symbolRecord* localClass;
+static char* localClassName;
+
+static struct symbolRecord* startLocalClass(char* name)
+{
+    for (struct symbolTableRecord* t = syms; t != globalSyms;
+         t = t->surroundingContext)
+        for (struct list* p = t->firstSymbol; p; p = p->next)
+        {
+            struct symbolRecord* s = (struct symbolRecord*)p->value;
+            if (s->styp == typeSymbol &&
+                s->u.t.typ->ttyp == genericParameterType)
+                yyerror("classes local to a generic subprogram are not supported");
+        }
+    uniqueName(syms, name);
+    static unsigned serial;
+    char suffix[32];
+    snprintf(suffix, sizeof suffix, " %u", serial++);
+    localClass = newClassSymbol(globalSyms, globalSyms,
+                                hiddenName(name, suffix));
+    localClassName = name;
+    checkClass(localClass->u.c.typ)->u.c.symbols->surroundingContext = syms;
+    return localClass;
+}
+
 static struct symbolRecord* startRevisedClass(char* name)
 {
+    if (syms != globalSyms) return startLocalClass(name);
     struct symbolRecord* s = lookupLocal(syms, name);
     for (struct list* p = forwardClasses; p; p = p->next)
         if (p->value == (char*)s)
@@ -189,6 +224,14 @@ static void finishRevisedClassParameters(struct symbolRecord* s, struct list* ar
         t->u.c.genericType = s->u.c.typ = prior;
     }
     else s->u.c.typ = q;
+}
+
+/* Done after the type parameters, which change the type of the symbol. */
+static void nameLocalClass(struct symbolRecord* s)
+{
+    if (s != localClass) return;
+    addProgramAlias(syms->surroundingContext, localClassName, s);
+    localClass = 0;
 }
 
 static void finishTypeSection(void)
@@ -338,13 +381,6 @@ static void declareProgramEnumeration(char* name, struct list* names,
     addConstant(syms, newString(hidden), init);
 }
 
-static char* hiddenName(const char* name, const char* suffix)
-{
-    char buffer[256];
-    if (snprintf(buffer, sizeof buffer, "%s%s", name, suffix) >= (int)sizeof buffer)
-        yyerror("identifier too long");
-    return newString(buffer);
-}
 
 /* A local enumeration has one type and one set of constant objects for the
    whole program, so that equality (object identity) holds between different
@@ -391,14 +427,9 @@ static void declareEnumeration(char* name, struct list* names)
     syms = enclosing;
 
     addTypeDeclaration(syms, name, checkType(lookupSymbol(globalSyms, typeName)));
-    struct typeRecord* type = checkType(lookupSymbol(syms, name));
     for (struct list* p = local; p; p = p->next)
-    {
-        struct expressionRecord* value =
-            lookupIdentifier(syms, hiddenName(p->value, hidden));
-        value->resultType = type;   /* addConstant makes it constant */
-        addConstant(syms, p->value, value);
-    }
+        addProgramAlias(syms, p->value,
+                        lookupSymbol(globalSyms, hiddenName(p->value, hidden)));
 }
 
 static const char* cOutput;
@@ -556,7 +587,8 @@ revisedClassStart:
     ID ASSIGN CLASSkw
         {
             if (!clpSource()) yyerror("revised class requires --clp");
-            if (syms != globalSyms) yyerror("revised classes currently require program scope");
+            if (syms != globalSyms && syms->ttype != functionTable)
+                yyerror("classes cannot be declared in a class");
             $$ = startRevisedClass($1);
             struct typeRecord* t = checkClass($$->u.c.typ);
             t->u.c.revisedClass = 1;
@@ -566,11 +598,12 @@ revisedClassStart:
 
 revisedClassQualifications:
     revisedClassStart
-        { $$ = $1; finishRevisedClassParameters($$, 0); }
+        { $$ = $1; finishRevisedClassParameters($$, 0); nameLocalClass($$); }
     | revisedClassStart revisedParameters
         {
             $$ = $1;
             finishRevisedClassParameters($$, $2);
+            nameLocalClass($$);
         }
     ;
 
