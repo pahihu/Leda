@@ -351,6 +351,8 @@ void beginInterpreter(struct symbolTableRecord*, struct statementRecord*);
 
 // CLEDA compatibility lowering; both backends consume the same IR.
 int clpSource(void);
+int standardLibrarySource(void);
+int legacyCharacterShadowing(void);
 struct expressionRecord* clpAssignmentValue(struct symbolTableRecord*, struct expressionRecord*, struct expressionRecord*);
 struct expressionRecord* clpGoal(struct symbolTableRecord*, struct expressionRecord*);
 struct expressionRecord* clpBooleanCheck(struct symbolTableRecord*, struct expressionRecord*);

@@ -978,16 +978,11 @@ static struct expressionRecord* lookupAddress
 {
     switch(syms->ttype)
     {
-        case globals:   // See if it is in the global symbol table
-            for (struct list* p = syms->firstSymbol; p; p = p->next)
+        case globals:
             {
-                struct symbolRecord* s = (struct symbolRecord*) p->value;
-                if (strcmp(name, s->name) == 0)
-                {
-                    return genFromSymbol(base, s, 0, 1);
-                }
+                struct symbolRecord* s = lookupLocal(syms, name);
+                return s ? genFromSymbol(base, s, 0, 1) : 0;
             }
-            return 0;   // Not known
 
         case functionTable:
             for (struct list* p = syms->firstSymbol; p; p=p->next)

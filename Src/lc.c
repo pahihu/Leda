@@ -117,6 +117,13 @@ struct symbolTableRecord* newSymbolTable
 }
 
 
+/* Keep the actual predefined class distinct from any user class
+   with the same spelling. Its runtime slot and type identity stay intact. */
+static int predefinedCharacter(struct symbolRecord* s)
+{
+    return s && s->styp == classDefSymbol && s->u.c.typ == characterType;
+}
+
 struct symbolRecord* lookupLocal
 (
     struct symbolTableRecord* syms,
@@ -128,6 +135,11 @@ struct symbolRecord* lookupLocal
         struct symbolRecord* s = (struct symbolRecord*) p->value;
         if (strcmp(name, s->name) == 0)
         {
+            /* The library must complete and reference its own character
+               type even if a legacy user binding precedes the include. */
+            if (syms->ttype == globals && !strcmp(name, "character") &&
+                standardLibrarySource() && !predefinedCharacter(s))
+                continue;
             return s;
         }
     }
@@ -148,9 +160,21 @@ struct symbolRecord* lookupLocal
 }
 
 
+/* Shadow only the original character class in legacy source. A second
+   user declaration is still a duplicate, and CLEDA keeps its built-in. */
+static struct symbolRecord* declarationBinding(struct symbolTableRecord* syms,
+                                               char* name)
+{
+    struct symbolRecord* s = lookupLocal(syms, name);
+    if (syms->ttype == globals && predefinedCharacter(s) &&
+        legacyCharacterShadowing())
+        return 0;
+    return s;
+}
+
 void uniqueName(struct symbolTableRecord* syms, char* name)
 {
-    if (lookupLocal(syms, name))
+    if (declarationBinding(syms, name))
     {
         yyserror("name must be unique within context: %s", name);
     }
@@ -367,7 +391,7 @@ struct symbolRecord* newClassSymbol
 )
 {
     // Make sure name is unique or forward referenced
-    struct symbolRecord* s = lookupLocal(syms, name);
+    struct symbolRecord* s = declarationBinding(syms, name);
     struct typeRecord* t = 0;
     if (s == 0) // new name
     {

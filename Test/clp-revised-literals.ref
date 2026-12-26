@@ -11,7 +11,7 @@ decoded
 high byte
 bounded escapes
 one hex digit
-zero terminator 1
+empty string 0
 ABC
 CBA
 upper limit 2

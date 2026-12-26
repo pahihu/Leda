@@ -100,10 +100,17 @@ Both string and character literals decode =\b=, =\f=, =\n=, =\r=,
 and one to three octal digits after a backslash. Unknown escapes, empty
 hex escapes, out-of-range byte escapes, and empty or multi-byte character
 literals are diagnosed. A string may contain at most 255 decoded bytes.
-Strings retain their C-string representation: an escaped NUL terminates the
-observable string; ='\0'= is nevertheless a valid character with code 0.
-Unicode character literals and embedded-NUL binary strings are not provided.
-Legacy source retains decimal integers and legacy string escape behavior.
+Strings retain their C-string representation: decoded NUL bytes
+(including escaped zero) are rejected at compile time rather than
+silently truncating the literal. ='\0'= is nevertheless a valid character
+with code 0. Unicode character literals and embedded-NUL binary strings
+are not provided. Legacy source retains decimal integers and legacy
+string escape behavior (for example, ="a\0b"= contains the digit 0).
+In legacy mode, a user declaration named =character= may shadow the
+predefined class, including a global variable, type alias, or class.
+The standard library retains its original built-in class internally;
+duplicate user declarations are still rejected, and in =--clp= mode
+the predefined global name remains reserved.
 
 =Test/clp-revised-literals.led= and =Test/clp-literal-errors.sh= exercise
 the interpreter and native C backend, including both native word widths.
@@ -451,7 +458,9 @@ contravariant in value and lazy parameters, invariant in reference
 parameters, and covariant in results. For coercion into a method-valued
 member the first parameter must match the declaring receiver class exactly
 and be passed by value (section 6.1.1). Legacy source retains its original
-function compatibility rules. =clp-revised-function-variance.led= and
+function compatibility rules when =--clp= is not enabled. The strict
+rule applies to user source compiled with =--clp= even when it uses
+legacy declaration syntax. =clp-revised-function-variance.led= and
 =clp-errors.sh= exercise these checks.
 
 * Revised fixed arrays

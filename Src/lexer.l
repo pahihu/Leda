@@ -208,10 +208,12 @@ static char* decodeString(const char* token, size_t size)
     while (p < end)
     {
         if (n == sizeof(buffer) - 1) yyerror("literal string too long");
-        buffer[n++] = (char)literalByte(&p, end, revised);
+        unsigned int c = literalByte(&p, end, revised);
+        /* The runtime stores C strings, so accepting a decoded zero
+           would silently discard the remainder of the literal. */
+        if (!c) yyerror("NUL byte in string literal");
+        buffer[n++] = (char)c;
     }
-    /* Strings use the existing C-string representation. Escaped zero is
-       their terminator; the decoder still validates the entire token. */
     buffer[n] = '\0';
     return newString(buffer);
 }

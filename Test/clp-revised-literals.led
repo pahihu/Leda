@@ -24,7 +24,7 @@ begin
     if "\377" = "\xFF" then print("high byte\n");
     if "\x414\1012" = "A4A2" then print("bounded escapes\n");
     if "\xF" = "\17" then print("one hex digit\n");
-    print("zero terminator " + "A\0B".length() + "\n");
+    print("empty string " + "".length() + "\n");
     s := ""; for ch := 'A' to 'C' do s := s + ch; print(s + "\n");
     s := ""; for ch := 'C' downto 'A' do s := s + ch; print(s + "\n");
     n := 0; for ch := '\376' to '\377' do n := n + 1; print("upper limit " + n + "\n");

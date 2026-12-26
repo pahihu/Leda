@@ -72,12 +72,22 @@ static LedaInt arrayBoundName(char* name)
 
 /* The standard library implement the ordinary boxed Boolean and
    continuation ABI. Its source is compiled in the original dialect. */
-int clpSource(void)
+int standardLibrarySource(void)
 {
     const char* name = fileName;
     for (const char* p = fileName; *p; ++p)
         if (*p == '/' || *p == '\\') name = p + 1;
-    return clpMode && strcmp(name, "std.led");
+    return !strcmp(name, "std.led");
+}
+
+int clpSource(void)
+{
+    return clpMode && !standardLibrarySource();
+}
+
+int legacyCharacterShadowing(void)
+{
+    return !clpMode && !standardLibrarySource();
 }
 
 static struct typeRecord* predicateType(struct typeRecord* t)
