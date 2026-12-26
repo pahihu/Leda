@@ -370,6 +370,17 @@ are errors, including a class whose members use an alias of that same
 class. Forward references do not cross separate =type= sections.
 =clp-revised-type-order.led= covers this.
 
+** Method-valued instance members
+
+=step : method(integer)->integer;= before =shared= gives each object its
+own method. The member holds a function whose first parameter is the
+receiver (the coercions of section 6.1.1), so =x.step := f= accepts such
+a function, =g := x.step= yields one, and =x.step(n)= evaluates =x= once
+and passes it first. Inside the class's methods =step(n)= means the
+current receiver's member. There are no generic (=method:(T)=) instance
+members, and a bound method such as =y.describe= is not coerced; use
+=Class.describe=. =clp-revised-method-members.led= covers this.
+
 * Revised fixed arrays
 
 In CLP mode, arrays may be declared directly, independently of the
@@ -846,8 +857,7 @@ This is a CLP extension to this repository's Leda dialect, not a complete
 implementation of every syntactic change in the 1993 revised language
 definition. The revised declarations above coexist with the original
 class and method syntax. Fixed arrays have the restrictions noted above.
-Instance method-valued declarations,
-and some local revised classes remain
+Some local revised classes remain
 unsupported (see below). Revised polymorphic method overrides require matching
 quantifier bounds; legacy generic overriding is not supported. Existing library names
 are retained. It does not import the

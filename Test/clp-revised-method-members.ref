@@ -1,0 +1,19 @@
+parse ok, starting execution
+step 5
+total 5
+inside 7
+total 7
+twice 9
+function 10
+changed 30
+made 11 1
+inherited 101 x
+total 101
+abcd
+recursive 106
+accepted
+1 2 
+shared 3
+made 102 111
+
+execution ended normally

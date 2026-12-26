@@ -40,6 +40,8 @@ check 'cyclic dependency between type declarations' 'type A := class of B end; B
 check 'cyclic dependency between type declarations' 'type A := B; B := A; begin end;' '--clp' "$@"
 check 'cyclic dependency between type declarations' 'type A := class v:X; end; X := A; begin end;' '--clp' "$@"
 check 'unknown identifier: Nope' 'type A := B; B := Nope; begin end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A := class m : method(integer)->integer; end; function g(n:integer)->integer; begin return n; end; var a:A; begin a.m := g; end;' '--clp' "$@"
+check 'Arguments do not match function declaration' 'type A := class m : method(integer)->integer; end; var a:A; x:integer; begin x := a.m(); end;' '--clp' "$@"
 check 'enumerated values cannot be constructed' 'type E := (a,b); var x:E; begin x := E(); end;' '--clp' "$@"
 check 'cannot assign to a constant' 'type E := (a,b); begin a := b; end;' '--clp' "$@"
 check 'method declared but not defined' 'type A := class shared m:method(); end; begin ; end;' '--clp' "$@"

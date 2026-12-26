@@ -1,0 +1,124 @@
+include "std.led";
+
+// Sections 4.3.5 and 6.1.1 of the revised definition: method-valued
+// instance members, and coercion between functions and methods.
+type Counter := class
+        total : integer;
+        step : method(integer)->integer;
+        report : method();
+     shared
+        twice : method(integer)->integer;
+        describe : method()->string;
+        added : method(integer)->integer;
+     end;
+     Logged := class of Counter
+        tag : string;
+     end;
+     Filter := class
+        limit : integer;
+        accepts : method(integer)->boolean;
+     end;
+     Cell := class:(T)
+        value : T;
+        combine : method(T)->T;
+     end;
+
+var made : integer;
+
+function add(self : Counter; n : integer)->integer;
+begin
+    self.total := self.total + n;
+    return self.total;
+end;
+
+function times(self : Counter; n : integer)->integer;
+begin return self.total * n; end;
+
+function show(self : Counter);
+begin print("total " + self.total + "\n"); end;
+
+function join(self : Cell:(string); other : string)->string;
+begin return self.value + other; end;
+
+method Counter.twice(n : integer)->integer;
+    function again()->integer;
+    begin return step(n); end;
+begin
+    print("inside " + step(n) + "\n");
+    report();
+    return again();
+end;
+
+method Counter.describe()->string;
+begin return "counter " + total; end;
+
+function below(self : Filter; n : integer)->boolean;
+begin return n < self.limit; end;
+
+// the receiver of each activation is kept apart
+function depth(x : Counter; n : integer)->integer;
+var here : integer;
+begin
+    if n = 0 then return 0;
+    here := x.step(depth(x, n - 1) + n);
+    return here;
+end;
+
+method Counter.added(n : integer)->integer;
+begin return total + n; end;
+
+function make()->Counter;
+begin
+    made := made + 1;
+    return Counter(10, add, show);
+end;
+
+var c : Counter;
+    l : Logged;
+    s : Cell:(string);
+    f : function(Counter, integer)->integer;
+    i, n : integer;
+    g : Filter;
+    line : string;
+begin
+    made := 0;
+    c := Counter(0, add, show);
+    print("step " + c.step(5) + "\n");
+    c.report();
+    print("twice " + c.twice(2) + "\n");
+
+    // a method read from an object becomes a function
+    f := c.step;
+    print("function " + f(c, 1) + "\n");
+    // and a function becomes a method
+    c.step := times;
+    print("changed " + c.step(3) + "\n");
+
+    // the receiver is evaluated once
+    print("made " + make().step(1) + " " + made + "\n");
+
+    l := Logged(100, add, show, "x");
+    print("inherited " + l.step(1) + " " + l.tag + "\n");
+    l.report();
+
+    s := Cell:(string)("ab", join);
+    print(s.combine("cd") + "\n");
+
+    print("recursive " + depth(make(), 4) + "\n");
+
+    // boolean methods serve as goals, and backtrack
+    g := Filter(3, below);
+    if g.accepts(2) then print("accepted\n");
+    if g.accepts(5) then print("bad\n");
+    line := "";
+    for (n <- 1 | n <- 5 | n <- 2) & g.accepts(n) do line := line + n + " ";
+    print(line + "\n");
+
+    // a shared method named through its class is a function of its receiver
+    c := Counter(2, add, show);
+    c.step := Counter.added;
+    print("shared " + c.step(1) + "\n");
+
+    for i := 1 to 100 do c := make();
+    print("made " + made + " " + c.step(i) + "\n");
+end;

@@ -63,6 +63,9 @@ struct symbolRecord
     enum symbolTypes styp;
     /* A local name for something that lives at program scope */
     int programScope;
+    /* An instance member declared with a method type. It holds a function
+       whose first parameter is the receiver. */
+    int methodMember;
     union
     {
         struct         // variable Symbols

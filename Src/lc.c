@@ -215,6 +215,7 @@ struct symbolRecord* newSymbolRecord(char* n, enum symbolTypes st)
     p->name = n;
     p->styp = st;
     p->programScope = 0;
+    p->methodMember = 0;
 
     return p;
 }
@@ -479,6 +480,7 @@ void fillInParent
                 yyerror("type parameter conflicts with inherited field");
             struct symbolRecord* ns = newSymbolRecord(s->name, s->styp);
             ns->u.v.location = s->u.v.location;
+            ns->methodMember = s->methodMember;
             ns->u.v.typ = u && u->ttyp == appliedType
                 ? fixResolvedType(s->u.v.typ, u) : s->u.v.typ;
             addNewSymbol(nsyms, ns);

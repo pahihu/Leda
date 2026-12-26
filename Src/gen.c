@@ -560,12 +560,13 @@ static struct expressionRecord* generateTemporary
     char name[100];
     sprintf(name, "Leda_temporary_%d",  tempCount++);
 
+    int program = syms->ttype == globals;
     return genFromSymbol
     (
         newExpression(getCurrentContext),
         addVariable(syms, newString(name), t),
-        1,
-        0
+        !program,
+        program
     );
 }
 
@@ -1206,6 +1207,54 @@ struct expressionRecord* lookupNamedIdentifier(struct symbolTableRecord* syms, c
     return lookupAddress(syms, name, newExpression(getCurrentContext));
 }
 
+/* Is name, in an object of type t, a method-valued instance member? */
+static int isMethodMember(struct typeRecord* t, const char* name)
+{
+    while (t && (t->ttyp == constantType || t->ttyp == genericParameterType ||
+                 t->ttyp == unresolvedType || t->ttyp == resolvedType ||
+                 t->ttyp == appliedType))
+    {
+        t = t->ttyp == resolvedType || t->ttyp == appliedType
+            ? t->u.r.baseType : t->u.u.baseType;
+    }
+    if (!t || t->ttyp != classType || !t->u.c.symbols) return 0;
+    for (struct list* p = t->u.c.symbols->firstSymbol; p; p = p->next)
+    {
+        struct symbolRecord* s = (struct symbolRecord*)p->value;
+        if (!strcmp(s->name, name))
+            return s->styp == varSymbol && s->methodMember;
+    }
+    return 0;
+}
+
+/* Call e, passing receiver as the first argument (the end of the list). */
+static struct expressionRecord* callWithReceiver(struct symbolTableRecord* syms,
+    struct expressionRecord* e, struct expressionRecord* receiver,
+    struct list* args, int isFun)
+{
+    struct list* all = newList((char*)receiver, 0);
+    for (struct list* p = reverse(args); p; p = p->next)
+        all = newList(p->value, all);
+    return generateFunctionCall(syms, e, all, isFun);
+}
+
+/* An unqualified call of a method member from inside its class refers to
+   the member of the current receiver. */
+static struct expressionRecord* implicitReceiver(struct symbolTableRecord* syms,
+    char* name, struct expressionRecord* e)
+{
+    if (!clpSource() || e->operator != getOffset) return 0;
+    for (; syms && !lookupLocal(syms, name); syms = syms->surroundingContext)
+        ;
+    if (!syms || syms->ttype != classTable ||
+        !isMethodMember(syms->definingType, name))
+        return 0;
+    struct expressionRecord* self = newExpression(getOffset);
+    *self = *e->u.o.base;
+    self->resultType = revisedSelfType(syms->definingType);
+    return self;
+}
+
 struct expressionRecord* generateIdentifierCall(struct symbolTableRecord* syms,
     char* name, struct expressionRecord* e, struct list* types, struct list* args, int isFun)
 {
@@ -1219,6 +1268,11 @@ struct expressionRecord* generateIdentifierCall(struct symbolTableRecord* syms,
         if (e && types) e->resultType = newConstantType(e->resultType);
     }
     if (!e) yyserror("unknown identifier %s", name);
+    if (isFun >= 0)
+    {
+        struct expressionRecord* self = implicitReceiver(syms, name, e);
+        if (self) return callWithReceiver(syms, e, self, args, isFun);
+    }
     return isFun < 0 ? e : generateFunctionCall(syms, e, args, isFun);
 }
 
@@ -1237,6 +1291,19 @@ struct expressionRecord* selectMember(struct expressionRecord* receiver, char* n
 struct expressionRecord* generateMemberCall(struct symbolTableRecord* syms,
     struct expressionRecord* receiver, char* name, struct list* args, int isFun)
 {
+    if (clpSource() && isMethodMember(receiver->resultType, name))
+    {
+        /* evaluate the receiver once, both to find the function and to
+           pass it */
+        struct expressionRecord* temp =
+            generateTemporary(syms, receiver->resultType);
+        struct expressionRecord* comma = newExpression(commaOp);
+        comma->u.a.left = genAssignment(temp, receiver);
+        comma->u.a.right = callWithReceiver(syms,
+            lookupField(temp, temp->resultType, name), temp, args, isFun);
+        comma->resultType = comma->u.a.right->resultType;
+        return comma;
+    }
     struct expressionRecord* e = lookupField(receiver, receiver->resultType, name);
     if (!e && clpSource())
     {

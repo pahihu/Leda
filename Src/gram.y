@@ -112,6 +112,22 @@ static void declareMethodType(struct list* names, struct typeRecord* declared, c
     }
 }
 
+/* Instance members with a method type. Following the coercion rules of the
+   revised definition, the stored value is a function which takes the
+   receiver first. Parameter lists are in reverse source order. */
+static void declareMethodMembers(struct list* names, struct list* args,
+                                 struct typeRecord* result)
+{
+    struct typeRecord* self = revisedSelfType(syms->definingType);
+    struct list* parameters =
+        reverse(newTypelist(self, byValue, reverse(args)));
+    for (names = reverse(names); names; names = names->next)
+    {
+        addVariable(syms, names->value,
+                    newFunctionType(parameters, result))->methodMember = 1;
+    }
+}
+
 /* Unknown class names in revised member types introduce nominal forward
    declarations in the enclosing program type section. No layout or
    executable code may use an incomplete class. Generic applications
@@ -659,6 +675,8 @@ revisedMembers:
             for (struct list* p = reverse($2); p; p = p->next)
                 addVariable(syms, p->value, $4);
         }
+    | revisedMembers idlist COLON METHODkw opttypelist optReturnType SEMI
+        { declareMethodMembers($2, $5, predicateType($6)); }
     ;
 
 revisedShared:
