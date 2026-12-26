@@ -1,0 +1,53 @@
+include "std.led";
+
+{ Unlike revised classes, legacy methods selected as values stay bound,
+  including when the source is compiled with --clp. }
+
+class Legacy;
+var
+    value:integer;
+
+    function describe()->string;
+    begin return "base "+value; end;
+
+    function direct()->string;
+    begin return describe(); end;
+
+    function saved()->function()->string;
+    begin return describe; end;
+end;
+
+class LegacyChild of Legacy;
+var
+    tag:string;
+
+    function describe()->string;
+    begin return tag+" "+value; end;
+end;
+
+var count:integer;
+
+function observe(x:Legacy)->Legacy;
+begin count:=count+1; return x; end;
+
+var a,y:Legacy;
+    i:integer;
+    child:LegacyChild;
+    f,g:function()->string;
+    plusOne:function(integer)->integer;
+begin
+    count:=0;
+    a:=Legacy(1); child:=LegacyChild(2,"child"); y:=child;
+    print("direct "+observe(y).describe()+" "+count+"\n");
+    print("implicit "+y.direct()+"\n");
+    f:=observe(y).describe;
+    g:=y.saved();
+    y:=a; child.value:=3;
+    print("bound "+f()+" "+g()+" "+count+"\n");
+    print("other "+y.describe()+"\n");
+    plusOne:=1.plus;
+    print("primitive "+plusOne(9)+"\n");
+    child:=NIL;
+    for i:=1 to 200 do y:=Legacy(i);
+    print("gc "+f()+" "+g()+"\n");
+end;

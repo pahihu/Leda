@@ -429,7 +429,20 @@ method of =x=, not of =y=. The selector expression is evaluated once,
 but its value is not captured or used for dispatch; even a NIL selector
 with a known class type is valid. In distinction, =Class.describe=
 selects a static implementation. Direct calls such as =y.describe()=
-keep their normal implicit receiver. See =clp-revised-method-members.led=,
+evaluate the receiver once and keep their normal virtual dispatch.
+Unqualified calls such as =describe()= inside a method continue to use
+the current receiver, including inherited method bodies.
+
+*Compatibility change:* Earlier CLEDA programs using =f := y.describe=
+with a zero-argument function variable and then =f()= must change the
+function type to =function(Counter)->string= (for a =Counter= selector)
+and call =f(y)=, or retain the zero-argument type and write an explicit
+callback, =f := function()->string begin return y.describe(); end;=.
+This rule applies only to shared methods of revised classes. The
+original bound method selections of legacy classes (including library
+methods like =1.plus=) are unchanged, even in =--clp= mode.
+
+See =clp-revised-method-members.led=,
 =clp-revised-generic-method-members.led= and
 =clp-revised-method-coercion.led=.
 
@@ -879,6 +892,18 @@ with different receivers, static versus virtual dispatch, generic
 quantifiers, method-field assignment, alias selection, lazy and
 reference arguments, and backtracking. The negative tests reject an
 unbound selection with an omitted or incompatible receiver.
+
+The method coercion change updated the previous bound-value tests
+rather than removing them: =clp-revised-method-functions.led= passes
+the receiver to named and alias selections but retains the explicit
+lexically bound callback; =clp-revised-polymorphism.led=,
+=clp-revised-reduce.led=, =clp-revised-bounds.led= and
+=clp-revised-generic-arrays.led= pass the receiver to their saved
+polymorphic or specialized functions. Their original functional and GC
+checks remain. =clp-legacy-method-selection.led= runs in both legacy
+and =--clp= modes to verify direct and implicit calls, bound closures
+from legacy subclass instances after the selector variable changes,
+primitive-library methods, and retention through collection.
 
 =clp-revised-bounds.led= checks dependent class, function and method
 bounds, transitive formal subtyping, substitution through inheritance,

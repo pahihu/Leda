@@ -1,0 +1,9 @@
+parse ok, starting execution
+direct child 2 1
+implicit child 2
+bound child 3 child 3 2
+other base 1
+primitive 10
+gc child 3 child 3
+
+execution ended normally

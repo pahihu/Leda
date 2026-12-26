@@ -1,4 +1,8 @@
 parse ok, starting execution
+direct named child 3 1
+direct alias child 3 2
+direct implicit child 3 / child 3 3
+bound callback child 3
 different base 1 base 2 child 3
 nil selector base 2
 selector 1 base 1 1
