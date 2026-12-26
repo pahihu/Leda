@@ -8,7 +8,20 @@
   signed integers and floats on 32-bit hosts, 64-bit signed integers
   and doubles on 64-bit hosts. Use the shared numeric.h types, never
   C long for word-sized integers (Windows LLP64).
-- Dependencies: C compiler, make, flex, bison, m4. Run `make`, `make test`,
+- Dependencies: C compiler, make, flex, bison, m4. Check `command -v cc make
+  flex bison m4` before building. Install missing parser tools first, rather
+  than skipping tests. On Debian/Ubuntu use `apt-get install flex bison m4`
+  (with administrative privileges); on macOS use `brew install flex bison m4`
+  and put their Homebrew `bin` directories on `PATH` when necessary. On MSYS2
+  use `pacman -S --needed flex bison m4`.
+- In a non-root Debian development sandbox, use a writable APT configuration
+  and signed distribution package indexes, then `apt-get download flex bison
+  m4` and `dpkg-deb -x` each package into a private prefix (for example,
+  `$HOME/.local/leda-tools`). Add its `usr/bin` to `PATH`, set
+  `BISON_PKGDATADIR` to its `usr/share/bison` and `M4` to its `usr/bin/m4`.
+  This was verified on Debian 13.7 amd64 with Flex 2.6.4, Bison 3.8.2 and
+  M4 1.4.19. Tools may need reinstalling in a fresh sandbox.
+- Run `make`, `make test`,
   `make test-native`, `make test-sanitize` and
   `make test-native-sanitize` when changing the frontend, runtime or backend.
   Use `make BUILDENV=msys` (and the same setting for tests) on MSYS.
