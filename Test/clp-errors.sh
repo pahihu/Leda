@@ -209,3 +209,15 @@ check 'invalid type parameterization' 'type Bound:=class:(T < integer) end; A:=c
 check 'invalid type parameterization' 'type A:=class x:B:(integer,string); end; B:=class:(T,U < T) end; begin ; end;' '--clp' "$@"
 check 'assignment types are not conformable' 'type A:=class x:B:(integer); end; B:=class:(T) end; var a:A; b:B:(string); begin a.x:=b; end;' '--clp' "$@"
 check 'forward class not defined in type section: B' 'type A:=class x:B; end; type B:=class end; begin ; end;' '--clp' "$@"
+
+# Function values: parameters contravariant, var parameters invariant,
+# and a method-valued member has an exact by-value receiver.
+check 'assignment types are not conformable' 'type A:=class n:integer; end; B:=class of A extra:integer; end; function narrow(x:B)->integer; begin return x.extra; end; var f:function(A)->integer; begin f:=narrow; print(f(A(1))); end;' '--clp' "$@"
+check 'Arguments do not match function declaration' 'type A:=class end; B:=class of A end; function narrow(x:B); begin ; end; function use(f:function(A)); begin f(A()); end; begin use(narrow); end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class end; B:=class of A end; function narrow(lazy x:B); begin ; end; var f:function(lazy A); begin f:=narrow; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class end; B:=class of A end; function wide(var x:A); begin ; end; var f:function(var B); begin f:=wide; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class end; B:=class of A end; function narrow(var x:B); begin ; end; var f:function(var A); begin f:=narrow; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class m:method(); end; B:=class of A end; function narrow(x:B); begin ; end; var a:A; begin a.m:=narrow; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class m:method(); end; function wide(x:object); begin ; end; var a:A; begin a.m:=wide; end;' '--clp' "$@"
+check 'revised constructor argument type mismatch' 'type A:=class m:method(); end; B:=class of A end; function narrow(x:B); begin ; end; var a:A; begin a:=A(narrow); end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class:(T) m:method(T); end; function wide(x:object; y:integer); begin ; end; var a:A:(integer); begin a.m:=wide; end;' '--clp' "$@"

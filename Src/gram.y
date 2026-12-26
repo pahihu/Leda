@@ -123,8 +123,10 @@ static void declareMethodMembers(struct list* names, struct list* args,
         reverse(newTypelist(self, byValue, reverse(args)));
     for (names = reverse(names); names; names = names->next)
     {
-        addVariable(syms, names->value,
-                    newFunctionType(parameters, result))->methodMember = 1;
+        struct typeRecord* signature = newFunctionType(parameters, result);
+        signature->u.f.revisedSignature = 1;
+        signature->u.f.methodReceiver = 1;
+        addVariable(syms, names->value, signature)->methodMember = 1;
     }
 }
 

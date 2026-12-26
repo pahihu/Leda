@@ -381,6 +381,14 @@ current receiver's member. There are no generic (=method:(T)=) instance
 members, and a bound method such as =y.describe= is not coerced; use
 =Class.describe=. =clp-revised-method-members.led= covers this.
 
+In CLEDA source, function assignment and argument matching are
+contravariant in value and lazy parameters, invariant in reference
+parameters, and covariant in results. For coercion into a method-valued
+member the first parameter must match the declaring receiver class exactly
+and be passed by value (section 6.1.1). Legacy source retains its original
+function compatibility rules. =clp-revised-function-variance.led= and
+=clp-errors.sh= exercise these checks.
+
 * Revised fixed arrays
 
 In CLP mode, arrays may be declared directly, independently of the

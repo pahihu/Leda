@@ -1,0 +1,7 @@
+parse ok, starting execution
+contravariant 7
+covariant 3
+lazy 7
+receiver 12
+
+execution ended normally

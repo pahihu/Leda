@@ -1,0 +1,31 @@
+include "std.led";
+
+type A := class n:integer; end;
+     B := class of A extra:integer; end;
+     Holder := class m:method(integer)->integer; n:integer; end;
+
+function base(x:A)->integer;
+begin return x.n; end;
+function makeB()->B;
+begin return B(3,4); end;
+function lazyBase(lazy x:A)->integer;
+begin return x.n; end;
+function exact(self:Holder; n:integer)->integer;
+begin return self.n + n; end;
+var f:function(B)->integer;
+    maker:function()->A;
+    lazyFn:function(lazy B)->integer;
+    h:Holder;
+    b:B;
+begin
+    b := B(7,8);
+    f := base;
+    print("contravariant " + f(b) + "\n");
+    maker := makeB;
+    print("covariant " + maker().n + "\n");
+    lazyFn := lazyBase;
+    print("lazy " + lazyFn(b) + "\n");
+    h := Holder(exact, 10);
+    h.m := exact;
+    print("receiver " + h.m(2) + "\n");
+end;

@@ -217,6 +217,7 @@ struct typeRecord
             struct list* argumentTypes;
             struct typeRecord* returnType;
             int revisedSignature;
+            int methodReceiver; /* last (first source) argument must match exactly */
         }f;
 
         struct         // class type

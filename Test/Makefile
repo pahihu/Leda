@@ -110,6 +110,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-type-order.ref clp-revised-type-order.log
 	@$(LC) --clp -m 1500 clp-revised-method-members.led > clp-revised-method-members.log
 	@diff --ignore-space-change clp-revised-method-members.ref clp-revised-method-members.log
+	@$(LC) --clp -m 1500 clp-revised-function-variance.led > clp-revised-function-variance.log
+	@diff --ignore-space-change clp-revised-function-variance.ref clp-revised-function-variance.log
 	@$(LC) --clp -m 2000 clp-revised-array.led > clp-revised-array.log
 	@diff --ignore-space-change clp-revised-array.ref clp-revised-array.log
 	@$(LC) --clp -m 20000 clp-revised-queens.led > clp-revised-queens.log

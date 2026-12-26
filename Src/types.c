@@ -16,6 +16,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+extern int clpSource(void);
+
 struct typeRecord* newConstantType(struct typeRecord* b)
 {
     struct typeRecord* t = newTypeRecord(constantType);
@@ -383,6 +385,7 @@ static struct typeRecord* substitute(struct typeRecord* t, struct typeRecord* rt
         }
         struct typeRecord* n = newFunctionType(reverse(args), substitute(t->u.f.returnType, rt));
         n->u.f.revisedSignature = 1;
+        n->u.f.methodReceiver = t->u.f.methodReceiver;
         return n;
     }
     if (t->ttyp == qualifiedType && isRevisedGenericFunction(t))
@@ -575,6 +578,7 @@ struct typeRecord* newTypeRecord(enum typeForms tt)
             t->u.f.argumentTypes = 0;
             t->u.f.returnType = 0;
             t->u.f.revisedSignature = 0;
+            t->u.f.methodReceiver = 0;
             break;
         case classType:
             t->u.c.parent = 0;
@@ -701,8 +705,9 @@ static int functionTypeConformable
 
     // Revised signatures are contravariant in value/name arguments and
     // invariant in reference arguments. Preserve legacy library rules.
-    int strict = a->u.f.revisedSignature || usesGenericParameter(a) ||
-        (b->ttyp == functionType && (b->u.f.revisedSignature || usesGenericParameter(b)));
+    struct typeRecord* actual = checkFunction(b);
+    int strict = clpSource() || a->u.f.revisedSignature || usesGenericParameter(a) ||
+        actual->u.f.revisedSignature || usesGenericParameter(b);
     // Finally make sure argument lists match
     for (int i = 0; p; p = p->next, i++ )
     {
@@ -712,7 +717,16 @@ static int functionTypeConformable
         {
             return 0;
         }
-        if (strict)
+        if (a->u.f.methodReceiver && !p->next)
+        {
+            // §6.1.1: the receiver is the declaring class, not merely
+            // a compatible parameter. The signature list is reversed.
+            if (pa->u.a.form != byValue ||
+                !typeConformable(pa->u.a.typ, qa->u.a.typ) ||
+                !typeConformable(qa->u.a.typ, pa->u.a.typ))
+                return 0;
+        }
+        else if (strict)
         {
             if (!typeConformable(qa->u.a.typ, pa->u.a.typ) ||
                 (pa->u.a.form == byReference && !typeConformable(pa->u.a.typ, qa->u.a.typ)))
