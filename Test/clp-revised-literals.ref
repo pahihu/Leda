@@ -1,0 +1,21 @@
+parse ok, starting execution
+bases 42 42 255 -16
+decimal real 8.5
+character A 65
+equal
+same character
+bytes 255 0
+escapes 10 9 8 13 12 39 92 34
+length 9
+decoded
+high byte
+bounded escapes
+one hex digit
+zero terminator 1
+ABC
+CBA
+upper limit 2
+lower limit 2
+boxed ZY
+
+execution ended normally

@@ -101,6 +101,7 @@ void native_builtins(int integer, int real, int string, int trueClassSlot,
                      int falseClassSlot, int trueSlot, int falseSlot);
 void native_start(const NativeCode* entry);
 Value* native_int(LedaInt n);
+Value* native_character(int slot, LedaInt n);
 Value* native_real(LedaReal n);
 Value* native_real_bits(LedaUInt bits);
 Value* native_string(char* s);

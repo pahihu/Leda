@@ -77,6 +77,37 @@ With =--clp=, the frontend also accepts:
   ascending loops continue to use their cached limit. These changes
   do not add new real or enumeration loop semantics.
 
+* Revised literals (sections 2.4.1--2.4.3)
+
+In =--clp= source, integer constants accept decimal, hexadecimal (=0x=
+or =0X=) and leading-zero octal notation. The range is the existing
+native-word bit-pattern range: for example =0xFFFFFFFF= is -1 on a
+32-bit host, but 4294967295 on a 64-bit host. Invalid digits and overflow
+are diagnosed; decimal reals such as =08.5= are unaffected.
+
+Single-quoted literals have the predefined =character= type, which is
+distinct from =integer= and =string=. Characters are byte-valued (0--255);
+write a printing ASCII character directly or use an escape for other bytes.
+The updated =std.led= provides comparison, =asInteger()=, =asString()=,
+cyclic =succ()=/=pred()=, and ascending/descending character loops.
+Character loops stop at the byte endpoints rather than wrapping indefinitely.
+Character values can be held in ordinary variables, arrays and generic
+classes, and passed to functions. They cannot be constructed using the
+ordinary class constructor or subclassed.
+
+Both string and character literals decode =\b=, =\f=, =\n=, =\r=,
+=\t=, =\"=, =\'=, =\\=, one or two hexadecimal digits after =\x=,
+and one to three octal digits after a backslash. Unknown escapes, empty
+hex escapes, out-of-range byte escapes, and empty or multi-byte character
+literals are diagnosed. A string may contain at most 255 decoded bytes.
+Strings retain their C-string representation: an escaped NUL terminates the
+observable string; ='\0'= is nevertheless a valid character with code 0.
+Unicode character literals and embedded-NUL binary strings are not provided.
+Legacy source retains decimal integers and legacy string escape behavior.
+
+=Test/clp-revised-literals.led= and =Test/clp-literal-errors.sh= exercise
+the interpreter and native C backend, including both native word widths.
+
 * User-defined constraint solvers
 
 =Test/clp-domains.led= implements two sample solver classes entirely in

@@ -147,43 +147,101 @@ char* newTextString(char* c)
 }
 
 
-char* readLiteralString()
+/* Decode a complete, single-line token. Flex matches the closing delimiter
+   before decoding, so an unterminated token cannot consume the next file. */
+static int hexDigit(unsigned char c)
 {
-    char buffer[256];
-    char* p = buffer;
-
-    int c;
-    while ((c = input()))
-    {
-        switch(c)
-        {
-            case '\"': *p = '\0';
-                return newString(buffer);
-
-            case '\n':
-                yyerror("unterminated literal string");
-
-            case '\\':
-                switch(c = input())
-                {
-                    case 'n': c = '\n'; break;
-                    case 't': c = '\t'; break;
-                    case 'b': c = '\b'; break;
-                    // default drops into next case
-                }
-
-            default:
-                if (p >= buffer + sizeof(buffer) - 1)
-                    yyerror("literal string too long");
-                *p++ = c;
-        }
-    }
-
-    yyerror("unterminated literal string");
-
-    return 0;
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
 }
 
+static unsigned int literalByte(const char** cursor, const char* end, int revised)
+{
+    const char* p = *cursor;
+    unsigned int c = (unsigned char)*p++;
+    if (c == '\\')
+    {
+        if (p == end) yyerror("unterminated literal escape");
+        c = (unsigned char)*p++;
+        switch (c)
+        {
+            case 'n': c = '\n'; break;
+            case 't': c = '\t'; break;
+            case 'b': c = '\b'; break;
+            case '"': case '\\': case '\'': break;
+            default:
+                if (!revised) break; /* original dialect drops the backslash */
+                if (c == 'f') c = '\f';
+                else if (c == 'r') c = '\r';
+                else if (c == 'x')
+                {
+                    if (p == end || hexDigit((unsigned char)*p) < 0)
+                        yyerror("hex escape requires a digit");
+                    c = (unsigned int)hexDigit((unsigned char)*p++);
+                    if (p < end && hexDigit((unsigned char)*p) >= 0)
+                        c = c * 16 + (unsigned int)hexDigit((unsigned char)*p++);
+                }
+                else if (c >= '0' && c <= '7')
+                {
+                    c -= '0';
+                    for (int n = 1; n < 3 && p < end && *p >= '0' && *p <= '7'; ++n)
+                        c = c * 8 + (unsigned int)(*p++ - '0');
+                    if (c > 255) yyerror("octal escape out of byte range");
+                }
+                else yyerror("unknown literal escape");
+                break;
+        }
+    }
+    *cursor = p;
+    return c;
+}
+
+static char* decodeString(const char* token, size_t size)
+{
+    char buffer[256];
+    size_t n = 0;
+    const char* p = token + 1;
+    const char* end = token + size - 1;
+    int revised = clpSource();
+    while (p < end)
+    {
+        if (n == sizeof(buffer) - 1) yyerror("literal string too long");
+        buffer[n++] = (char)literalByte(&p, end, revised);
+    }
+    /* Strings use the existing C-string representation. Escaped zero is
+       their terminator; the decoder still validates the entire token. */
+    buffer[n] = '\0';
+    return newString(buffer);
+}
+
+static LedaInt decodeCharacter(const char* token, size_t size)
+{
+    const char* p = token + 1;
+    const char* end = token + size - 1;
+    if (p == end) yyerror("empty character literal");
+    if (*p != '\\' && ((unsigned char)*p < 32 || (unsigned char)*p > 126))
+        yyerror("character literal requires a printing ASCII byte or escape");
+    unsigned int c = literalByte(&p, end, 1);
+    if (p != end) yyerror("character literal must contain exactly one byte");
+    return (LedaInt)c;
+}
+
+static LedaInt decodeInteger(const char* token, int base)
+{
+    errno = 0;
+    char* end;
+    uintmax_t value = strtoumax(token, &end, base);
+    if (*end || end == token) yyerror("invalid integer literal");
+    if (errno == ERANGE || value > UINTPTR_MAX)
+        yyerror("integer literal out of range");
+    // Native-word bit patterns, including the magnitude of INTPTR_MIN.
+    LedaUInt bits = (LedaUInt)value;
+    LedaInt result;
+    memcpy(&result, &bits, sizeof(bits));
+    return result;
+}
 
 static void skipComment()
 {
@@ -222,7 +280,13 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
                     yyless(1); yylval.c = "divide"; lexReturn(TIMESop);
                 }
             }
-\"          {yylval.c = readLiteralString(); lexReturn(SCONSTANT);}
+\"([^\"\\\r\n]|\\[^\r\n])*\" {yylval.c = decodeString(yytext, yyleng); lexReturn(SCONSTANT);}
+\"          {yyerror("unterminated literal string");}
+\'([^\'\\\r\n]|\\[^\r\n])*\' {
+                if (!clpSource()) yyerror("character literal requires --clp");
+                yylval.integer = decodeCharacter(yytext, yyleng); lexReturn(CCONSTANT);
+            }
+\'          {yyerror("unterminated character literal");}
 "begin"     {lexReturn(BEGINkw);}
 "byName"    {lexReturn(BYNAME);}
 "byRef"     {lexReturn(BYREF);}
@@ -256,15 +320,13 @@ number      {digit}+(\.{digit}+)?(E[+\-]?{digit}+)?
                     yyerror("reserved enumeration implementation name");
                 yylval.c = newString(yytext); lexReturn(ID);
             }
+0[xX][A-Za-z0-9_]* {
+                if (!clpSource()) { yyless(1); yylval.integer = 0; lexReturn(ICONSTANT); }
+                yylval.integer = decodeInteger(yytext, 16); lexReturn(ICONSTANT);
+            }
 {digit}+    {
-                errno = 0;
-                uintmax_t value = strtoumax(yytext, NULL, 10);
-                if (errno == ERANGE || value > UINTPTR_MAX)
-                    yyerror("integer literal out of range");
-                // Accept native-word bit patterns, including the magnitude of
-                // the most negative integer (unary minus is a Leda method).
-                LedaUInt bits = (LedaUInt)value;
-                memcpy(&yylval.integer, &bits, sizeof(bits));
+                yylval.integer = decodeInteger(yytext,
+                    clpSource() && yytext[0] == '0' ? 8 : 10);
                 lexReturn(ICONSTANT);
             }
 {digit}+"."{digit}+ {

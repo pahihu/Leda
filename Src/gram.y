@@ -22,7 +22,7 @@
 %token ANDop ORop NOT
 %token RELATIONALOP LEFTARROW
 %token ID CONSTANT CFUNCTIONkw
-%token RCONSTANT ICONSTANT SCONSTANT
+%token RCONSTANT ICONSTANT SCONSTANT CCONSTANT
 %token COLON SEMI ASSIGN  COMMA ARROW PERIOD TYPEAPPLY
 %token LEFTPAREN RIGHTPAREN LEFTBRACK RIGHTBRACK RANGEkw INDEX_MODE QUALIFY_MODE
 %token BOUND_ID
@@ -493,7 +493,7 @@ int yylex (void);
 %type <identifier> identifierHead
 %type <f> storageForm
 %type <i> IFkw RETURNkw WHILEkw FORkw REPEATkw
-%type <integer> ICONSTANT arrayBound
+%type <integer> ICONSTANT CCONSTANT arrayBound
 %type <l> idlist typelist opttypelist
 %type <l> argumentList optexpressionList expressionList
 %type <l> typeArguments valueArguments revisedTypeParameters revisedTypeParameter revisedParameters
@@ -1341,6 +1341,8 @@ basicExpression:
         {$$ = $1; }
     | ICONSTANT
         {$$ = integerConstant($1);}
+    | CCONSTANT
+        {$$ = characterConstant($1);}
     | SCONSTANT
         {$$ = stringConstant($1);}
     | RCONSTANT

@@ -22,6 +22,7 @@ struct typeRecord* booleanType;
 struct typeRecord* integerType;
 struct typeRecord* realType;
 struct typeRecord* stringType;
+struct typeRecord* characterType;
 struct typeRecord* trueType;
 struct typeRecord* falseType;
 struct typeRecord* relationType;
@@ -428,6 +429,7 @@ void fillInParent
         yyerror("fill in parent on non-class");
     }
 
+    if (theParent == characterType) yyerror("cannot extend the predefined character class");
     // first just set the parent field
     theClass->u.c.parent = theParent;
     struct typeRecord* u = 0;
@@ -697,6 +699,7 @@ struct symbolTableRecord* initialCreation()
     integerType = makeInitialClass(gs, "integer", 0);
     realType = makeInitialClass(gs, "real", 0);
     stringType = makeInitialClass(gs, "string", objectType);
+    characterType = makeInitialClass(gs, "character", 0);
     trueType = makeInitialClass(gs, "True", booleanType);
     falseType = makeInitialClass(gs, "False", booleanType);
     undefinedType = makeInitialClass(gs, "Leda_undefined", objectType);

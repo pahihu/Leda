@@ -387,6 +387,35 @@ class integer of ordered[integer];
 	end;
 end;
 
+{ A character is a byte-valued object, distinct from integer and string. }
+class character of ordered[character];
+    function asInteger()->integer;
+    begin return cfunction Leda_character_asInteger(self)->integer; end;
+
+    function asString()->string;
+    begin return cfunction Leda_character_asString(self)->string; end;
+
+    function sameAs(arg:object)->boolean;
+    var c:character;
+    begin
+        c := typeTest[character](arg, character);
+        if defined(c) then return self = c;
+        return false;
+    end;
+
+    function equals(arg:character)->boolean;
+    begin return self.asInteger() = arg.asInteger(); end;
+
+    function less(arg:character)->boolean;
+    begin return self.asInteger() < arg.asInteger(); end;
+
+    function succ()->character;
+    begin return cfunction Leda_character_step(self, 1)->character; end;
+
+    function pred()->character;
+    begin return cfunction Leda_character_step(self, -1)->character; end;
+end;
+
 {
 	mixed-mode arithmetic operators
 }

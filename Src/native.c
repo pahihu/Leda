@@ -73,7 +73,7 @@ static void scan_expr(const struct expressionRecord* e)
 {
     switch (e->operator) {
     case getCurrentContext: case getGlobalOffset: case genIntegerConstant:
-    case genStringConstant: case genRealConstant: break;
+    case genStringConstant: case genRealConstant: case genCharacterConstant: break;
     case getOffset: case makeReference: case makeMethodContext:
     case evalThunk: case evalReference: expr(e->u.o.base); break;
     case assignment:
@@ -1055,6 +1055,9 @@ static void emit_expr(int id)
             expr(e->u.o.base), e->u.o.location);
         quote(e->u.o.symbol); fputc(')', out); break;
     case genIntegerConstant: int_literal(e, "native_int"); break;
+    case genCharacterConstant:
+        fprintf(out, "native_character(%d,(LedaInt)%" PRIdPTR ")",
+            e->resultType->u.c.globalLocation, e->u.i.value); break;
     case genRealConstant: real_bits(e, "native_real_bits"); break;
     case genStringConstant:
         fputs("native_string(", out); quote(e->u.s.value); fputc(')', out); break;

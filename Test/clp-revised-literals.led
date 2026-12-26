@@ -1,0 +1,36 @@
+include "std.led";
+
+const hex := 0x2a; oct := 052; letter := 'A';
+type Box := class:(T) value:T; end;
+var ch:character; a:array[0x2] of character; b:Box:(character);
+    s:string; n, i:integer; v:object; f:function()->character;
+begin
+    print("bases " + hex + " " + oct + " " + 0XFF + " " + (-0x10) + "\n");
+    print("decimal real " + 08.5 + "\n");
+    print("character " + letter.asString() + " " + letter.asInteger() + "\n");
+    ch := '\x41'; if ch = letter then print("equal\n");
+    if ch == letter then print("same character\n");
+    v := ch;
+    if v == 65 then print("bad integer identity\n");
+    if v == "A" then print("bad string identity\n");
+    a[1] := '\377'; a[2] := '\0';
+    print("bytes " + a[1].asInteger() + " " + a[2].asInteger() + "\n");
+    print("escapes " + '\n'.asInteger() + " " + '\t'.asInteger() + " " +
+          '\b'.asInteger() + " " + '\r'.asInteger() + " " + '\f'.asInteger() + " " +
+          '\''.asInteger() + " " + '\\'.asInteger() + " " + '\"'.asInteger() + "\n");
+    s := "\x41\101\n\t\r\f\b\"\\";
+    print("length " + s.length() + "\n");
+    if s = "AA\012\011\015\014\010\042\134" then print("decoded\n");
+    if "\377" = "\xFF" then print("high byte\n");
+    if "\x414\1012" = "A4A2" then print("bounded escapes\n");
+    if "\xF" = "\17" then print("one hex digit\n");
+    print("zero terminator " + "A\0B".length() + "\n");
+    s := ""; for ch := 'A' to 'C' do s := s + ch; print(s + "\n");
+    s := ""; for ch := 'C' downto 'A' do s := s + ch; print(s + "\n");
+    n := 0; for ch := '\376' to '\377' do n := n + 1; print("upper limit " + n + "\n");
+    n := 0; for ch := '\1' downto '\0' do n := n + 1; print("lower limit " + n + "\n");
+    b := Box:(character)('Z');
+    f := function()->character begin return b.value; end;
+    for i := 1 to 100 do ch := f().pred();
+    print("boxed " + f().asString() + ch.asString() + "\n");
+end;

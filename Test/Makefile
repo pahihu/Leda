@@ -144,6 +144,9 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-family.ref clp-revised-family.log
 	@sh ./clp-errors.sh $(LC)
 	@sh ./clp-array-errors.sh $(LC)
+	@$(LC) --clp -m 1000 clp-revised-literals.led > clp-revised-literals.log
+	@diff --ignore-space-change clp-revised-literals.ref clp-revised-literals.log
+	@sh ./clp-literal-errors.sh $(WORD_BYTES) $(LC)
 
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
@@ -200,6 +203,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-method-members-stress.log > clp-revised-method-members-stress-result.log
 	@grep -Ev '^$$' clp-revised-method-members.ref > clp-revised-method-members-stress-expected.log
 	@diff --ignore-space-change clp-revised-method-members-stress-expected.log clp-revised-method-members-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 1000 clp-revised-literals.led > clp-revised-literals-stress.log 2>&1
+	@grep -q '^finished gc$$' clp-revised-literals-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-literals-stress.log > clp-revised-literals-stress-result.log
+	@grep -Ev '^$$' clp-revised-literals.ref > clp-revised-literals-stress-expected.log
+	@diff --ignore-space-change clp-revised-literals-stress-expected.log clp-revised-literals-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 2000 clp-revised-array.led > clp-revised-array-stress.log
 	@grep -q '^finished gc$$' clp-revised-array-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-array-stress.log > clp-revised-array-stress-result.log
@@ -368,6 +376,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-method-members-stress.log > clp-revised-method-members-stress-result.log
 	@grep -Ev '^$$' clp-revised-method-members.ref > clp-revised-method-members-stress-expected.log
 	@diff --ignore-space-change clp-revised-method-members-stress-expected.log clp-revised-method-members-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 1000 clp-revised-literals.led > clp-revised-literals-stress.log 2>&1
+	@grep -q '^finished gc$$' clp-revised-literals-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-literals-stress.log > clp-revised-literals-stress-result.log
+	@grep -Ev '^$$' clp-revised-literals.ref > clp-revised-literals-stress-expected.log
+	@diff --ignore-space-change clp-revised-literals-stress-expected.log clp-revised-literals-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 2000 clp-revised-array.led > clp-revised-array-stress.log
 	@grep -q '^finished gc$$' clp-revised-array-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-array-stress.log > clp-revised-array-stress-result.log

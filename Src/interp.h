@@ -133,6 +133,7 @@ enum instructions
     getGlobalOffset,
     makeReference,
     genIntegerConstant,
+    genCharacterConstant,
     genStringConstant,
     genRealConstant,
     assignment,
@@ -239,6 +240,7 @@ struct expressionRecord* lookupField
 );
 
 struct expressionRecord* integerConstant(LedaInt);
+struct expressionRecord* characterConstant(LedaInt);
 struct expressionRecord* realConstant(LedaReal);
 struct expressionRecord* stringConstant(char*);
 
@@ -322,7 +324,8 @@ struct expressionRecord* generateForRelation
 );
 
 /* Shared primitive numbers, appended to preserve the existing C ABI. */
-enum { fixedArrayAllocate = 31, fixedArrayReference = 32 };
+enum { fixedArrayAllocate = 31, fixedArrayReference = 32,
+       characterAsInteger = 33, characterAsString = 34, characterStep = 35 };
 struct expressionRecord* generateFixedArrayReference(struct expressionRecord*,
                                                       struct expressionRecord*);
 struct expressionRecord* generateArrayLiteral

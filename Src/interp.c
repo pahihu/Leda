@@ -155,6 +155,11 @@ char* specialFunctionNames[] =
     "Leda_real_less",       // 28
     "Leda_real_asInteger",  // 29
     "Leda_real_equals",     // 30
+    "",                    // 31: internal fixedArrayAllocate
+    "",                    // 32: internal fixedArrayReference
+    "Leda_character_asInteger",// 33
+    "Leda_character_asString", // 34
+    "Leda_character_step",     // 35
     0
 };
 
@@ -283,6 +288,17 @@ static struct ledaValue* newIntegerConstant(LedaInt i)
     result->data[0] = integerClass;
     result->data[1] = globalContext;
 
+    return result;
+}
+
+
+/* Characters are byte-valued objects of their own class, not integer boxes.
+   The class table and global context are static, so allocation cannot move them. */
+static struct ledaValue* newCharacterConstant(struct ledaValue* cls, LedaInt value)
+{
+    struct ledaValue* result = binaryValue(value);
+    result->data[0] = cls;
+    result->data[1] = globalContext;
     return result;
 }
 
@@ -752,6 +768,35 @@ static struct ledaValue* evaluateSpecial
             }
             break;
 
+        case characterAsInteger:
+            a = EVAL_ARG();
+            undefCheck(1, a, "character");
+            result = newIntegerConstant(integerValue(a));
+            break;
+
+        case characterAsString:
+            a = EVAL_ARG();
+            undefCheck(1, a, "character");
+            {
+                char buffer[2] = {(char)(unsigned char)integerValue(a), 0};
+                result = newStringConstant(newString(buffer));
+            }
+            break;
+
+        case characterStep:
+            a = EVAL_ARG();
+            undefCheck(1, a, "character");
+            {
+                struct ledaValue* cls = a->data[0];
+                LedaUInt value = (LedaUInt)integerValue(a);
+                NEXT_ARG();
+                b = EVAL_ARG();
+                undefCheck(2, b, "character step");
+                result = newCharacterConstant(cls,
+                    (LedaInt)((value + (LedaUInt)integerValue(b)) & 255));
+            }
+            break;
+
         case fixedArrayAllocate:
             {
                 int sizes[64], dimensions = 0;
@@ -1090,6 +1135,10 @@ static struct ledaValue* evaluateExpression
             {
                 printf("make integer constant %" PRIdPTR "\n", e->u.i.value);
             }
+            break;
+
+        case genCharacterConstant:
+            result = newCharacterConstant(e->resultType->u.c.staticTable, e->u.i.value);
             break;
 
         case genStringConstant:
@@ -1765,6 +1814,8 @@ void native_start(const NativeCode* entry)
     gc_report();
 }
 Value* native_int(LedaInt n) { return newIntegerConstant(n); }
+Value* native_character(int slot, LedaInt n)
+{ return newCharacterConstant(globalContext->data[slot], n); }
 Value* native_real(LedaReal n) { return newRealConstant(n); }
 Value* native_real_bits(LedaUInt bits)
 {

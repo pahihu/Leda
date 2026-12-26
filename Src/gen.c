@@ -393,6 +393,16 @@ struct expressionRecord* integerConstant(LedaInt v)
 }
 
 
+struct expressionRecord* characterConstant(LedaInt v)
+{
+    if (!characterType->u.c.symbols) yyerror("character literals require the standard library");
+    struct expressionRecord* e = newExpression(genCharacterConstant);
+    e->u.i.value = v;
+    e->resultType = characterType;
+    return e;
+}
+
+
 struct expressionRecord* stringConstant(char* s)
 {
     struct expressionRecord* e = newExpression(genStringConstant);
@@ -1563,6 +1573,7 @@ struct expressionRecord* generateFunctionCall
             applied ? applied->u.r.baseType->u.q.baseType : t->u.q.baseType;
         if (cls->u.c.enumeration)
             yyerror("enumerated values cannot be constructed");
+        if (cls == characterType) yyerror("character values must be created with literals");
         struct typeRecord* result = inferClass ? revisedSelfType(cls) : cls;
         if (applied)
         {
@@ -2321,7 +2332,8 @@ struct statementRecord* generateArithmeticForStatement
     if (s) s->next = s2;
 
     struct typeRecord* enumType = target->resultType;
-    if (clpSource() && enumType->ttyp == classType && enumType->u.c.enumeration)
+    if (clpSource() && enumType->ttyp == classType &&
+        (enumType->u.c.enumeration || enumType == characterType))
     {
         /* succ() and pred() are cyclic. Leave the loop, without advancing,
            when the next value would wrap around. This does not evaluate the

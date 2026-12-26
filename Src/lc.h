@@ -321,6 +321,7 @@ extern struct typeRecord* booleanType;
 extern struct typeRecord* integerType;
 extern struct typeRecord* realType;
 extern struct typeRecord* stringType;
+extern struct typeRecord* characterType;
 extern struct typeRecord* trueType;
 extern struct typeRecord* falseType;
 extern struct typeRecord* relationType;;
