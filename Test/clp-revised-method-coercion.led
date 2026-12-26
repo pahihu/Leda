@@ -1,0 +1,116 @@
+include "std.led";
+
+// Section 6.1.1: selecting a shared method produces a function with
+// a first, explicit receiver argument, not a closure bound to the selector.
+type Counter := class
+    value:integer;
+    action:method()->string;
+shared
+    describe:method label()->string;
+    pick:method:(T)(T)->T;
+    assign:method change:(T)(var T,lazy T);
+    choose:method:(T)(var T,T,T)->boolean;
+    named:method()->function(Counter)->string;
+    aliased:method()->function(Counter)->string;
+end;
+    Child := class of Counter
+        extra:string;
+    shared
+        describe:method()->string;
+        pick:method:(U)(U)->U;
+    end;
+    Box := class:(X)
+        datum:X;
+    shared
+        get:method()->X;
+        keep:method retain:(T < X)(T)->T;
+    end;
+    Derived := class:(Y) of Box:(Y)
+    shared
+        get:method()->Y;
+    end;
+
+var made, ticks:integer;
+
+method Counter.describe()->string;
+begin return "base "+value; end;
+method Child.describe()->string;
+begin return extra+" "+value; end;
+method Counter.pick:(T)(x:T)->T;
+begin value:=value+1; return x; end;
+method Child.pick:(U)(x:U)->U;
+begin value:=value+10; return x; end;
+method Counter.assign:(T)(var x:T; lazy y:T);
+begin x:=y; x:=y; end;
+method Counter.choose:(T)(var x:T; a,b:T)->boolean;
+begin return x<-a | x<-b; end;
+method Counter.named()->function(Counter)->string;
+begin return describe; end;
+method Counter.aliased()->function(Counter)->string;
+begin return label; end;
+method Box.get()->X;
+begin return datum; end;
+method Box.keep:(U < X)(x:U)->U;
+begin return x; end;
+method Derived.get()->Y;
+begin return datum; end;
+
+function make()->Counter;
+begin made:=made+1; return Counter(99,Counter.describe); end;
+function tick()->string;
+begin ticks:=ticks+1; return "tick"+ticks; end;
+function extract:(T < Counter)(x:T)->function(Counter)->string;
+begin return x.describe; end;
+
+var a,b,y:Counter;
+    child:Child;
+    f,g:function(Counter)->string;
+    pick:function:(T)(Counter,T)->T;
+    mono:function(Counter,integer)->integer;
+    change:function(Counter,var string,lazy string);
+    choose:function:(T)(Counter,var T,T,T)->boolean;
+    box:Box:(string);
+    derived:Derived:(string);
+    get:function(Box:(string))->string;
+    keep:function:(U < string)(Box:(string),U)->U;
+    i,n:integer;
+    s,line:string;
+begin
+    made:=0; ticks:=0;
+    a:=Counter(1,Counter.describe); b:=Counter(2,Counter.describe);
+    child:=Child(3,Counter.describe,"child");
+    y:=child; f:=y.describe;
+    // The dynamic class of y must not choose an unsafe implementation.
+    print("different "+f(a)+" "+f(b)+" "+f(child)+"\n");
+    y:=NIL; g:=y.describe;
+    print("nil selector "+g(b)+"\n");
+    g:=make().label;
+    print("selector "+made+" "+g(a)+" "+made+"\n");
+    print("static "+Counter.describe(child)+" virtual "+f(child)+"\n");
+    g:=child.named();
+    print("implicit named "+g(a)+" "+g(child)+"\n");
+    g:=b.aliased();
+    print("implicit alias "+g(child)+" "+g(b)+"\n");
+    g:=extract(child);
+    print("bounded receiver "+g(a)+"\n");
+    a.action:=y.describe;
+    print("stored "+a.action()+"\n");
+    g:=a.action;
+    print("read stored "+g(child)+"\n");
+
+    y:=a; pick:=y.pick; mono:=y.pick:(integer);
+    print("generic "+pick(child,"one")+" "+mono(b,7)+" "+child.value+" "+b.value+"\n");
+    change:=y.change:(string);
+    change(child,s,tick());
+    print("lazy "+s+" "+ticks+"\n");
+    choose:=y.choose;
+    n:=0; line:="";
+    for choose(b,n,11,22) do line:=line+n+" ";
+    print("choice "+line+"restored "+n+"\n");
+
+    box:=Box("base box"); derived:=Derived:(string)("derived box");
+    get:=box.get; keep:=box.retain;
+    print("applied "+get(derived)+" "+keep(derived,"bounded")+"\n");
+    for i:=1 to 100 do y:=make();
+    print("gc "+f(a)+" "+mono(child,8)+" "+child.value+" "+made+"\n");
+end;

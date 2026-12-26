@@ -237,3 +237,13 @@ check 'cannot infer generic type arguments' 'type A:=class m:method:(T)()->T; en
 check 'cannot infer generic type arguments' 'type A:=class m:method:(T)(T,T); end; var a:A; begin a.m(1,"bad"); end;' '--clp' "$@"
 check 'Arguments do not match function declaration' 'type A:=class m:method:(T)(T); end; var a:A; begin a.m:(integer)("bad"); end;' '--clp' "$@"
 check 'Arguments do not match function declaration' 'type A:=class m:method:(T)(var T); end; var a:A; x:integer; begin a.m:(object)(x); end;' '--clp' "$@"
+
+# Revised shared method values are unbound; the static receiver type is
+# part of the resulting function signature, including polymorphic views.
+check 'assignment types are not conformable' 'type A:=class shared m:method()->integer; end; method A.m()->integer; begin return 1; end; var a:A; f:function()->integer; begin f:=a.m; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class shared m:method()->integer; end; B:=class of A extra:integer; shared m:method()->integer; end; method A.m()->integer; begin return 1; end; method B.m()->integer; begin return extra; end; var b:B; f:function(A)->integer; begin f:=b.m; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class m:method(); end; B:=class of A shared n:method(); end; method B.n(); begin ; end; var a:A; b:B; begin a.m:=b.n; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class shared m:method:(T)(T)->T; end; B:=class of A end; method A.m:(T)(x:T)->T; begin return x; end; var b:B; f:function:(U)(A,U)->U; begin f:=b.m; end;' '--clp' "$@"
+check 'assignment types are not conformable' 'type A:=class:(X) shared m:method:(T)(T)->T; end; method A.m:(T)(x:T)->T; begin return x; end; var a:A:(integer); f:function(A:(string),integer)->integer; begin f:=a.m:(integer); end;' '--clp' "$@"
+check 'Arguments do not match function declaration' 'type A:=class shared m:method()->integer; end; method A.m()->integer; begin return 1; end; var a:A; f:function(A)->integer; begin f:=a.m; print(f()); end;' '--clp' "$@"
+check 'Arguments do not match function declaration' 'type A:=class shared m:method()->integer; end; method A.m()->integer; begin return 1; end; var a:A; f:function(A)->integer; begin f:=a.m; print(f(1)); end;' '--clp' "$@"

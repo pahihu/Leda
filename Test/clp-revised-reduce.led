@@ -27,7 +27,9 @@ var aList,bList:List:(integer);
     mono:function(integer)->integer;
     poly:Poly;
     bound:function:(U < integer)(U)->U;
-    reducer:function(integer,function(integer,integer)->integer)->integer;
+    reducer:function(Derived,integer,function(integer,integer)->integer)->integer;
+    selected:function:(U < integer)(Derived,U)->U;
+    original:Derived;
 
 method Link.onEach(fn:function(X));
 begin fn(datum); if defined(next) then next.onEach(fn); end;
@@ -75,10 +77,10 @@ begin
     mono:=savedIdentity:(integer); poly:=identity; bound:=bounded;
     print("functions "+mono(12)+" "+poly:(string)("hello")+" "+bound:(integer)(13)+" "+apply(poly,14)+"\n");
     child:=Derived(); child.add(8); child.add(9);
-    reducer:=child.reduce:(integer);
-    print("inherited "+reducer(0,integer.plus)+" "+child.identity:(integer)(18)+"\n");
-    bound:=child.identity;
-    print("nested "+aList.keep("kept",keepInt)+" "+first:(integer,string)(19,"ignored")+" "+bound:(integer)(20)+"\n");
+    original:=child; reducer:=child.reduce:(integer);
+    print("inherited "+reducer(original,0,integer.plus)+" "+child.identity:(integer)(18)+"\n");
+    selected:=child.identity;
+    print("nested "+aList.keep("kept",keepInt)+" "+first:(integer,string)(19,"ignored")+" "+selected:(integer)(child,20)+"\n");
     str:=repeatIdentity:(string)("recursive",5);
     print(str+"\n");
     sum:=10; i:=20; exchange:(integer)(sum,i);
@@ -90,5 +92,5 @@ begin
         child:=Derived(); child.add(i);
         sum:=sum+child.reduce:(integer)(0,integer.plus);
     end;
-    print("gc "+sum+" "+reducer(0,integer.plus)+"\n");
+    print("gc "+sum+" "+reducer(original,0,integer.plus)+"\n");
 end;

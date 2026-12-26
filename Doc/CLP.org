@@ -422,9 +422,16 @@ signatures, default constructor inference does not deduce class parameters
 from a polymorphic function argument alone; supply class arguments explicitly
 if no other field determines them.
 
-A selected shared method such as =y.describe= is still not coerced; use
-=Class.describe=. See =clp-revised-method-members.led= and
-=clp-revised-generic-method-members.led=.
+A selected shared method such as =y.describe= is also an unbound
+function, with the statically selected receiver class as its first
+argument. For example, =g := y.describe; g(x)= invokes the virtual
+method of =x=, not of =y=. The selector expression is evaluated once,
+but its value is not captured or used for dispatch; even a NIL selector
+with a known class type is valid. In distinction, =Class.describe=
+selects a static implementation. Direct calls such as =y.describe()=
+keep their normal implicit receiver. See =clp-revised-method-members.led=,
+=clp-revised-generic-method-members.led= and
+=clp-revised-method-coercion.led=.
 
 In CLEDA source, function assignment and argument matching are
 contravariant in value and lazy parameters, invariant in reference
@@ -812,7 +819,7 @@ are diagnosed rather than resolved by the result type.
   =fold:method reduce:(Z)(Z,function(Z,X)->Z)->Z;=.
   =lst.reduce:(integer)(0,integer.plus)= filters overloads by type
   parameter count, bounds and specialized argument signature. A
-  specialized closure may be selected using =lst.reduce:(integer)=
+  specialized unbound function may be selected using =lst.reduce:(integer)=
   if exactly one alias matches the type arguments. As with ordinary
   aliases, a real member name takes precedence and ambiguous matches
   are rejected. Specificity compares the specialized value argument
@@ -826,10 +833,14 @@ are diagnosed rather than resolved by the result type.
   =reduce:(integer)(0,integer.plus)=. A real lexical binding, including
   a global name, takes precedence over an implicit alias. Use
   =self.alias= to disambiguate. Explicit and implicit alias selection
-  without value arguments produces a bound closure if exactly one
-  method matches; a generic alias without type arguments remains
-  polymorphic. Ambiguous selections are rejected, even with an expected
-  function type.
+  without value arguments produces an unbound function with the receiver
+  as its first argument if exactly one method matches. A generic alias
+  without type arguments remains polymorphic. Dispatch uses the receiver
+  supplied to the function, not the selector. Ambiguous selections are
+  rejected, even with an expected function type. This applies to named
+  methods as well as aliases in revised classes. For an explicitly bound
+  callback, use an anonymous function that calls the desired instance.
+  Legacy class method selections retain their original semantics.
 - Class-qualified revised methods are first-class unbound functions.
   =Box:(integer).get= has an explicit receiver of type =Box:(integer)=
   as its first source argument. =Box:(integer).get(box)= invokes the
@@ -859,9 +870,15 @@ specialized method closures, reference arguments, and virtual dispatch
 through applied parent types, including a contravariant override.
 
 =clp-revised-method-functions.led= checks implicit aliases, lexical
-name precedence, bound and unbound generic method closures,
+name precedence, explicit bound callbacks and unbound generic method functions,
 class-qualified static parent dispatch, reference/lazy arguments,
 shared storage, relational alternatives and escaped closures under GC.
+
+=clp-revised-method-coercion.led= checks object-selected methods called
+with different receivers, static versus virtual dispatch, generic
+quantifiers, method-field assignment, alias selection, lazy and
+reference arguments, and backtracking. The negative tests reject an
+unbound selection with an omitted or incompatible receiver.
 
 =clp-revised-bounds.led= checks dependent class, function and method
 bounds, transitive formal subtyping, substitution through inheritance,

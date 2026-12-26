@@ -130,6 +130,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-revised-polymorphism.ref clp-revised-polymorphism.log
 	@$(LC) --clp -m 3000 clp-revised-method-functions.led > clp-revised-method-functions.log
 	@diff --ignore-space-change clp-revised-method-functions.ref clp-revised-method-functions.log
+	@$(LC) --clp -m 3000 clp-revised-method-coercion.led > clp-revised-method-coercion.log
+	@diff --ignore-space-change clp-revised-method-coercion.ref clp-revised-method-coercion.log
 	@$(LC) --clp -m 3000 clp-revised-bounds.led > clp-revised-bounds.log
 	@diff --ignore-space-change clp-revised-bounds.ref clp-revised-bounds.log
 	@$(LC) --clp -m 3000 clp-revised-specificity.led > clp-revised-specificity.log
@@ -250,6 +252,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-method-functions-stress.log > clp-revised-method-functions-stress-result.log
 	@grep -Ev '^$$' clp-revised-method-functions.ref > clp-revised-method-functions-stress-expected.log
 	@diff --ignore-space-change clp-revised-method-functions-stress-expected.log clp-revised-method-functions-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-revised-method-coercion.led > clp-revised-method-coercion-stress.log
+	@grep -q '^finished gc$$' clp-revised-method-coercion-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-method-coercion-stress.log > clp-revised-method-coercion-stress-result.log
+	@grep -Ev '^$$' clp-revised-method-coercion.ref > clp-revised-method-coercion-stress-expected.log
+	@diff --ignore-space-change clp-revised-method-coercion-stress-expected.log clp-revised-method-coercion-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-revised-bounds.led > clp-revised-bounds-stress.log
 	@grep -q '^finished gc$$' clp-revised-bounds-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-bounds-stress.log > clp-revised-bounds-stress-result.log
@@ -428,6 +435,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-method-functions-stress.log > clp-revised-method-functions-stress-result.log
 	@grep -Ev '^$$' clp-revised-method-functions.ref > clp-revised-method-functions-stress-expected.log
 	@diff --ignore-space-change clp-revised-method-functions-stress-expected.log clp-revised-method-functions-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 3000 clp-revised-method-coercion.led > clp-revised-method-coercion-stress.log
+	@grep -q '^finished gc$$' clp-revised-method-coercion-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-method-coercion-stress.log > clp-revised-method-coercion-stress-result.log
+	@grep -Ev '^$$' clp-revised-method-coercion.ref > clp-revised-method-coercion-stress-expected.log
+	@diff --ignore-space-change clp-revised-method-coercion-stress-expected.log clp-revised-method-coercion-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(NATIVE_ENV) sh ./native-run.sh --clp -m 3000 clp-revised-bounds.led > clp-revised-bounds-stress.log
 	@grep -q '^finished gc$$' clp-revised-bounds-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-revised-bounds-stress.log > clp-revised-bounds-stress-result.log
@@ -499,6 +511,7 @@ TOCLEAN += clp-revised-reduce.log clp-revised-reduce-stress.log clp-revised-redu
 TOCLEAN += clp-revised-aliases.log clp-revised-aliases-stress.log clp-revised-aliases-stress-expected.log clp-revised-aliases-stress-result.log
 TOCLEAN += clp-revised-polymorphism.log clp-revised-polymorphism-stress.log clp-revised-polymorphism-stress-expected.log clp-revised-polymorphism-stress-result.log
 TOCLEAN += clp-revised-method-functions.log clp-revised-method-functions-stress.log clp-revised-method-functions-stress-expected.log clp-revised-method-functions-stress-result.log
+TOCLEAN += clp-revised-method-coercion.log clp-revised-method-coercion-stress.log clp-revised-method-coercion-stress-expected.log clp-revised-method-coercion-stress-result.log
 TOCLEAN += clp-revised-bounds.log clp-revised-bounds-stress.log clp-revised-bounds-stress-expected.log clp-revised-bounds-stress-result.log
 TOCLEAN += clp-revised-specificity.log clp-revised-specificity-stress.log clp-revised-specificity-stress-expected.log clp-revised-specificity-stress-result.log
 TOCLEAN += clp-revised-inference.log clp-revised-inference-stress.log clp-revised-inference-stress-expected.log clp-revised-inference-stress-result.log

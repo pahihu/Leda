@@ -1,0 +1,17 @@
+parse ok, starting execution
+different base 1 base 2 child 3
+nil selector base 2
+selector 1 base 1 1
+static base 3 virtual child 3
+implicit named base 1 child 3
+implicit alias child 3 base 2
+bounded receiver base 1
+stored base 1
+read stored child 3
+generic one 7 13 3
+lazy tick2 2
+choice 11 22 restored 0
+applied derived box bounded
+gc base 1 8 23 101
+
+execution ended normally

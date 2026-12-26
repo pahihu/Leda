@@ -40,6 +40,7 @@ var pair:Pair:(object,string);
     bs:Box:(string);
     f:function:(A,B < A)(B)->A;
     g:function:(Z < Box:(string))(Z)->string;
+    selected:function:(Z < Box:(string))(Reader:(string),Z)->string;
     h:function:(Z < Box:(integer))(Z)->integer;
     unbound:function:(Z < Box:(string))(Reader:(string),Z)->string;
     i:integer;
@@ -83,9 +84,9 @@ begin
     child:=TextReader(); r:=child;
     fwd:=ForwardReader:(integer)(); rInt:=fwd;
     print("virtual "+r.read:(TextBox)(b)+" "+rInt.read:(Box:(integer))(bi)+"\n");
-    g:=r.read; h:=rInt.closure();
+    selected:=r.read; h:=rInt.closure();
     unbound:=Reader:(string).read;
-    print("closures "+g:(TextBox)(b)+" "+h:(Box:(integer))(bi)+" "+unbound:(TextBox)(r,b)+"\n");
+    print("closures "+selected:(TextBox)(r,b)+" "+h:(Box:(integer))(bi)+" "+unbound:(TextBox)(r,b)+"\n");
     print("aliases "+r.select:(TextBox)(b,b)+" "+r.select:(integer)(b,7)+"\n");
     g:=r.closure();
     for i:=1 to 200 do begin

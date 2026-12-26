@@ -37,7 +37,7 @@ var b,other:Buffer:(integer);
     i:integer;
     saved:function()->integer;
     poly:function:(V)(array[-1..1] of V)->V;
-    bound:function:(V)(array[2] of V)->V;
+    selected:function:(V)(Buffer:(integer),array[2] of V)->V;
 
 method Buffer.read(a:array[-1..1] of T)->T;
 begin return a[-1]; end;
@@ -87,8 +87,8 @@ begin
     print("applied "+extract(boxes)+"\n");
     print("virtual "+b.first(row)+" "+Buffer:(integer).first(b,row)+"\n");
     words[1]:="one"; words[2]:="two";
-    bound:=b.choose;
-    print("generic method "+b.pick(words)+" "+bound(words)+" "+Buffer:(integer).pick(b,words)+"\n");
+    selected:=b.choose;
+    print("generic method "+b.pick(words)+" "+selected(b,words)+" "+Buffer:(integer).pick(b,words)+"\n");
     h:=Holder(row); init:=Init(row,"ignored");
     print("constructors "+h.row[-1]+" "+init.row[-1]+"\n");
     poly:=head;

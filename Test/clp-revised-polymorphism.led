@@ -31,7 +31,7 @@ var base:Box:(string);
     intBase:Box:(integer);
     f:function:(T)(T)->T;
     mono:function(integer)->integer;
-    saved:function(integer,string)->integer;
+    saved:function(Box:(string),integer,string)->integer;
     setValue:function:(T)(var T,T);
     chooseValue:function:(T)(var T,T,T)->boolean;
     i,n:integer;
@@ -78,7 +78,7 @@ begin
     print("mono "+mono(9)+"\n");
     print("dispatch "+base.get()+" "+base.choose:(integer)(7,"x")+" "+intBase.choose:(string)("ok",1)+"\n");
     saved:=base.choose:(integer);
-    print("saved "+saved(8,"x")+"\n");
+    print("saved "+saved(base,8,"x")+"\n");
     base.alter:(string)(s,"changed");
     print("ref "+s+"\n");
     print("overloads "+base.select:(integer)(11)+" "+base.select:(string)("eleven")+"\n");
@@ -93,5 +93,5 @@ begin
         f:=capture(0);
         s:=f:(string)("gc");
     end;
-    print("gc "+saved(12,"x")+" "+mono(13)+" "+n+"\n");
+    print("gc "+saved(base,12,"x")+" "+mono(13)+" "+n+"\n");
 end;

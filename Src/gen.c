@@ -684,24 +684,39 @@ static struct expressionRecord* makeMethodIntoFunction
 }
 
 
-/* A class-qualified revised method is a static (unbound) method
-   function, with an explicit receiver as its first source argument.
-   Class parameters are already specialized; method quantifiers remain. */
-static struct expressionRecord* revisedMethodFunction(struct typeRecord* receiver,
-    struct symbolRecord* method)
+/* Both static class-qualified and virtual object-selected method values
+   have an explicit first receiver argument. The virtual wrapper looks up
+   the slot on that argument, never on the object used for selection. */
+static struct expressionRecord* methodFunction(struct typeRecord* receiver,
+    struct typeRecord* sig, char* name, int slotNumber,
+    struct statementRecord* code, int virtualDispatch)
 {
-    struct typeRecord* sig = fixResolvedType(method->u.f.typ,
-        receiver->ttyp == appliedType ? receiver : 0);
+    int constant = sig->ttyp == constantType;
+    if (constant) sig = sig->u.u.baseType;
     int generic = isRevisedGenericFunction(sig);
     struct typeRecord* bodySig = generic ? sig->u.q.baseType : sig;
     if (bodySig->ttyp != functionType)
-        yyerror("unsupported class-qualified method signature");
+        yyerror("unsupported method function signature");
 
     int slot = 4 + length(bodySig->u.f.argumentTypes);
-    struct expressionRecord* target = newExpression(makeClosure);
-    target->u.l.context = genOffset(newExpression(getCurrentContext), slot, 0, receiver);
-    target->u.l.code = method->u.f.code;
-    target->u.l.functionName = method->name;
+    struct expressionRecord* self =
+        genOffset(newExpression(getCurrentContext), slot, 0, receiver);
+    struct expressionRecord* target;
+    if (virtualDispatch)
+    {
+        target = newExpression(makeMethodContext);
+        target->u.o.base = self;
+        target->u.o.location = slotNumber;
+        target->u.o.symbol = name;
+    }
+    else
+    {
+        target = newExpression(makeClosure);
+        target->u.l.context = self;
+        target->u.l.code = code;
+        target->u.l.functionName = name;
+    }
+    target->resultType = bodySig;
 
     struct list* args = 0;
     struct list* signature = 0;
@@ -715,7 +730,7 @@ static struct expressionRecord* revisedMethodFunction(struct typeRecord* receive
     }
     struct expressionRecord* call = newExpression(doFunctionCall);
     call->u.f.fun = target;
-    call->u.f.symbol = method->name;
+    call->u.f.symbol = name;
     call->u.f.args = args;
     call->resultType = bodySig->u.f.returnType;
     struct statementRecord* body = newStatement(returnStatement);
@@ -735,9 +750,45 @@ static struct expressionRecord* revisedMethodFunction(struct typeRecord* receive
     struct expressionRecord* wrapper = newExpression(makeClosure);
     wrapper->u.l.context = newExpression(getCurrentContext);
     wrapper->u.l.code = body;
-    wrapper->u.l.functionName = method->name;
-    wrapper->resultType = result;
+    wrapper->u.l.functionName = name;
+    wrapper->resultType = constant ? newConstantType(result) : result;
     return wrapper;
+}
+
+/* Class qualification fixes the implementation, including explicit
+   parent calls. Keep method quantifiers after specializing class ones. */
+static struct expressionRecord* revisedMethodFunction(struct typeRecord* receiver,
+    struct symbolRecord* method)
+{
+    return methodFunction(receiver, fixResolvedType(method->u.f.typ,
+        receiver->ttyp == appliedType ? receiver : 0), method->name,
+        method->u.f.location, method->u.f.code, 0);
+}
+
+/* Only revised-class method selections change meaning. Legacy class
+   selections continue to produce their original bound closures.
+   Instance fields, including method-valued fields, are already values. */
+static struct expressionRecord* coerceSelectedMethod(struct expressionRecord* e)
+{
+    if (!clpSource() || e->operator != makeMethodContext) return e;
+    struct expressionRecord* base = e->u.o.base;
+    struct typeRecord* receiver = base->resultType;
+    while (receiver && (receiver->ttyp == constantType ||
+           receiver->ttyp == genericParameterType || receiver->ttyp == unresolvedType))
+        receiver = receiver->u.u.baseType;
+    struct typeRecord* cls = receiver ? checkClass(receiver) : 0;
+    if (!cls || !cls->u.c.revisedClass) return e;
+    if (receiver == cls) receiver = revisedSelfType(cls);
+
+    struct expressionRecord* wrapper = methodFunction(receiver, e->resultType,
+        e->u.o.symbol, e->u.o.location, 0, 1);
+    /* Preserve evaluation of an explicit selector expression, without
+       retaining it or consulting its runtime method table. */
+    struct expressionRecord* comma = newExpression(commaOp);
+    comma->u.a.left = base;
+    comma->u.a.right = wrapper;
+    comma->resultType = wrapper->resultType;
+    return comma;
 }
 
 /* Recover the exact instance type from an applied class expression.
@@ -959,6 +1010,8 @@ static struct expressionRecord* lookupAddress
 
         case classTable:
             {
+                if (syms->definingType->u.c.revisedClass)
+                    base->resultType = revisedSelfType(syms->definingType);
                 struct expressionRecord* e =
                     lookupField(base, syms->definingType, name);
                 if (e)
@@ -1179,6 +1232,7 @@ static struct expressionRecord* implicitAlias(struct symbolTableRecord* syms,
         if (syms->ttype == classTable && syms->definingType->u.c.revisedClass)
         {
             struct typeRecord* receiver = revisedSelfType(syms->definingType);
+            base->resultType = receiver;
             int present = 0;
             struct expressionRecord* e = aliasMethod(base, receiver, name, args, &present, types, selection);
             if (!e && present) yyserror("no matching method alias: %s", name);
@@ -1283,7 +1337,7 @@ struct expressionRecord* generateIdentifierCall(struct symbolTableRecord* syms,
         struct expressionRecord* self = implicitReceiver(syms, name, e);
         if (self) return callWithReceiver(syms, e, self, args, isFun);
     }
-    return isFun < 0 ? e : generateFunctionCall(syms, e, args, isFun);
+    return isFun < 0 ? coerceSelectedMethod(e) : generateFunctionCall(syms, e, args, isFun);
 }
 
 struct expressionRecord* selectMember(struct expressionRecord* receiver, char* name)
@@ -1295,7 +1349,7 @@ struct expressionRecord* selectMember(struct expressionRecord* receiver, char* n
         e = aliasMethod(receiver, receiver->resultType, name, 0, &present, 0, 1);
     }
     if (!e) yyserror("unknown field name used: %s", name);
-    return e;
+    return coerceSelectedMethod(e);
 }
 
 /* Evaluate the receiver once, both to select the stored function and to
@@ -1352,7 +1406,7 @@ struct expressionRecord* generateTypedMember(struct symbolTableRecord* syms,
         if (e) e->resultType = newConstantType(e->resultType);
     }
     if (!e) yyserror("unknown field name used: %s", name);
-    return isFun < 0 ? e : generateFunctionCall(syms, e, args, isFun);
+    return isFun < 0 ? coerceSelectedMethod(e) : generateFunctionCall(syms, e, args, isFun);
 }
 
 /* Constructor calls use a private activation, not a temporary in the
