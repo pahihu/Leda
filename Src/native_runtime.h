@@ -104,6 +104,7 @@ Value* native_int(LedaInt n);
 Value* native_character(int slot, LedaInt n);
 Value* native_real(LedaReal n);
 Value* native_real_bits(LedaUInt bits);
+/* Copies an external, nonmoving NUL-terminated C string. */
 Value* native_string(char* s);
 Value* native_offset(Value* base, int slot, char* symbol);
 Value* native_reference(Value* base, int slot, char* symbol);

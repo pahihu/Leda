@@ -42,8 +42,8 @@ void gcinit(int staticsz, int dynamicsz)
 
     GC_INIT();
     /* Binary objects contain a class or reference target in data[0].
-       Their trailing words (numeric bits, offsets, sidecars and C string
-       pointers) must not be interpreted as managed pointers. */
+       Their trailing words (numeric bits, offsets, sidecars and inline string
+       bytes) must not be interpreted as managed pointers. */
     GC_word bitmap[1] = {0};
     GC_set_bit(bitmap, 1);
     binaryDescriptor = GC_make_descriptor(bitmap, 2);

@@ -126,7 +126,10 @@
   root discipline and frame escape checks in shared runtime code.
   Values that survive allocating calls must be rooted; reload moved
   pointers after allocation. Preserve argument evaluation order and
-  by-name/by-reference semantics. Never cast C function pointers to
+  by-name/by-reference semantics. Runtime strings own NUL-terminated bytes
+  inline in binary objects; never intern runtime results or retain a text
+  pointer across allocation. Root the string value and reacquire its text
+  after any allocation. Never cast C function pointers to
   object pointers: use the static descriptor objects.
 - Add focused tests for new behavior and compare native and interpreter
   output against independent reference files. Select width-specific tests

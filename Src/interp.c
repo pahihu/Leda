@@ -165,9 +165,9 @@ char* specialFunctionNames[] =
 
 #endif
 
-/* Compiler tokens and runtime text share an immutable, growable intern
-   pool. Text pointers are stable for the process lifetime, independently
-   of either collector; rehashing moves only the bucket links. */
+/* Compiler tokens and source literals use an immutable, growable intern
+   pool. Runtime string values own their bytes instead; temporary results
+   must not extend the lifetime of the compiler pool. */
 struct internedString
 {
     struct internedString* next;
@@ -387,22 +387,45 @@ static LedaReal realValue(struct ledaValue* d)
 }
 
 
-static struct ledaValue* newStringConstant(char* p)
+/* Store the NUL-terminated text inline in the binary payload. Both
+   collectors already support variable-sized binary objects; data[0] is
+   the class edge, data[1] the static global context, and data[2..] bytes.
+   Never retain an interior text pointer across an allocating call. */
+static char* stringText(struct ledaValue* value)
 {
+    return (char*)&value->data[2];
+}
+
+static struct ledaValue* allocateString(size_t length)
+{
+    /* Include the terminating NUL, rounded up to pointer-sized words. */
+    size_t words = length / sizeof(struct ledaValue*) + 1;
+    if (words > (size_t)INT_MAX - 1 ||
+        words > (size_t)(INTPTR_MAX >> 2) - 1 ||
+        words > SIZE_MAX / sizeof(struct ledaValue*) - 3)
+        yyerror("string too large");
+    int slots = (int)words + 1;
     struct ledaValue* result;
     if (doingInitialization)
     {
-        result = staticAllocate(2);
+        result = staticAllocate(slots);
+        result->size |= 2;
     }
     else
-    {
-        result = gcalloc_binary(2);
-    }
-    result->size = 10; // 2 << 2 + 02
+        result = gcalloc_binary(slots);
     result->data[0] = stringClass;
     result->data[1] = globalContext;
-    result->data[2] = (struct ledaValue*) p;
+    memset(stringText(result), 0, words * sizeof(struct ledaValue*));
+    return result;
+}
 
+/* Source must be nonmoving storage (a compiler token, generated C literal
+   or local C buffer). For managed operands use roots and reacquire text. */
+static struct ledaValue* newStringConstant(const char* p)
+{
+    size_t length = strlen(p);
+    struct ledaValue* result = allocateString(length);
+    memcpy(stringText(result), p, length + 1);
     return result;
 }
 
@@ -457,15 +480,14 @@ static struct ledaValue* evaluateSpecial
             undefCheck(32, b, "string compare right");
             result = newIntegerConstant
             (
-                strcmp((char*) a->data[2],
-                (char*) b->data[2])
+                strcmp(stringText(a), stringText(b))
             );
             break;
 
         case 2:     // string print
             result = EVAL_ARG();
             undefCheck(33, result, "string print");
-            printf("%s", (char*)result->data[2]);
+            printf("%s", stringText(result));
             result = 0;
             break;
 
@@ -478,20 +500,17 @@ static struct ledaValue* evaluateSpecial
             undefCheck(34, a, "string concat left");
             undefCheck(35, b, "string concat right");
             {
-                char* buffer =
-                    (char*)malloc
-                    (
-                        strlen((char*) a->data[2])
-                      + strlen((char*) b->data[2])
-                      + 1
-                    );
-                if (buffer == 0)
-                {
-                    yyerror("out of memory");
-                }
-                strcpy(buffer, (char*) a->data[2]);
-                strcat(buffer, (char*) b->data[2]);
-                result = newStringConstant(buffer);
+                size_t left = strlen(stringText(a));
+                size_t right = strlen(stringText(b));
+                if (right > SIZE_MAX - left - 1)
+                    yyerror("string too large");
+                gc_push_root(a);
+                gc_push_root(b);
+                result = allocateString(left + right);
+                b = gc_pop_root();
+                a = gc_pop_root();
+                memcpy(stringText(result), stringText(a), left);
+                memcpy(stringText(result) + left, stringText(b), right + 1);
             }
             break;
 
@@ -560,7 +579,7 @@ static struct ledaValue* evaluateSpecial
             { char buffer[40];
                 result = EVAL_ARG();
                 snprintf(buffer, sizeof(buffer), "%" PRIdPTR, integerValue(result));
-                result = newStringConstant(newString(buffer));
+                result = newStringConstant(buffer);
             }
             break;
 
@@ -692,7 +711,7 @@ static struct ledaValue* evaluateSpecial
             a = EVAL_ARG();
             undefCheck(5, a, "string length");
             {
-                size_t len = strlen((char*) a->data[2]);
+                size_t len = strlen(stringText(a));
                 if (len > (size_t)INTPTR_MAX) yyerror("string length out of range");
                 result = newIntegerConstant((LedaInt)len);
             }
@@ -714,19 +733,15 @@ static struct ledaValue* evaluateSpecial
                 b = gc_pop_root();
                 a = gc_pop_root();
                 LedaInt start = integerValue(b);
-                const char* q = (const char*)a->data[2];
-                size_t len = strlen(q);
+                size_t len = strlen(stringText(a));
                 if (start < 0 || count < 0 || (LedaUInt)start > len ||
                     (LedaUInt)count > len - (size_t)start)
                     yyerror("substring out of range");
-                char* buffer = malloc((size_t)count + 1);
-                if (buffer == 0)
-                {
-                    yyerror("out of memory");
-                }
-                memcpy(buffer, q + start, (size_t)count);
-                buffer[count] = '\0';
-                result = newStringConstant(buffer);
+                gc_push_root(a);
+                result = allocateString((size_t)count);
+                a = gc_pop_root();
+                memcpy(stringText(result), stringText(a) + start, (size_t)count);
+                stringText(result)[count] = '\0';
             }
             break;
 
@@ -749,7 +764,7 @@ static struct ledaValue* evaluateSpecial
                     if (c == '\n') break;
                 }
                 buffer[n] = '\0';
-                result = n ? newStringConstant(newString(buffer)) : 0;
+                result = n ? newStringConstant(buffer) : 0;
             }
             break;
 
@@ -774,7 +789,7 @@ static struct ledaValue* evaluateSpecial
                     snprintf(buffer, sizeof(buffer), "%.*g", precision, (double)value);
                 } while (LEDA_WORD_BYTES == 8 && isfinite(value) &&
                          LEDA_REAL_PARSE(buffer, NULL) != value && ++precision <= 17);
-                result = newStringConstant(newString(buffer));
+                result = newStringConstant(buffer);
             }
             break;
 
@@ -859,7 +874,7 @@ static struct ledaValue* evaluateSpecial
                 unsigned char c = (unsigned char)integerValue(a);
                 if (!c) yyerror("cannot convert NUL character to string");
                 char buffer[2] = {(char)c, 0};
-                result = newStringConstant(newString(buffer));
+                result = newStringConstant(buffer);
             }
             break;
 
@@ -1828,7 +1843,7 @@ void native_finish_class(int slot, int parent, int metaclass, const char* name)
     Value* table = globalContext->data[slot];
     table->data[0] = globalContext->data[metaclass];
     table->data[1] = globalContext;
-    table->data[2] = newStringConstant((char*)name);
+    table->data[2] = newStringConstant(name);
     table->data[3] = newIntegerConstant((int)(table->size >> 2));
     table->data[4] = globalContext->data[parent];
 }

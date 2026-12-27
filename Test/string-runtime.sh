@@ -53,7 +53,7 @@ REF
 diff --ignore-space-change "$dir/expected" "$dir/output"
 
 # Exercise thousands of distinct integer/real conversions and input lines,
-# checking retained string values after the table grows and GC runs.
+# checking retained string values after repeated GC.
 awk 'BEGIN { for (i=1; i<=1500; ++i) print "line " i }' > "$dir/input"
 write 'var i,n:integer; s,r,first,last:string;
 begin
@@ -81,6 +81,6 @@ REF
 diff --ignore-space-change "$dir/expected" "$dir/output"
 LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 "$@" -m 1000 "$dir/main.led" < "$dir/input" > "$dir/output" 2>&1
 grep -q '^finished gc$' "$dir/output"
-grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$)' "$dir/output" > "$dir/result"
+grep -Ev '^(doing gc|finished gc|space one .*|boehm heap .*|gc reserved bytes .*|$)' "$dir/output" > "$dir/result"
 grep -Ev '^$' "$dir/expected" > "$dir/expected-result"
 diff --ignore-space-change "$dir/expected-result" "$dir/result"

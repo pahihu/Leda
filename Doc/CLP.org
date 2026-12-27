@@ -112,10 +112,19 @@ and print primitives diagnose undefined operands rather than dereferencing
 NIL. The ordinary =print(NIL)= library function still prints
 =(undefined)=.
 
-The interpreter and native runtime share a growable intern pool for
-compiler tokens, character/numeric conversions and input strings, with no
-fixed 1000-entry limit. Interned text is kept for the life of the process
-(as before); the boxed values remain garbage-collected. Unicode character
+The compiler retains a growable intern pool for tokens and source literals,
+with no fixed 1000-entry limit. Runtime string values (including
+concatenations, substrings, character/numeric conversions and input) own
+their NUL-terminated bytes in a variable-sized binary object. Both the
+copying collector and the optional Boehm collector reclaim the text with
+the value; only compiler interned text and static class metadata have
+process lifetime. The copying collector may move live string text, so C
+code must root the owning value and reacquire its text after allocation.
+The parser-free =Test/native-string-runtime.c= regression creates and
+checks 200,000 concatenations and substrings each on a small heap; it can
+also be run with =ASAN_OPTIONS=detect_leaks=1= on hosts supporting
+LeakSanitizer (the full compiler suite disables exit leak detection).
+Unicode character
 literals and embedded-NUL binary strings are not provided. Legacy source retains decimal integers and legacy
 string escape behavior (for example, ="a\0b"= contains the digit 0).
 In legacy mode, a user declaration named =character= may shadow the

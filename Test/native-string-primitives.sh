@@ -4,7 +4,7 @@ set -eu
 dir=$(mktemp -d "${TMPDIR:-/tmp}/leda-native-strings.XXXXXXXX")
 trap 'rm -rf "$dir"' EXIT HUP INT TERM
 "$@" > "$dir/output"
-grep -q 'Native string primitives and stable interned text: PASS' "$dir/output"
+grep -q 'Native string primitives and GC-owned text: PASS' "$dir/output"
 for spec in 'zero:cannot convert NUL character to string' \
     'compare-left:undefined value used.*string compare left' \
     'compare-right:undefined value used.*string compare right' \
