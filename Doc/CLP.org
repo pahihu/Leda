@@ -103,8 +103,20 @@ literals are diagnosed. A string may contain at most 255 decoded bytes.
 Strings retain their C-string representation: decoded NUL bytes
 (including escaped zero) are rejected at compile time rather than
 silently truncating the literal. ='\0'= is nevertheless a valid character
-with code 0. Unicode character literals and embedded-NUL binary strings
-are not provided. Legacy source retains decimal integers and legacy
+with code 0. Converting that character to a string (including string
+concatenation and printing it) raises =cannot convert NUL character to
+string=. Input containing a NUL byte raises =NUL byte in input= instead
+of returning a truncated string. Input retains its existing 255-byte
+chunks, including newlines, and EOF returns NIL. String compare, concat
+and print primitives diagnose undefined operands rather than dereferencing
+NIL. The ordinary =print(NIL)= library function still prints
+=(undefined)=.
+
+The interpreter and native runtime share a growable intern pool for
+compiler tokens, character/numeric conversions and input strings, with no
+fixed 1000-entry limit. Interned text is kept for the life of the process
+(as before); the boxed values remain garbage-collected. Unicode character
+literals and embedded-NUL binary strings are not provided. Legacy source retains decimal integers and legacy
 string escape behavior (for example, ="a\0b"= contains the digit 0).
 In legacy mode, a user declaration named =character= may shadow the
 predefined class, including a global variable, type alias, or class.

@@ -207,10 +207,17 @@ void addNewSymbol(struct symbolTableRecord* syms, struct symbolRecord* s)
 
 char* printedName(const char* name)
 {
-    char* copy = newString((char*)name);
-    char* space = copy[0] == ' ' ? 0 : strchr(copy, ' ');
-    if (space) *space = 0;
-    return copy;
+    const char* space = name[0] == ' ' ? 0 : strchr(name, ' ');
+    if (!space) return newString((char*)name);
+    /* Never modify interned symbol names when stripping a local suffix. */
+    size_t length = (size_t)(space - name);
+    char* copy = malloc(length + 1);
+    if (!copy) yyerror("out of memory for string");
+    memcpy(copy, name, length);
+    copy[length] = 0;
+    char* result = newString(copy);
+    free(copy);
+    return result;
 }
 
 void addProgramAlias(struct symbolTableRecord* syms, const char* name,

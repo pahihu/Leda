@@ -377,6 +377,7 @@ void beginTypeQualifications(void);
 void finishTypeQualifications(void);
 struct expressionRecord* checkExpression(struct symbolRecord*);
 
+/* Interned text is immutable and lives for the process lifetime. */
 char* newString(char*);
 
 /* Symbols for local declarations carry a space and a serial number, which

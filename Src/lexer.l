@@ -96,42 +96,6 @@ int yywrap(void)
 }
 
 
-// This is a silly hack to save space until we get real garbage collection --
-// intended to ensure we have only one copy of any string
-static char* strTable[1000];
-static int strTop = 0;
-
-char* newString(char * c)
-{
-    for (int i=0; i<strTop; i++)
-    {
-        if (strcmp(c, strTable[i]) == 0)
-        {
-            return strTable[i];
-        }
-    }
-
-    // Not found, make a new copy
-    char* p = (char *) malloc(strlen(c) + 1);
-    if (p == 0)
-    {
-        yyerror("out of memory for string");
-    }
-    strcpy(p, c);
-    strTable[strTop++] = p;
-    if (strTop >= 1000)
-    {
-        yyerror("too many strings");
-    }
-
-    #ifdef DEBUG
-        printf("created new string %s\n", c);
-    #endif
-
-    return p;
-}
-
-
 char* newTextString(char* c)
 {
     char* p = c;

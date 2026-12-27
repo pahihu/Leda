@@ -66,6 +66,7 @@ regression: $(OBJDIR)/lc$(EXE)
 	@$(LC) -m 1000 numeric$(WORD_BYTES).led > numeric.log
 	@diff --ignore-space-change numeric$(WORD_BYTES).ref numeric.log
 	@sh ./numeric-errors.sh $(WORD_BYTES) $(LC)
+	@sh ./string-runtime.sh $(LC)
 	@$(LC) -m 1000 native-unbox.led > native-unbox.log
 	@diff --ignore-space-change native-unbox.ref native-unbox.log
 	@$(LC) -m 1000 native-locals.led > native-locals.log
@@ -323,6 +324,8 @@ NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)
 native-regression:
 	$(CC) $(CFLAGS) -I../Src native-gc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-gc-runtime$(EXE)
 	$(RUNNER) $(OBJDIR)/native-gc-runtime$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-string-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-string-runtime$(EXE)
+	@sh ./native-string-primitives.sh $(RUNNER) $(OBJDIR)/native-string-runtime$(EXE)
 	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
 	@sh ./native-locals.sh $(RUNNER) $(OBJDIR)/lc$(EXE)

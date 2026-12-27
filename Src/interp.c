@@ -165,6 +165,70 @@ char* specialFunctionNames[] =
 
 #endif
 
+/* Compiler tokens and runtime text share an immutable, growable intern
+   pool. Text pointers are stable for the process lifetime, independently
+   of either collector; rehashing moves only the bucket links. */
+struct internedString
+{
+    struct internedString* next;
+    size_t hash;
+    char text[];
+};
+
+static struct internedString** stringBuckets;
+static size_t stringBucketCount, stringCount;
+
+static void growStringPool(void)
+{
+    if (stringBucketCount > SIZE_MAX / 2 / sizeof(*stringBuckets))
+        yyerror("out of memory for strings");
+    size_t count = stringBucketCount ? stringBucketCount * 2 : 256;
+    struct internedString** buckets = calloc(count, sizeof(*buckets));
+    if (!buckets) yyerror("out of memory for strings");
+    for (size_t i = 0; i < stringBucketCount; ++i)
+    {
+        struct internedString* p = stringBuckets[i];
+        while (p)
+        {
+            struct internedString* next = p->next;
+            size_t slot = p->hash % count;
+            p->next = buckets[slot];
+            buckets[slot] = p;
+            p = next;
+        }
+    }
+    free(stringBuckets);
+    stringBuckets = buckets;
+    stringBucketCount = count;
+}
+
+char* newString(char* text)
+{
+    size_t hash = 5381, len = 0;
+    for (; text[len]; ++len)
+        hash = hash * 33 + (unsigned char)text[len];
+    if (!stringBucketCount) growStringPool();
+    size_t slot = hash % stringBucketCount;
+    for (struct internedString* p = stringBuckets[slot]; p; p = p->next)
+        if (p->hash == hash && !strcmp(p->text, text)) return p->text;
+
+    if (stringCount >= stringBucketCount)
+    {
+        growStringPool();
+        slot = hash % stringBucketCount;
+    }
+    if (len > SIZE_MAX - sizeof(struct internedString) - 1)
+        yyerror("out of memory for strings");
+    struct internedString* p = malloc(sizeof(*p) + len + 1);
+    if (!p) yyerror("out of memory for strings");
+    p->hash = hash;
+    memcpy(p->text, text, len + 1);
+    p->next = stringBuckets[slot];
+    stringBuckets[slot] = p;
+    ++stringCount;
+    return p->text;
+}
+
 static void undefCheck(int x, struct ledaValue* arg, char* s)
 {
     if (arg)    // If non-null, then ok
@@ -389,6 +453,8 @@ static struct ledaValue* evaluateSpecial
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
+            undefCheck(31, a, "string compare left");
+            undefCheck(32, b, "string compare right");
             result = newIntegerConstant
             (
                 strcmp((char*) a->data[2],
@@ -398,6 +464,7 @@ static struct ledaValue* evaluateSpecial
 
         case 2:     // string print
             result = EVAL_ARG();
+            undefCheck(33, result, "string print");
             printf("%s", (char*)result->data[2]);
             result = 0;
             break;
@@ -408,6 +475,8 @@ static struct ledaValue* evaluateSpecial
             NEXT_ARG();
             b = EVAL_ARG();
             a = gc_pop_root();
+            undefCheck(34, a, "string concat left");
+            undefCheck(35, b, "string concat right");
             {
                 char* buffer =
                     (char*)malloc
@@ -663,15 +732,24 @@ static struct ledaValue* evaluateSpecial
 
         case 21:    // stdin read
             {
+                /* Preserve fgets' newline and 255-byte chunk semantics,
+                   but count input bytes explicitly so NUL cannot hide data. */
                 char buffer[256];
-                if (fgets(buffer, sizeof(buffer), stdin) == 0)
+                size_t n = 0;
+                while (n < sizeof(buffer) - 1)
                 {
-                    result = 0;
+                    int c = fgetc(stdin);
+                    if (c == EOF)
+                    {
+                        if (ferror(stdin)) yyerror("error reading input");
+                        break;
+                    }
+                    if (!c) yyerror("NUL byte in input");
+                    buffer[n++] = (char)c;
+                    if (c == '\n') break;
                 }
-                else
-                {
-                    result = newStringConstant(newString(buffer));
-                }
+                buffer[n] = '\0';
+                result = n ? newStringConstant(newString(buffer)) : 0;
             }
             break;
 
@@ -778,7 +856,9 @@ static struct ledaValue* evaluateSpecial
             a = EVAL_ARG();
             undefCheck(1, a, "character");
             {
-                char buffer[2] = {(char)(unsigned char)integerValue(a), 0};
+                unsigned char c = (unsigned char)integerValue(a);
+                if (!c) yyerror("cannot convert NUL character to string");
+                char buffer[2] = {(char)c, 0};
                 result = newStringConstant(newString(buffer));
             }
             break;
@@ -1707,19 +1787,6 @@ int yyerror(char* message)
     fprintf(stderr, "%s:%d: %s\n", fileName, linenumber, message);
     exit(1);
 }
-char* newString(char* s)
-{
-    static char* table[1000];
-    static int used;
-    for (int i = 0; i < used; ++i)
-        if (!strcmp(s, table[i])) return table[i];
-    char* copy = malloc(strlen(s) + 1);
-    if (!copy) yyerror("out of memory");
-    strcpy(copy, s);
-    if (used < 1000) table[used++] = copy;
-    return copy;
-}
-/* newString is declared by lc.h and used by shared primitives. */
 void native_init(int statics, int heap, int globals)
 {
     const char* trace = getenv("LEDA_GC_TRACE");
