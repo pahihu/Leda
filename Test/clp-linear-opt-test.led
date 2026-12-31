@@ -1,0 +1,34 @@
+include "std.led";
+include "clp-linear.led";
+include "clp-linear-opt.led";
+var s,t : LRStore;
+    x,y,z : LRExpr;
+    opt : LROptimum;
+begin
+    s := newLRStore(2); x := lrVar(s,1); y := lrVar(s,2);
+    if x.between(0.0,4.0) & y.between(0.0,4.0) &
+        x+y >= lrConst(s,3.0) then begin
+        opt := lrOptimum(x+y,true);
+        print("minimum status " + opt.status + " value " + opt.value + "\n");
+        print("unmodified " + x.bounds().asString() + "\n");
+        if lrLexOptimize(s,LRObjectives(x+y,true,LRObjectives(x,false,NIL))) then
+            print("lex " + x.bounds().asString() + " " + y.bounds().asString() + "\n");
+    end;
+    s := newLRStore(2); x := lrVar(s,1); y := lrVar(s,2);
+    if x.between(1.0,3.0) & y > lrConst(s,0.0) then begin
+        opt := lrOptimum(y,true);
+        print("open " + opt.status + " " + opt.value + "\n");
+        opt := lrOptimum(y,false);
+        print("unbounded " + opt.status + "\n");
+        if lrLexOptimize(s,LRObjectives(x,true,LRObjectives(y,true,NIL))) then
+            print("unexpected lex success\n");
+        print("restored " + x.bounds().asString() + "\n");
+        t := newLRStore(1); z := lrVar(t,1);
+        if lrLexOptimize(s,LRObjectives(x,true,LRObjectives(z,true,NIL))) then
+            print("unexpected cross store\n");
+        print("restored again " + x.bounds().asString() + "\n");
+        if lrOptimize(x,false) then print("maximum " + x.bounds().asString() + "\n");
+    end;
+    opt := lrOptimum(NIL,true);
+    print("invalid " + opt.status + "\n");
+end;

@@ -1,0 +1,12 @@
+parse ok, starting execution
+minimum status 1 value 3
+unmodified [0, 4]
+lex [3, 3] [0, 0]
+open 2 0
+unbounded 3
+restored [1, 3]
+restored again [1, 3]
+maximum [3, 3]
+invalid -1
+
+execution ended normally

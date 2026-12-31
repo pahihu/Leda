@@ -185,6 +185,108 @@ end;
   72 four-colorings of the paper's five-region map, and all 92 eight-queen
   solutions using posted row and diagonal constraints.
 
+** Global finite-domain constraints and search
+
+Include =clp-fd-global.led= after =clp-fd.led= (and =std.led=).
+The new library follows the modeling conventions of SWI-Prolog CLP(FD)
+and Picat CP, but uses ordinary Leda classes and predicates. No foreign
+solver or new compiler/runtime primitives are needed.
+
+#+begin_src text
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+var s : FDStore;
+    a,b,c : FDInt;
+    vars : FDVars;
+begin
+    s := newFDStore();
+    a := fdInt(s,1,2); b := fdInt(s,1,2); c := fdInt(s,1,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    if fdAllDifferent(s,vars) then
+        print(c.asString()); // 3: Hall-set pruning before labeling
+    for fdLabel(s,vars,true,false) do
+        print("" + a.value() + " " + b.value() + " " + c.value() + "\n");
+end;
+#+end_src
+
+- =FDVars(x,rest)= constructs an ordered variable list, and =fdVars(a)=
+  converts a standard-library array of FDInt values (in its index order).
+  =FDValue(n,rest)= constructs a tuple or integer list. Both end in NIL.
+  =fdFromValues(s,values)= creates a sparse domain, sorting and removing
+  duplicates. =fdBind(x,n)= and =fdRestrict(x,lo,hi)= narrow domains.
+- =fdAllDifferent(s,vars)= enforces pairwise distinct values, using a
+  bipartite augmenting-path matching test for every candidate on
+  independent cells. It detects Hall sets (including infeasibility)
+  without requiring labeling. Repeated affine views of the same cell
+  instead use exact support search with a distinct-prefix test, so
+  =x,x+1= and =x,x= have the correct different semantics.
+- =fdSum(s,vars,rel,target)= and =fdScalar(s,vars,coeff,rel,target)=
+  constrain a sum or integer scalar product against a constant. The
+  relation codes are -2 for <, -1 for <=, 0 for =, 1 for >=, 2 for >,
+  and 3 for <>. =fdCompareVars(s,a,b,rel)= compares variable expressions;
+  =fdReifyCompare(s,a,b,rel,truth)= additionally relates the comparison
+  to a finite-domain truth value (0 or 1), propagating both ways.
+- =fdTable(s,vars,rows)= posts an allowed-tuples constraint. A row is an
+  FDValue list in variable order; =FDRows(row,rest)= builds the row list.
+  A row with incompatible arity is invalid; no rows means failure.
+  =fdElement(s,index,value,items)= constrains a one-based index into a
+  constant integer list, including duplicate item values.
+- =fdCount(s,vars,value,count)= relates the number of occurrences of a
+  constant to an FDInt. =fdCardinality(s,vars,keys,counts)= constrains
+  every listed key to its fixed occurrence count, disallowing unlisted
+  values. Keys must be distinct and counts nonnegative.
+- =fdLabel(s,vars,firstFail,descending)= labels the specified variables
+  with backtracking. First fail chooses the smallest nonsingleton domain
+  (ties in list order), otherwise it follows list order; descending
+  reverses the order of base-domain values. Include every variable
+  needed to solve the model. Repeated views do not produce duplicate
+  label choices.
+- =fdOptimize(s,vars,objective,minimize)= tries possible objective values
+  in numeric order (minimum when true, maximum otherwise), probing whether
+  the remaining specified variables can be labeled. Probes restore all
+  reversible bindings; the first feasible objective is then fixed and
+  all its optimal assignments can be enumerated. Include all decision
+  variables in vars, including any otherwise unobserved ones needed for
+  feasibility. This is finite enumeration, not branch-and-bound or an
+  industrial optimization solver.
+
+All these posts are persistent and participate with the original binary
+edges in the same monotone fixed-point loop. The store's new =hooks= list
+contains trailed closures; =newFDStore()= initializes it. Code using the
+raw FDStore constructor must now pass both list fields (NIL,NIL).
+The matching and table propagators remove values without support. Other
+global constraints use a reusable exact support search, checking aliases
+and affine offsets consistently. The advanced =fdGlobal(s,vars,prefix,accept)=
+interface accepts pure deterministic Boolean callbacks: accept receives
+a complete tuple in source order; the optional prefix receives a reversed
+partial tuple and may reject it only if no extension can satisfy accept.
+Callbacks must not change solver state. All input lists and captured model
+data are immutable by convention after posting.
+
+These are explicit finite domains and propagation is local to each
+constraint, not complete inference across every combination of constraints.
+Scalar products and general support searches can grow exponentially;
+large domains and deep searches can exhaust the existing runtime root
+or stack limits. Arithmetic intentionally uses Leda native-word modular
+integers; use values and coefficients whose mathematical results fit if
+ordinary unbounded integer arithmetic is desired. There is no arbitrary
+precision, scheduling/cumulative or general nonlinear expression parser.
+The tests cover Hall pruning, matching, aliasing, arithmetic, reification,
+cardinality, sparse domains, optimization ties, four queens, interaction
+with existing edges, rollback, and forced garbage collection on both
+backends.
+
+For independent verification of supported domains and solution counts,
+run =python3 clp-fd-global-check.py ../platforms/linux/opt/lc= from
+=Test/=. The optional oracle generates 36 small models and compares
+propagation and labeling with exhaustive Python enumeration, including
+shifted aliases.
+
+References for library design:
+- [[https://www.swi-prolog.org/pldoc/man?section=clpfd][SWI-Prolog CLP(FD) manual]]
+- [[https://picat-lang.org/picatbook2015/constraint_solving_and_planning_with_picat.pdf][Constraint Solving and Planning with Picat]]
+
 =Test/clp-linear.led= is a separate persistent linear-real constraint
 solver, implemented entirely in CLEDA. It uses Fourier-Motzkin elimination
 on sparse linear inequalities, not merely interval narrowing. For example:
@@ -257,6 +359,28 @@ end;
 #+begin_src sh
 python3 clp-linear-check.py ../platforms/linux/opt/lc
 #+end_src
+
+** Linear real objectives
+
+Include =clp-linear-opt.led= after =clp-linear.led= to inspect and
+optimize linear expressions using the existing projection algorithm.
+=lrOptimum(expr,minimize)= is nonmutating and returns =LROptimum=:
+status 1 is an attained minimum/maximum, 2 a finite but unattained
+infimum/supremum, 3 an unbounded objective, 0 an infeasible projection,
+and -1 an invalid or unavailable projection. The numeric value is
+meaningful only for status 1 or 2. =lrOptimize(expr,minimize)= succeeds
+only for an attainable optimum and posts its value as a reversible
+equality, leaving the other variables on the optimum face.
+=lrLexOptimize(s,LRObjectives(expr,minimize,more))= optimizes a list
+of objectives lexicographically in the same store. Earlier objective
+bindings are undone if a later one is unattainable or invalid.
+
+For example, with 0 <= x,y <= 4 and x+y >= 3, optimizing x+y downward
+then x upward restricts the solution to x=3, y=0. A strict bound y>0
+has an unattained minimum (infimum 0) rather than an optimal solution.
+The existing Fourier-Motzkin size and floating-point limitations still
+apply: this is not an exact or simplex-based LP solver. Inspect status
+rather than interpreting an unavailable result as infeasibility.
 
 =Test/clp-tree.led= implements first-order finite-tree unification as
 another user-level CLEDA domain. Unlike the simple enumeration-variable
@@ -992,7 +1116,8 @@ and evaluate their return expression to the first solution.
 Boolean values are not automatically evaluated in every polymorphic
 or generic context. Like the existing relation engine, search is
 depth-first and may be nonterminating; no fairness, tabling, implicit language-level
-unification, or built-in real-arithmetic solver is provided.
+unification, or built-in real-arithmetic solver is provided (the user-level linear
+solver and its objective library are described above).
 
 Deep continuation searches need additional live GC roots. The runtime
 root stack is bounded at 4096 entries (up from 250), and every internal

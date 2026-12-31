@@ -1,0 +1,54 @@
+{ Linear real objective optimization. Include after clp-linear.led.
+  Uses the existing Fourier-Motzkin projection, with its numerical
+  precision and resource limits. No pivoting LP backend is implied. }
+
+class LROptimum;
+var status : integer;
+    value : real;
+end;
+
+{ Status -1 unavailable, 0 infeasible, 1 attained,
+  2 finite infimum/supremum not attained, 3 unbounded.
+  Value is meaningful only for status 1 or 2. }
+function lrOptimum(expr : LRExpr, minimize : boolean)->LROptimum;
+var b : LRBounds;
+begin
+    if ~defined(expr) then return LROptimum(-1,0.0);
+    b := expr.bounds();
+    if b.status <> 1 then return LROptimum(b.status,0.0);
+    if minimize then begin
+        if ~b.hasLower then return LROptimum(3,0.0);
+        if b.lowerOpen then return LROptimum(2,b.lower);
+        return LROptimum(1,b.lower);
+    end;
+    if ~b.hasUpper then return LROptimum(3,0.0);
+    if b.upperOpen then return LROptimum(2,b.upper);
+    return LROptimum(1,b.upper);
+end;
+
+{ Commit a closed, attainable objective value, leaving all other
+  feasible variables constrained by the optimum face. }
+function lrOptimize(expr : LRExpr, minimize : boolean)->boolean;
+var opt : LROptimum;
+begin
+    opt := lrOptimum(expr,minimize);
+    if opt.status <> 1 then return false;
+    return expr.bind(opt.value);
+end;
+
+class LRObjectives;
+var expr : LRExpr;
+    minimize : boolean;
+    next : LRObjectives;
+end;
+
+{ Lexicographic objectives, all in the same store. Earlier optimum
+  constraints are restored if any later objective cannot be attained. }
+function lrLexOptimize(s : LRStore, goals : LRObjectives)->boolean;
+begin
+    if ~defined(s) then return false;
+    if ~defined(goals) then return true;
+    if ~defined(goals.expr) then return false;
+    if ~(goals.expr.store == s) then return false;
+    return lrOptimize(goals.expr,goals.minimize) & lrLexOptimize(s,goals.next);
+end;

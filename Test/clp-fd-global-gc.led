@@ -1,0 +1,23 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+var s : FDStore;
+    a,b,c : FDInt;
+    vars : FDVars;
+    count : integer;
+begin
+    s := newFDStore();
+    a := fdInt(s,1,2); b := fdInt(s,1,2); c := fdInt(s,1,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    count := 0;
+    for fdAllDifferent(s,vars) & fdSum(s,vars,0,6) &
+        fdLabel(s,vars,true,false) do begin
+        count := count+1;
+        print("" + a.value() + " " + b.value() + " " + c.value() + "\n");
+    end;
+    print("solutions " + count + "\n");
+    print("restored " + a.size() + " " + b.size() + " " + c.size() + "\n");
+    if defined(s.hooks) then print("unexpected residual hooks\n");
+    if fdElement(s,a,c,FDValue(3,FDValue(2,NIL))) & fdBind(a,1) then
+        print("element " + c.value() + "\n");
+end;

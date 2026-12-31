@@ -52,12 +52,18 @@ var left : FDCell;
     next : FDEdge;
 end;
 
+class FDHook;
+var run : function(byRef boolean)->boolean;
+    next : FDHook;
+end;
+
 class FDStore;
 var edges : FDEdge;
+    hooks : FDHook;
 end;
 
 function newFDStore()->FDStore;
-begin return FDStore(NIL); end;
+begin return FDStore(NIL,NIL); end;
 
 { Detect contradictions implied by equality paths without enumerating
   domains. The returned shift is target base value minus source base
@@ -125,6 +131,7 @@ end;
   singleton. Each effective change removes at least one value. }
 function fdPropagate(store : FDStore)->boolean;
 var edge : FDEdge;
+    hook : FDHook;
     a : FDValue;
     b : FDValue;
     changed : boolean;
@@ -157,6 +164,11 @@ begin
                 changed := true;
             end;
             edge := edge.next;
+        end;
+        hook := store.hooks;
+        while defined(hook) do begin
+            if hook.run(changed) then begin end else return false;
+            hook := hook.next;
         end;
     end;
     return true;

@@ -1,0 +1,554 @@
+{ Global finite-domain constraints. Include after clp-fd.led.
+  Argument lists and tuples are immutable, NIL-terminated lists. }
+
+class FDVars;
+var item : FDInt;
+    next : FDVars;
+end;
+
+class FDRows;
+var row : FDValue;
+    next : FDRows;
+end;
+
+function fdReverse(p : FDValue)->FDValue;
+var q : FDValue;
+begin
+    while defined(p) do begin
+        q := FDValue(p.number,q); p := p.next;
+    end;
+    return q;
+end;
+
+function fdTupleSize(p : FDValue)->integer;
+var n : integer;
+begin
+    n := 0;
+    while defined(p) do begin n := n+1; p := p.next; end;
+    return n;
+end;
+
+function fdArity(p : FDVars)->integer;
+var n : integer;
+begin
+    n := 0;
+    while defined(p) do begin n := n+1; p := p.next; end;
+    return n;
+end;
+
+function fdVars(q : array[FDInt])->FDVars;
+var p : FDVars;
+    i : integer;
+begin
+    if defined(q) then
+        for i := q.higherBound downto q.lowerBound do
+            p := FDVars(q.at(i),p);
+    return p;
+end;
+
+function fdValidVars(s : FDStore, p : FDVars)->boolean;
+begin
+    if ~defined(s) then return false;
+    while defined(p) do begin
+        if ~defined(p.item) then return false;
+        if ~(p.item.store == s) | ~defined(p.item.cell.domain) then return false;
+        p := p.next;
+    end;
+    return true;
+end;
+
+{ A candidate binding records the base value, not the shifted view.
+  Repeated occurrences of a cell must agree, even with different offsets. }
+class FDChoice;
+var cell : FDCell;
+    base : integer;
+    next : FDChoice;
+end;
+
+function fdLookup(p : FDChoice, cell : FDCell)->FDChoice;
+begin
+    while defined(p) do begin
+        if p.cell == cell then return p;
+        p := p.next;
+    end;
+    return NIL;
+end;
+
+{ prefix sees the REVERSED prefix (including the newest value first).
+  accept sees a complete tuple in source argument order.
+  Both must be pure deterministic predicates; prefix must never reject
+  a prefix having a satisfying extension. NIL prefix means no pruning. }
+function fdSupport(p : FDVars, bindings : FDChoice, values : FDValue,
+                   prefix, accept : function(FDValue)->boolean)->boolean;
+var b : FDChoice;
+    d, extended : FDValue;
+begin
+    if ~defined(p) then return accept(fdReverse(values));
+    b := fdLookup(bindings,p.item.cell);
+    if defined(b) then begin
+        if ~fdContains(p.item.cell.domain,b.base) then return false;
+        extended := FDValue(b.base+p.item.offset,values);
+        if defined(prefix) then
+            if prefix(extended) then begin end else return false;
+        return fdSupport(p.next,bindings,extended,prefix,accept);
+    end;
+    d := p.item.cell.domain;
+    while defined(d) do begin
+        extended := FDValue(d.number+p.item.offset,values);
+        if ~defined(prefix) | prefix(extended) then
+            if fdSupport(p.next,FDChoice(p.item.cell,d.number,bindings),
+                         extended,prefix,accept) then return true;
+        d := d.next;
+    end;
+    return false;
+end;
+
+function fdFilter(p : FDValue, cell : FDCell, vars : FDVars,
+                  prefix, accept : function(FDValue)->boolean)->FDValue;
+var rest : FDValue;
+begin
+    if ~defined(p) then return NIL;
+    rest := fdFilter(p.next,cell,vars,prefix,accept);
+    if fdSupport(vars,FDChoice(cell,p.number,NIL),NIL,prefix,accept) then begin
+        if cfunction Leda_object_equals(rest,p.next)->boolean then return p;
+        return FDValue(p.number,rest);
+    end;
+    return rest;
+end;
+
+function fdGlobalPass(vars : FDVars, prefix, accept : function(FDValue)->boolean,
+                      var changed : boolean)->boolean;
+var p : FDVars;
+    d : FDValue;
+begin
+    if ~defined(vars) then return accept(NIL);
+    p := vars;
+    while defined(p) do begin
+        d := fdFilter(p.item.cell.domain,p.item.cell,vars,prefix,accept);
+        if ~defined(d) then return false;
+        if ~cfunction Leda_object_equals(d,p.item.cell.domain)->boolean then begin
+            p.item.cell.domain <- d;
+            changed := true;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
+function fdGlobal(s : FDStore, vars : FDVars,
+                  prefix, accept : function(FDValue)->boolean)->boolean;
+begin
+    if ~fdValidVars(s,vars) | ~defined(accept) then return false;
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdGlobalPass(vars,prefix,accept,changed); end,s.hooks);
+    return fdPropagate(s);
+end;
+
+function fdDistinctPrefix(p : FDValue)->boolean;
+begin
+    if ~defined(p) then return true;
+    return ~fdContains(p.next,p.number);
+end;
+
+{ For distinct cells, all-different uses bipartite matching.
+  For each candidate fix its value, then find an augmenting path for
+  every remaining variable. Repeated cells/affine views require the
+  general support search instead, because matching assumes independence. }
+class FDMatch;
+var item : FDInt;
+    number : integer;
+    next : FDMatch;
+end;
+
+function fdOwner(p : FDMatch, n : integer)->FDMatch;
+begin
+    while defined(p) do begin
+        if p.number = n then return p;
+        p := p.next;
+    end;
+    return NIL;
+end;
+
+function fdAugment(x : FDInt, fixed : FDCell, var matches : FDMatch,
+                   var seen : FDValue)->boolean;
+var d : FDValue;
+    m : FDMatch;
+    n : integer;
+begin
+    d := x.cell.domain;
+    while defined(d) do begin
+        n := d.number+x.offset;
+        if ~fdContains(seen,n) then begin
+            seen := FDValue(n,seen);
+            m := fdOwner(matches,n);
+            if ~defined(m) then begin
+                matches := FDMatch(x,n,matches);
+                return true;
+            end;
+            if ~(m.item.cell == fixed) then
+                if fdAugment(m.item,fixed,matches,seen) then begin
+                    m.item := x;
+                    return true;
+                end;
+        end;
+        d := d.next;
+    end;
+    return false;
+end;
+
+function fdMatchSupport(vars : FDVars, x : FDInt, base : integer)->boolean;
+var matches : FDMatch;
+    seen : FDValue;
+begin
+    matches := FDMatch(x,base+x.offset,NIL);
+    while defined(vars) do begin
+        if ~(vars.item.cell == x.cell) then begin
+            seen := NIL;
+            if fdAugment(vars.item,x.cell,matches,seen) then begin end
+            else return false;
+        end;
+        vars := vars.next;
+    end;
+    return true;
+end;
+
+function fdMatchFilter(p : FDValue, x : FDInt, vars : FDVars)->FDValue;
+var rest : FDValue;
+begin
+    if ~defined(p) then return NIL;
+    rest := fdMatchFilter(p.next,x,vars);
+    if fdMatchSupport(vars,x,p.number) then begin
+        if cfunction Leda_object_equals(rest,p.next)->boolean then return p;
+        return FDValue(p.number,rest);
+    end;
+    return rest;
+end;
+
+function fdMatchPass(vars : FDVars, var changed : boolean)->boolean;
+var p : FDVars;
+    d : FDValue;
+begin
+    p := vars;
+    while defined(p) do begin
+        d := fdMatchFilter(p.item.cell.domain,p.item,vars);
+        if ~defined(d) then return false;
+        if ~cfunction Leda_object_equals(d,p.item.cell.domain)->boolean then begin
+            p.item.cell.domain <- d;
+            changed := true;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
+function fdAllDifferent(s : FDStore, vars : FDVars)->boolean;
+var p,q : FDVars;
+begin
+    if ~fdValidVars(s,vars) then return false;
+    p := vars;
+    while defined(p) do begin
+        q := p.next;
+        while defined(q) do begin
+            if p.item.cell == q.item.cell then
+                return fdGlobal(s,vars,fdDistinctPrefix,
+                    function(v:FDValue)->boolean; begin return true; end);
+            q := q.next;
+        end;
+        p := p.next;
+    end;
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdMatchPass(vars,changed); end,s.hooks);
+    return fdPropagate(s);
+end;
+
+{ Exact native-word arithmetic, including wraparound as elsewhere in FD.
+  rel is -2 (<), -1 (<=), 0 (=), 1 (>=), 2 (>), or 3 (<>). }
+function fdCompare(a,b,rel : integer)->boolean;
+begin
+    if rel = -2 then return a < b;
+    if rel = -1 then return a <= b;
+    if rel = 0 then return a = b;
+    if rel = 1 then return a >= b;
+    if rel = 2 then return a > b;
+    return a <> b;
+end;
+
+function fdScalar(s : FDStore, vars : FDVars, coeff : FDValue,
+                  rel,target : integer)->boolean;
+begin
+    if fdArity(vars) <> fdTupleSize(coeff) | rel < -2 | rel > 3 then return false;
+    return fdGlobal(s,vars,NIL,function(p:FDValue)->boolean;
+        var c : FDValue;
+            total : integer;
+        begin
+            total := 0; c := coeff;
+            while defined(p) do begin
+                total := total+c.number*p.number;
+                c := c.next; p := p.next;
+            end;
+            return fdCompare(total,target,rel);
+        end);
+end;
+
+function fdSum(s : FDStore, vars : FDVars, rel,target : integer)->boolean;
+var coeff : FDValue;
+    p : FDVars;
+begin
+    p := vars;
+    while defined(p) do begin coeff := FDValue(1,coeff); p := p.next; end;
+    return fdScalar(s,vars,coeff,rel,target);
+end;
+
+{ A table scans only supplied rows, rather than enumerating the
+  Cartesian product of the domains. Check repeated-cell consistency. }
+function fdRowSupports(vars : FDVars, row : FDValue, bindings : FDChoice)->boolean;
+var b : FDChoice;
+    n : integer;
+begin
+    while defined(vars) do begin
+        n := row.number-vars.item.offset;
+        if ~fdContains(vars.item.cell.domain,n) then return false;
+        b := fdLookup(bindings,vars.item.cell);
+        if defined(b) then begin
+            if b.base <> n then return false;
+        end else bindings := FDChoice(vars.item.cell,n,bindings);
+        vars := vars.next; row := row.next;
+    end;
+    return true;
+end;
+
+function fdTableFilter(p : FDValue, x : FDInt, vars : FDVars, rows : FDRows)->FDValue;
+var r : FDRows;
+    rest : FDValue;
+begin
+    if ~defined(p) then return NIL;
+    rest := fdTableFilter(p.next,x,vars,rows);
+    r := rows;
+    while defined(r) do begin
+        if fdRowSupports(vars,r.row,FDChoice(x.cell,p.number,NIL)) then begin
+            if cfunction Leda_object_equals(rest,p.next)->boolean then return p;
+            return FDValue(p.number,rest);
+        end;
+        r := r.next;
+    end;
+    return rest;
+end;
+
+function fdTablePass(vars : FDVars, rows : FDRows, var changed : boolean)->boolean;
+var p : FDVars;
+    d : FDValue;
+begin
+    if ~defined(rows) then return false;
+    p := vars;
+    while defined(p) do begin
+        d := fdTableFilter(p.item.cell.domain,p.item,vars,rows);
+        if ~defined(d) then return false;
+        if ~cfunction Leda_object_equals(d,p.item.cell.domain)->boolean then begin
+            p.item.cell.domain <- d;
+            changed := true;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
+function fdTable(s : FDStore, vars : FDVars, rows : FDRows)->boolean;
+var r : FDRows;
+    n : integer;
+begin
+    if ~fdValidVars(s,vars) then return false;
+    n := fdArity(vars); r := rows;
+    while defined(r) do begin
+        if fdTupleSize(r.row) <> n then return false;
+        r := r.next;
+    end;
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdTablePass(vars,rows,changed); end,s.hooks);
+    return fdPropagate(s);
+end;
+
+{ 1-based selection from a constant list, implemented as a table. }
+function fdElement(s : FDStore, index,value : FDInt, items : FDValue)->boolean;
+var rows : FDRows;
+    i : integer;
+begin
+    i := 1;
+    while defined(items) do begin
+        rows := FDRows(FDValue(i,FDValue(items.number,NIL)),rows);
+        i := i+1; items := items.next;
+    end;
+    return fdTable(s,FDVars(index,FDVars(value,NIL)),rows);
+end;
+
+{ Smallest remaining domain (first fail), ties in input order.
+  Descending selects the greatest remaining base value first. }
+function fdLabel(s : FDStore, vars : FDVars, firstFail,descending : boolean)->boolean;
+var p : FDVars;
+    best : FDInt;
+    n,k : integer;
+    d : FDValue;
+begin
+    if ~fdValidVars(s,vars) then return false;
+    p := vars;
+    while defined(p) do begin
+        k := p.item.size();
+        if k > 1 then begin
+            if ~defined(best) | k < n then begin
+                best := p.item; n := k;
+            end;
+            if ~firstFail then p := NIL else p := p.next;
+        end else p := p.next;
+    end;
+    if ~defined(best) then return true;
+    d := best.cell.domain;
+    if descending then d := fdReverse(d);
+    return best.selectFrom(d) & fdLabel(s,vars,firstFail,descending);
+end;
+
+{ Sparse domains and direct domain restrictions. }
+function fdInsert(p : FDValue, n : integer)->FDValue;
+begin
+    if ~defined(p) then return FDValue(n,NIL);
+    if n = p.number then return p;
+    if n < p.number then return FDValue(n,p);
+    return FDValue(p.number,fdInsert(p.next,n));
+end;
+
+function fdFromValues(s : FDStore, values : FDValue)->FDInt;
+var p : FDValue;
+begin
+    while defined(values) do begin
+        p := fdInsert(p,values.number); values := values.next;
+    end;
+    return FDInt(s,FDCell(p),0);
+end;
+
+function fdBind(x : FDInt, value : integer)->boolean;
+begin
+    if ~x.contains(value) then return false;
+    return x.selectFrom(FDValue(value-x.offset,NIL));
+end;
+
+function fdRangeFilter(p : FDValue, offset,low,high : integer)->FDValue;
+var rest : FDValue;
+    n : integer;
+begin
+    if ~defined(p) then return NIL;
+    rest := fdRangeFilter(p.next,offset,low,high);
+    n := p.number+offset;
+    if n < low | n > high then return rest;
+    if cfunction Leda_object_equals(rest,p.next)->boolean then return p;
+    return FDValue(p.number,rest);
+end;
+
+function fdRestrict(x : FDInt, low,high : integer)->boolean;
+var d : FDValue;
+begin
+    d := fdRangeFilter(x.cell.domain,x.offset,low,high);
+    if ~defined(d) then return false;
+    if ~cfunction Leda_object_equals(d,x.cell.domain)->boolean then x.cell.domain <- d;
+    return fdPropagate(x.store);
+end;
+
+function fdCompareVars(s : FDStore, a,b : FDInt, rel : integer)->boolean;
+begin
+    if rel < -2 | rel > 3 then return false;
+    return fdGlobal(s,FDVars(a,FDVars(b,NIL)),NIL,
+        function(p:FDValue)->boolean;
+        begin return fdCompare(p.number,p.next.number,rel); end);
+end;
+
+{ truth is constrained to 0 or 1, in both directions. }
+function fdReifyCompare(s : FDStore, a,b : FDInt, rel : integer, truth : FDInt)->boolean;
+begin
+    if rel < -2 | rel > 3 then return false;
+    return fdGlobal(s,FDVars(a,FDVars(b,FDVars(truth,NIL))),NIL,
+        function(p:FDValue)->boolean;
+        begin
+            if fdCompare(p.number,p.next.number,rel) then
+                return p.next.next.number = 1;
+            return p.next.next.number = 0;
+        end);
+end;
+
+{ Find the first feasible objective value in numerical order, without
+  committing any probe bindings. Then enumerate all optimal assignments.
+  Compare shifted values, since modular offsets can change their order. }
+function fdOptimalValue(s : FDStore, vars : FDVars, objective : FDInt,
+                        minimize : boolean)->FDValue;
+var remaining,p,best : FDValue;
+    n,v : integer;
+begin
+    remaining := objective.cell.domain;
+    while defined(remaining) do begin
+        best := remaining; p := remaining.next;
+        while defined(p) do begin
+            n := p.number+objective.offset; v := best.number+objective.offset;
+            if (minimize & n < v) | (~minimize & n > v) then best := p;
+            p := p.next;
+        end;
+        if ~~(fdBind(objective,best.number+objective.offset) &
+              fdLabel(s,vars,true,false)) then return best;
+        remaining := fdRemove(remaining,best.number);
+    end;
+    return NIL;
+end;
+
+function fdOptimize(s : FDStore, vars : FDVars, objective : FDInt,
+                    minimize : boolean)->boolean;
+var best : FDValue;
+begin
+    if ~fdValidVars(s,FDVars(objective,vars)) then return false;
+    best := fdOptimalValue(s,vars,objective,minimize);
+    if ~defined(best) then return false;
+    return fdBind(objective,best.number+objective.offset) & fdLabel(s,vars,true,false);
+end;
+
+{ Count occurrences of a value. The count is itself a finite-domain
+  variable; adding it as the first argument also handles aliasing. }
+function fdCount(s : FDStore, vars : FDVars, value : integer, count : FDInt)->boolean;
+begin
+    return fdGlobal(s,FDVars(count,vars),NIL,
+        function(p:FDValue)->boolean;
+        var total,n : integer;
+        begin
+            n := p.number; p := p.next; total := 0;
+            while defined(p) do begin
+                if p.number = value then total := total+1;
+                p := p.next;
+            end;
+            return total = n;
+        end);
+end;
+
+{ Closed global cardinality: only listed keys are permitted; each
+  occurrence count must equal its corresponding (constant) count. }
+function fdCardinality(s : FDStore, vars : FDVars, keys,counts : FDValue)->boolean;
+var k,c : FDValue;
+begin
+    k := keys; c := counts;
+    while defined(k) & defined(c) do begin
+        if fdContains(k.next,k.number) | c.number < 0 then return false;
+        k := k.next; c := c.next;
+    end;
+    if defined(k) | defined(c) then return false;
+    return fdGlobal(s,vars,
+        function(p:FDValue)->boolean;
+        begin return fdContains(keys,p.number); end,
+        function(p:FDValue)->boolean;
+        var key,count,q : FDValue;
+            total : integer;
+        begin
+            key := keys; count := counts;
+            while defined(key) do begin
+                total := 0; q := p;
+                while defined(q) do begin
+                    if q.number = key.number then total := total+1;
+                    q := q.next;
+                end;
+                if total <> count.number then return false;
+                key := key.next; count := count.next;
+            end;
+            return true;
+        end);
+end;

@@ -1,0 +1,105 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+
+var s,t : FDStore;
+    a,b,c,d : FDInt;
+    vars : FDVars;
+    count,i : integer;
+    q : array[FDInt];
+    up,down : FDVars;
+    rows : FDRows;
+
+begin
+    s := newFDStore();
+    a := fdInt(s,1,2); b := fdInt(s,1,2); c := fdInt(s,1,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    if fdAllDifferent(s,vars) then
+        print("Hall pruning " + c.asString() + "\n");
+    count := 0;
+    for fdLabel(s,vars,true,false) do begin
+        count := count+1;
+        print("" + a.value() + " " + b.value() + " " + c.value() + "\n");
+    end;
+    print("distinct solutions " + count + "\n");
+    if fdAllDifferent(s,FDVars(a,FDVars(a,NIL))) then print("unexpected duplicate\n");
+    if fdAllDifferent(s,FDVars(a,FDVars(a+1,NIL))) then print("shifted aliases ok\n");
+    if a.exclude(1) & b.exclude(1) then print("unexpected inconsistent exclusion\n");
+    print("restored " + a.asString() + " : " + b.asString() + "\n");
+
+    s := newFDStore();
+    a := fdInt(s,0,3); b := fdInt(s,0,3); c := fdInt(s,0,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    count := 0;
+    for fdSum(s,vars,0,3) &
+        fdScalar(s,vars,FDValue(2,FDValue(-1,FDValue(0,NIL))),0,1) &
+        fdLabel(s,vars,true,true) do begin
+        count := count+1;
+        print("linear " + a.value() + " " + b.value() + " " + c.value() + "\n");
+    end;
+    print("linear solutions " + count + "\n");
+    if defined(s.hooks) then print("unexpected residual hooks\n");
+    print("restored sizes " + a.size() + " " + b.size() + " " + c.size() + "\n");
+    if fdSum(s,FDVars(a,FDVars(a+1,NIL)),0,4) then print("unexpected alias sum\n");
+    if fdSum(s,FDVars(a,FDVars(a+1,NIL)),0,5) then print("alias sum " + a.value() + "\n");
+
+    s := newFDStore(); a := fdInt(s,1,4); b := fdInt(s,10,12);
+    rows := FDRows(FDValue(1,FDValue(10,NIL)),
+            FDRows(FDValue(3,FDValue(12,NIL)),NIL));
+    vars := FDVars(a,FDVars(b,NIL));
+    if fdTable(s,vars,rows) then print("table " + a.asString() + " : " + b.asString() + "\n");
+    if a.exclude(1) then print("table propagation " + b.value() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,4); b := fdInt(s,5,9);
+    c := fdInt(s,5,9);
+    if fdElement(s,a,b,FDValue(7,FDValue(5,FDValue(7,NIL)))) &
+        b = c & c.exclude(7) then print("element " + a.value() + " " + b.value() + "\n");
+    t := newFDStore(); d := fdInt(t,1,3);
+    if fdAllDifferent(s,FDVars(a,FDVars(d,NIL))) then print("unexpected mixed stores\n");
+    if fdTable(s,FDVars(a,NIL),rows) then print("unexpected bad arity\n");
+    if fdSum(s,NIL,0,0) then print("empty sum ok\n");
+    if fdTable(s,NIL,NIL) then print("unexpected empty table\n");
+
+    s := newFDStore();
+    a := fdFromValues(s,FDValue(4,FDValue(1,FDValue(4,FDValue(2,NIL)))));
+    b := fdInt(s,1,4); c := fdInt(s,-1,2);
+    if fdRestrict(a,2,4) & fdReifyCompare(s,a,b,-2,c) & fdBind(c,1) then
+        print("reified " + a.asString() + " : " + b.asString() + " : " + c.value() + "\n");
+    if fdCompareVars(s,b,a,-1) then print("unexpected reverse inequality\n");
+    print("reified restored " + a.asString() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,4); b := fdInt(s,0,4); c := fdInt(s,0,4);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    if fdSum(s,vars,0,4) & fdCompareVars(s,a,b,-2) then begin
+        count := 0;
+        for fdOptimize(s,vars,c,true) do begin
+            count := count+1;
+            print("minimum " + a.value() + " " + b.value() + " " + c.value() + "\n");
+        end;
+        print("minimum ties " + count + "\n");
+        if fdOptimize(s,vars,c,false) then
+            print("maximum " + a.value() + " " + b.value() + " " + c.value() + "\n");
+    end;
+
+    s := newFDStore(); a := fdInt(s,1,3); b := fdInt(s,1,3);
+    c := fdInt(s,1,3); d := fdInt(s,0,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    if fdCardinality(s,vars,FDValue(1,FDValue(2,NIL)),FDValue(2,FDValue(1,NIL))) &
+        fdCount(s,vars,1,d) then print("cardinality " + a.asString() + " count " + d.asString() + "\n");
+    if fdBind(a,2) then print("cardinality propagation " + b.value() + " " + c.value() + " count " + d.value() + "\n");
+
+    s := newFDStore(); q := newArray[FDInt](1,4);
+    for i := 1 to 4 do begin
+        q.atPut(i,fdInt(s,1,4));
+        up := FDVars(q.at(i)+i,up); down := FDVars(q.at(i)-i,down);
+    end;
+    vars := fdVars(q); count := 0;
+    for fdAllDifferent(s,vars) & fdAllDifferent(s,up) &
+        fdAllDifferent(s,down) & fdLabel(s,vars,true,false) do begin
+        count := count+1;
+        print("queens " + q.at(1).value() + " " + q.at(2).value() + " "
+            + q.at(3).value() + " " + q.at(4).value() + "\n");
+    end;
+    print("queens solutions " + count + "\n");
+    if defined(s.hooks) then print("unexpected residual queen constraints\n");
+end;
