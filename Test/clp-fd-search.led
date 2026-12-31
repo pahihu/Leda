@@ -1,0 +1,77 @@
+{ Branch-and-bound search over explicit finite domains.
+  Include after clp-fd-global. The incumbent is deliberately ordinary,
+  untrailed local search state; every model-domain update is trailed. }
+
+class FDIncumbent;
+var best : FDValue;
+    minimize : boolean;
+end;
+
+function fdBBPrune(objective : FDInt, incumbent : FDIncumbent)->boolean;
+var d,out : FDValue;
+    n : integer;
+    same : boolean;
+begin
+    if ~defined(incumbent.best) then return true;
+    d := objective.cell.domain; same := true;
+    while defined(d) do begin
+        n := d.number+objective.offset;
+        if (incumbent.minimize & n < incumbent.best.number) |
+           (~incumbent.minimize & n > incumbent.best.number) then
+            out := FDValue(d.number,out)
+        else same := false;
+        d := d.next;
+    end;
+    if ~defined(out) then return false;
+    if ~same then begin
+        objective.cell.domain <- fdReverse(out);
+        return fdPropagate(objective.store);
+    end;
+    return true;
+end;
+
+function fdBBSearch(vars : FDVars, objective : FDInt,
+                    incumbent : FDIncumbent)->boolean;
+var p : FDVars;
+    best : FDInt;
+    k,n : integer;
+    d : FDValue;
+begin
+    if fdBBPrune(objective,incumbent) then begin end else return false;
+    p := vars;
+    while defined(p) do begin
+        k := p.item.size();
+        if k > 1 then
+            if ~defined(best) | k < n then begin best := p.item; n := k; end;
+        p := p.next;
+    end;
+    if ~defined(best) then return true;
+    d := best.cell.domain;
+    if ~incumbent.minimize then d := fdReverse(d);
+    return best.selectFrom(d) & fdBBSearch(vars,objective,incumbent);
+end;
+
+{ Non-mutating model probe; returns an actual shifted optimum or NIL.
+  The objective is always labeled, even if not in the supplied variables. }
+function fdBranchBoundValue(s : FDStore, vars : FDVars, objective : FDInt,
+                           minimize : boolean)->integer;
+var incumbent : FDIncumbent;
+begin
+    vars := FDVars(objective,vars);
+    if ~fdValidVars(s,vars) then return NIL;
+    incumbent := FDIncumbent(NIL,minimize);
+    for fdBBSearch(vars,objective,incumbent) do
+        incumbent.best := FDValue(objective.value(),NIL);
+    if defined(incumbent.best) then return incumbent.best.number;
+    return NIL;
+end;
+
+{ After the improving search has unwound, enumerate all optimal ties. }
+function fdBranchBound(s : FDStore, vars : FDVars, objective : FDInt,
+                       minimize : boolean)->boolean;
+var best : integer;
+begin
+    best := fdBranchBoundValue(s,vars,objective,minimize);
+    if ~defined(best) then return false;
+    return fdBind(objective,best) & fdLabel(s,vars,true,false);
+end;

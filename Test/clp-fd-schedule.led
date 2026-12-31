@@ -1,0 +1,142 @@
+{ Integer-time scheduling. Include after clp-fd-expr.led.
+  Tasks occupy half-open intervals [start,start+duration). Durations,
+  demands and capacity are nonnegative constants. End times must fit
+  a signed native integer (time never wraps). }
+
+class FDTask;
+var start : FDInt;
+    duration : integer;
+    demand : integer;
+    next : FDTask;
+end;
+
+class FDCompulsory;
+var low : integer;
+    high : integer;
+    demand : integer;
+    next : FDCompulsory;
+end;
+
+{ Find the extreme feasible start times; affine views can wrap, so scan
+  the base domain when the cell is not fixed. }
+function fdTaskRange(t : FDTask, fixed : FDCell, base : integer)->FDInterval;
+var d : FDValue;
+    start,finish,low,high : integer;
+begin
+    if defined(fixed) & t.start.cell == fixed then begin
+        start := base+t.start.offset;
+        if ~defined(fdCheckedAdd(start,t.duration)) then return NIL;
+        return FDInterval(start,start);
+    end;
+    d := t.start.cell.domain;
+    while defined(d) do begin
+        start := d.number+t.start.offset;
+        finish := fdCheckedAdd(start,t.duration);
+        if defined(finish) then begin
+            if ~defined(low) | start < low then low := start;
+            if ~defined(high) | start > high then high := start;
+        end;
+        d := d.next;
+    end;
+    if ~defined(low) then return NIL;
+    return FDInterval(low,high);
+end;
+
+{ For each task, [latest start, earliest end) is occupied in every
+  completion. The peak compulsory load occurs at a compulsory start,
+  so there is no iteration over time units and no horizon-sized array.
+  Candidate testing fixes every occurrence of the chosen base cell. }
+function fdSchedulePossible(tasks : FDTask, capacity : integer,
+                            fixed : FDCell, base : integer)->boolean;
+var p : FDTask;
+    intervals,q,r : FDCompulsory;
+    range : FDInterval;
+    finish,load : integer;
+begin
+    p := tasks;
+    while defined(p) do begin
+        range := fdTaskRange(p,fixed,base);
+        if ~defined(range) then return false;
+        if p.duration > 0 & p.demand > 0 then begin
+            if p.demand > capacity then return false;
+            finish := fdCheckedAdd(range.low,p.duration);
+            if range.high < finish then
+                intervals := FDCompulsory(range.high,finish,p.demand,intervals);
+        end;
+        p := p.next;
+    end;
+    q := intervals;
+    while defined(q) do begin
+        r := intervals; load := 0;
+        while defined(r) do begin
+            if r.low <= q.low & q.low < r.high then begin
+                if r.demand > capacity-load then return false;
+                load := load+r.demand;
+            end;
+            r := r.next;
+        end;
+        q := q.next;
+    end;
+    return true;
+end;
+
+function fdSchedulePass(tasks : FDTask, capacity : integer, vars : FDVars,
+                        var changed : boolean)->boolean;
+var p : FDVars;
+    d,out : FDValue;
+    same : boolean;
+begin
+    if ~fdSchedulePossible(tasks,capacity,NIL,0) then return false;
+    p := vars;
+    while defined(p) do begin
+        d := p.item.cell.domain; out := NIL; same := true;
+        while defined(d) do begin
+            if fdSchedulePossible(tasks,capacity,p.item.cell,d.number) then
+                out := FDValue(d.number,out)
+            else same := false;
+            d := d.next;
+        end;
+        if ~defined(out) then return false;
+        if ~same then begin
+            p.item.cell.domain <- fdReverse(out); changed := true;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
+function fdCumulative(s : FDStore, tasks : FDTask, capacity : integer)->boolean;
+var p : FDTask;
+    vars,q : FDVars;
+begin
+    if ~defined(s) | capacity < 0 then return false;
+    p := tasks;
+    while defined(p) do begin
+        if p.duration < 0 | p.demand < 0 | ~defined(p.start) then return false;
+        if ~(p.start.store == s) then return false;
+        q := vars;
+        while defined(q) & ~(q.item.cell == p.start.cell) do q := q.next;
+        if ~defined(q) then vars := FDVars(FDInt(s,p.start.cell,0),vars);
+        p := p.next;
+    end;
+    if ~fdValidVars(s,vars) then return false;
+    if ~defined(tasks) then return true;
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdSchedulePass(tasks,capacity,vars,changed); end,s.hooks);
+    return fdPropagate(s);
+end;
+
+function fdDisjunctive(s : FDStore, starts : FDVars, durations : FDValue)->boolean;
+var tasks : FDTask;
+begin
+    if fdArity(starts) <> fdTupleSize(durations) then return false;
+    while defined(starts) do begin
+        tasks := FDTask(starts.item,durations.number,1,tasks);
+        starts := starts.next; durations := durations.next;
+    end;
+    return fdCumulative(s,tasks,1);
+end;
+
+function fdNoOverlap(s : FDStore, a : FDInt, ad : integer,
+                     b : FDInt, bd : integer)->boolean;
+begin return fdCumulative(s,FDTask(a,ad,1,FDTask(b,bd,1,NIL)),1); end;

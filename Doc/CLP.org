@@ -287,6 +287,133 @@ References for library design:
 - [[https://www.swi-prolog.org/pldoc/man?section=clpfd][SWI-Prolog CLP(FD) manual]]
 - [[https://picat-lang.org/picatbook2015/constraint_solving_and_planning_with_picat.pdf][Constraint Solving and Planning with Picat]]
 
+** Composable FD expressions and bounds propagation
+
+Include =clp-fd-expr.led= after =clp-fd-global.led=. This library
+constructs immutable, normalized linear expressions over finite-domain
+cells. Like the original affine views, coefficients and constant terms
+use native-word modular arithmetic. A cell can occur in more than one
+operand: its coefficients and offsets are combined, rather than treating
+aliases as independent variables.
+
+#+begin_src text
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+var s : FDStore;
+    a,b : FDInt;
+    x,y : FDExpr;
+begin
+    s := newFDStore();
+    a := fdInt(s,0,20); b := fdInt(s,0,20);
+    x := fdExpr(a); y := fdExpr(b);
+    if x*2+y*3 = fdConst(s,12) then
+        for fdLabel(s,FDVars(a,FDVars(b,NIL)),true,false) do
+            print("" + a.value() + " " + b.value() + "\n");
+end;
+#+end_src
+
+- =fdExpr(x)= lifts an FDInt, including its affine offset;
+  =fdConst(s,n)= makes a constant. Expressions support =+= and =-=
+  between expressions, unary minus, multiplication by an integer
+  constant, and =shift(n)= for an integer offset. They support all six
+  comparisons as persistent goals, or =e.post(f,rel)= with the original
+  relation codes (-2, -1, 0, 1, 2, 3).
+- =fdScalarBounds(s,vars,coeff,rel,target)= provides the new bounds
+  propagator directly for scalar-product constraints. The existing
+  =fdScalar= and =fdSum= remain exact-support propagators; their
+  stronger filtering semantics are intentionally unchanged.
+- The new propagator constructs checked lower and upper bounds from
+  each cell's domain extrema. For each distinct base cell it computes
+  bounds on the remaining terms once, and tests candidates against
+  those bounds. Equality/disequality normalize the modular difference;
+  signed order comparisons check the two expressions separately.
+  Compared with the Cartesian-product support search this is polynomial
+  in the number of terms and explicit domain sizes in the usual
+  non-overflow case.
+- Bounds can include values missing from a sparse domain; propagation
+  is not generalized arc consistency and may retain candidates that
+  cannot extend to a solution. Labeling all decision variables still
+  gives exact solutions. If checked interval arithmetic cannot prove
+  the overall bounds are safe (e.g. possible signed wraparound), use
+  the existing exact modular support search. A candidate whose
+  reordered interval calculation is unsafe is conservatively retained,
+  never incorrectly discarded. At singleton assignments the check is
+  exact. No arbitrary-precision arithmetic or nonlinear expressions
+  are introduced.
+- =e.reify(f,rel,truth)= posts a two-way reified comparison: the truth
+  FDInt is constrained to 0 or 1. Its value restricts the expressions
+  and their possible comparison outcomes restrict it. Aliasing truth
+  with an expression cell is supported. =fdBoolNot(s,a,z)= and
+  =fdBoolAnd=, =fdBoolOr=, =fdBoolXor=, =fdBoolImplies= and
+  =fdBoolEquiv(s,a,b,z)= compose reified conditions with small exact
+  truth tables. Non-Boolean domain values are removed. A truth value
+  can itself participate in multiple arithmetic/Boolean constraints.
+
+** Scheduling
+
+Include =clp-fd-schedule.led= after the expression library.
+=FDTask(start,duration,demand,next)= constructs a list of tasks, with
+finite-domain start times, constant nonnegative integer durations and
+resource demands. =fdCumulative(s,tasks,capacity)= constrains their
+simultaneous load not to exceed a nonnegative constant capacity.
+=fdDisjunctive(s,starts,durations)= is the single-machine specialization
+over a list of FDInt starts and a matching FDValue duration list;
+=fdNoOverlap(s,a,durationA,b,durationB)= is the two-task convenience
+predicate. All three are persistent constraints.
+
+Tasks occupy half-open integer-time intervals: adjacent tasks may share
+an endpoint and zero-duration tasks consume no resource. Negative start
+times are allowed. A task's mathematical end time must be representable
+as a signed native-word integer, so overflowing starts are pruned rather
+than wrapping an interval. Capacity checks avoid overflow too. Negative
+durations/demands, incompatible stores and malformed lists are rejected.
+
+The propagator intersects compulsory intervals (latest start to earliest
+end), tests the load at compulsory starts rather than iterating over
+every time unit, and tests each candidate by fixing its entire affine
+base cell. It rejects mandatory overloads before labeling and checks
+the exact load when starts are fixed. It is a time-table propagator,
+not an energetic-reasoning/edge-finding implementation: some infeasible
+partial schedules are necessarily left for search. There is no
+horizon-sized array, optional task presence or variable duration/demand
+yet.
+
+** Branch-and-bound optimization
+
+Include =clp-fd-search.led= after =clp-fd-global.led=.
+=fdBranchBoundValue(s,vars,objective,minimize)= returns the optimal
+actual FDInt value (including offsets), or NIL if there is no feasible
+assignment. The objective is always labeled even when omitted from
+vars. The result is a nonmutating model probe. The search chooses a
+smallest nonsingleton domain, maintains an untrailed local incumbent,
+and restricts subsequent branches to strictly improving objective
+values. Those restrictions and their propagated effects are trailed.
+It compares actual signed values without incrementing/decrementing
+machine limits. Include all decision variables needed for feasibility.
+
+=fdBranchBound(s,vars,objective,minimize)= first performs the improving
+search, unwinds all probe bindings, then binds the optimum and enumerates
+all optimal assignments. The existing =fdOptimize= remains available
+for objective-first enumeration; neither algorithm promises polynomial
+optimization.
+
+For a simple makespan model, use a variable =finish=, post a disjunctive
+constraint and =fdExpr(start).shift(duration) <= fdExpr(finish)= for
+each task, and call =fdBranchBound(s,starts,finish,true)=. Two jobs of
+duration two have minimum makespan four, with both orderings enumerated.
+
+For programs including all the libraries, increase the method-table
+static arena with =lc --clp -s 4000 ...= (the historical default is
+800). The heap's separate =-m= option is unchanged. The regression and
+GC-stress tests exercise arithmetic, overflow, reification, truth
+tables, cumulative and disjunctive scheduling, optimal ties,
+infeasibility and rollback on both execution backends. The optional
+independent exhaustive oracle compares all solutions and min/max
+values for 48 sparse-domain, aliased/reified and scheduling models:
+=python3 clp-fd-advanced-check.py ../platforms/linux/opt/lc= from =Test/=.
+
 =Test/clp-linear.led= is a separate persistent linear-real constraint
 solver, implemented entirely in CLEDA. It uses Fourier-Motzkin elimination
 on sparse linear inequalities, not merely interval narrowing. For example:

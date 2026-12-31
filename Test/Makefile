@@ -89,6 +89,12 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-fd-global.ref clp-fd-global.log
 	@$(LC) --clp -m 10000 clp-fd-global-gc.led > clp-fd-global-gc.log
 	@diff --ignore-space-change clp-fd-global-gc.ref clp-fd-global-gc.log
+	@$(LC) --clp -s 4000 -m 100000 clp-fd-expr-test.led > clp-fd-expr.log
+	@diff --ignore-space-change clp-fd-expr.ref clp-fd-expr.log
+	@$(LC) --clp -s 4000 -m 100000 clp-fd-advanced-test.led > clp-fd-advanced.log
+	@diff --ignore-space-change clp-fd-advanced.ref clp-fd-advanced.log
+	@$(LC) --clp -s 4000 -m 10000 clp-fd-advanced-gc.led > clp-fd-advanced-gc.log
+	@diff --ignore-space-change clp-fd-advanced-gc.ref clp-fd-advanced-gc.log
 	@$(LC) --clp -m 10000 clp-fd-gc.led > clp-fd-gc-result.log
 	@diff --ignore-space-change clp-fd-gc.ref clp-fd-gc-result.log
 	@$(LC) --clp -m 1000 clp-syntax.led > clp-syntax.log
@@ -183,6 +189,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-global-stress.log > clp-fd-global-stress-result.log
 	@grep -Ev '^$$' clp-fd-global-gc.ref > clp-fd-global-stress-expected.log
 	@diff --ignore-space-change clp-fd-global-stress-expected.log clp-fd-global-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 4000 -m 10000 clp-fd-advanced-gc.led > clp-fd-advanced-stress.log
+	@grep -q '^finished gc$$' clp-fd-advanced-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-advanced-stress.log > clp-fd-advanced-stress-result.log
+	@grep -Ev '^$$' clp-fd-advanced-gc.ref > clp-fd-advanced-stress-expected.log
+	@diff --ignore-space-change clp-fd-advanced-stress-expected.log clp-fd-advanced-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-linear-gc.led > clp-linear-stress.log 2>&1
 	@grep -q '^finished gc$$' clp-linear-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-linear-stress.log > clp-linear-stress-result.log
@@ -383,6 +394,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-global-stress.log > clp-fd-global-stress-result.log
 	@grep -Ev '^$$' clp-fd-global-gc.ref > clp-fd-global-stress-expected.log
 	@diff --ignore-space-change clp-fd-global-stress-expected.log clp-fd-global-stress-result.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -s 4000 -m 10000 clp-fd-advanced-gc.led > clp-fd-advanced-stress.log
+	@grep -q '^finished gc$$' clp-fd-advanced-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-advanced-stress.log > clp-fd-advanced-stress-result.log
+	@grep -Ev '^$$' clp-fd-advanced-gc.ref > clp-fd-advanced-stress-expected.log
+	@diff --ignore-space-change clp-fd-advanced-stress-expected.log clp-fd-advanced-stress-result.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 3000 clp-linear-gc.led > clp-linear-stress.log
 	@grep -q '^finished gc$$' clp-linear-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-linear-stress.log > clp-linear-stress-result.log
@@ -563,3 +579,5 @@ TOCLEAN += clp-revised-constructors.log clp-revised-constructors-stress.log clp-
 TOCLEAN += clp-revised-generic-arrays.log clp-revised-generic-arrays-stress.log clp-revised-generic-arrays-stress-expected.log clp-revised-generic-arrays-stress-result.log
 TOCLEAN += clp-revised-forward.log clp-revised-forward-stress.log clp-revised-forward-stress-expected.log clp-revised-forward-stress-result.log
 TOCLEAN += clp-revised-family.log clp-revised-family-stress.log clp-revised-family-stress-expected.log clp-revised-family-stress-result.log
+
+TOCLEAN += clp-fd-expr.log clp-fd-advanced.log clp-fd-advanced-gc.log clp-fd-advanced-stress.log clp-fd-advanced-stress-result.log clp-fd-advanced-stress-expected.log

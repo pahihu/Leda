@@ -1,0 +1,24 @@
+parse ok, starting execution
+boolean 0 1 0
+boolean solutions 2
+or false 0 0
+no overlap -2 or 3 or 4
+restored -2 or 3 or 4
+adjacent alias ok
+zero task ok
+alias restored 0 or 1 or 2 or 3
+cumulative solutions 12
+minimum makespan 4
+probe restored 0 or 1 or 2 or 3 : 0 or 1 or 2 or 3 : 2 or 3 or 4 or 5
+schedule 0 2 4
+schedule 2 0 4
+optimal schedules 2
+maximum makespan 5
+improving incumbent 4 restored 3 7
+infeasible search restored 2 2 2
+end overflow pruned
+minimum shifted wrap ok
+maximum shifted wrap ok
+objective domain size 2
+
+execution ended normally

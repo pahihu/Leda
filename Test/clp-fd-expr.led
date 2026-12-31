@@ -1,0 +1,354 @@
+{ Composable linear finite-domain arithmetic. Include after clp-fd-global.
+  Normalized expressions use modular native-word coefficients and bias.
+  Bounds are used only when checked arithmetic proves they are safe;
+  otherwise use exact support filtering. All store writes are trailed. }
+
+function fdCheckedAdd(a,b : integer)->integer;
+var c : integer;
+begin
+    c := a+b;
+    if (b > 0 & c < a) | (b < 0 & c > a) then return NIL;
+    return c;
+end;
+
+function fdCheckedMul(a,b : integer)->integer;
+var c : integer;
+begin
+    if a = 0 | b = 0 then return 0;
+    c := a*b;
+    { Avoid even testing a signed minimum / -1 division. }
+    if a = -1 & c < 0 & -c = c then return NIL;
+    if c/a <> b then return NIL;
+    return c;
+end;
+
+class FDLinTerm;
+var cell : FDCell;
+    coefficient : integer;
+    next : FDLinTerm;
+end;
+
+function fdLinCoeff(p : FDLinTerm, cell : FDCell)->integer;
+begin
+    while defined(p) do begin
+        if p.cell == cell then return p.coefficient;
+        p := p.next;
+    end;
+    return 0;
+end;
+
+function fdLinAdd(p : FDLinTerm, cell : FDCell, k : integer)->FDLinTerm;
+var c : integer;
+begin
+    if k = 0 then return p;
+    if ~defined(p) then return FDLinTerm(cell,k,NIL);
+    if p.cell == cell then begin
+        c := p.coefficient+k;
+        if c = 0 then return p.next;
+        return FDLinTerm(cell,c,p.next);
+    end;
+    return FDLinTerm(p.cell,p.coefficient,fdLinAdd(p.next,cell,k));
+end;
+
+function fdLinMerge(p,q : FDLinTerm, k : integer)->FDLinTerm;
+begin
+    while defined(q) do begin
+        p := fdLinAdd(p,q.cell,k*q.coefficient);
+        q := q.next;
+    end;
+    return p;
+end;
+
+function fdLinVars(s : FDStore, p : FDLinTerm, vars : FDVars)->FDVars;
+var q : FDVars;
+begin
+    while defined(p) do begin
+        q := vars;
+        while defined(q) & ~(q.item.cell == p.cell) do q := q.next;
+        if ~defined(q) then vars := FDVars(FDInt(s,p.cell,0),vars);
+        p := p.next;
+    end;
+    return vars;
+end;
+
+class FDInterval;
+var low : integer;
+    high : integer;
+end;
+
+function fdLinRange(p : FDLinTerm, bias : integer, skip : FDCell)->FDInterval;
+var low,high,a,b,t : integer;
+    d,last : FDValue;
+begin
+    low := bias; high := bias;
+    while defined(p) do begin
+        if ~(p.cell == skip) then begin
+            d := p.cell.domain;
+            if ~defined(d) then return NIL;
+            last := d;
+            while defined(last.next) do last := last.next;
+            a := fdCheckedMul(d.number,p.coefficient);
+            b := fdCheckedMul(last.number,p.coefficient);
+            if ~defined(a) | ~defined(b) then return NIL;
+            if a > b then begin t := a; a := b; b := t; end;
+            low := fdCheckedAdd(low,a); high := fdCheckedAdd(high,b);
+            if ~defined(low) | ~defined(high) then return NIL;
+        end;
+        p := p.next;
+    end;
+    return FDInterval(low,high);
+end;
+
+function fdLinExtend(r : FDInterval, coeff,n : integer)->FDInterval;
+var a,b,k : integer;
+begin
+    if ~defined(r) then return NIL;
+    if coeff = 0 then return r;
+    k := fdCheckedMul(coeff,n);
+    if ~defined(k) then return NIL;
+    a := fdCheckedAdd(r.low,k); b := fdCheckedAdd(r.high,k);
+    if ~defined(a) | ~defined(b) then return NIL;
+    return FDInterval(a,b);
+end;
+
+function fdOpposite(rel : integer)->integer;
+begin
+    if rel = -2 then return 1;
+    if rel = -1 then return 2;
+    if rel = 0 then return 3;
+    if rel = 1 then return -2;
+    if rel = 2 then return -1;
+    return 0;
+end;
+
+{ An unknown interval must not remove a candidate. }
+function fdIntervalPossible(a,b : FDInterval, rel : integer)->boolean;
+begin
+    if ~defined(a) | ~defined(b) then return true;
+    if rel = -2 then return a.low < b.high;
+    if rel = -1 then return a.low <= b.high;
+    if rel = 0 then return a.low <= b.high & b.low <= a.high;
+    if rel = 1 then return a.high >= b.low;
+    if rel = 2 then return a.high > b.low;
+    return ~(a.low = a.high & b.low = b.high & a.low = b.low);
+end;
+
+function fdLinPossible(a,b : FDInterval, rel : integer, truth : FDInt,
+                       fixed : FDCell, n : integer)->boolean;
+var v : integer;
+begin
+    if ~defined(truth) then return fdIntervalPossible(a,b,rel);
+    if defined(fixed) & fixed == truth.cell then begin
+        v := n+truth.offset;
+        if v = 1 then return fdIntervalPossible(a,b,rel);
+        if v = 0 then return fdIntervalPossible(a,b,fdOpposite(rel));
+        return false;
+    end;
+    if truth.contains(1) & fdIntervalPossible(a,b,rel) then return true;
+    if truth.contains(0) & fdIntervalPossible(a,b,fdOpposite(rel)) then return true;
+    return false;
+end;
+
+function fdLinLookup(vars : FDVars, values : FDValue, cell : FDCell)->integer;
+begin
+    while defined(vars) do begin
+        if vars.item.cell == cell then return values.number;
+        vars := vars.next; values := values.next;
+    end;
+    return 0; { absent cells have coefficient zero }
+end;
+
+function fdLinEval(p : FDLinTerm, bias : integer, vars : FDVars,
+                   values : FDValue)->integer;
+begin
+    while defined(p) do begin
+        bias := bias+p.coefficient*fdLinLookup(vars,values,p.cell);
+        p := p.next;
+    end;
+    return bias;
+end;
+
+function fdLinExact(vars : FDVars, left,right : FDLinTerm, lb,rb,rel : integer,
+                    truth : FDInt, var changed : boolean)->boolean;
+begin
+    return fdGlobalPass(vars,NIL,function(values:FDValue)->boolean;
+        var a,b,t : integer;
+        begin
+            a := fdLinEval(left,lb,vars,values);
+            b := fdLinEval(right,rb,vars,values);
+            if ~defined(truth) then return fdCompare(a,b,rel);
+            t := fdLinLookup(vars,values,truth.cell)+truth.offset;
+            return (t = 1 & fdCompare(a,b,rel)) |
+                   (t = 0 & fdCompare(a,b,fdOpposite(rel)));
+        end,changed);
+end;
+
+function fdLinPass(vars : FDVars, left,right : FDLinTerm, lb,rb,rel : integer,
+                   truth : FDInt, var changed : boolean)->boolean;
+var p : FDVars;
+    a,b,la,ra : FDInterval;
+    d,out : FDValue;
+    k,l : integer;
+    same : boolean;
+begin
+    a := fdLinRange(left,lb,NIL); b := fdLinRange(right,rb,NIL);
+    if ~defined(a) | ~defined(b) then
+        return fdLinExact(vars,left,right,lb,rb,rel,truth,changed);
+    if ~fdLinPossible(a,b,rel,truth,NIL,0) then return false;
+    p := vars;
+    while defined(p) do begin
+        la := fdLinRange(left,lb,p.item.cell);
+        ra := fdLinRange(right,rb,p.item.cell);
+        k := fdLinCoeff(left,p.item.cell); l := fdLinCoeff(right,p.item.cell);
+        d := p.item.cell.domain; out := NIL; same := true;
+        while defined(d) do begin
+            a := fdLinExtend(la,k,d.number); b := fdLinExtend(ra,l,d.number);
+            if fdLinPossible(a,b,rel,truth,p.item.cell,d.number) then
+                out := FDValue(d.number,out)
+            else same := false;
+            d := d.next;
+        end;
+        if ~defined(out) then return false;
+        if ~same then begin
+            p.item.cell.domain <- fdReverse(out); changed := true;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
+function fdLinPost(s : FDStore, left,right : FDLinTerm, lb,rb,rel : integer,
+                   truth : FDInt)->boolean;
+var vars,q : FDVars;
+begin
+    if rel < -2 | rel > 3 then return false;
+    { Equality and disequality permit modular subtraction even when the
+      difference wraps. Ordering must compare the original signed values. }
+    if rel = 0 | rel = 3 then begin
+        left := fdLinMerge(left,right,-1); lb := lb-rb;
+        right := NIL; rb := 0;
+    end;
+    vars := fdLinVars(s,right,fdLinVars(s,left,NIL));
+    if defined(truth) then begin
+        if ~(truth.store == s) then return false;
+        q := vars;
+        while defined(q) & ~(q.item.cell == truth.cell) do q := q.next;
+        if ~defined(q) then vars := FDVars(FDInt(s,truth.cell,0),vars);
+    end;
+    if ~fdValidVars(s,vars) then return false;
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdLinPass(vars,left,right,lb,rb,rel,truth,changed); end,s.hooks);
+    return fdPropagate(s);
+end;
+
+class FDExpr;
+var store : FDStore;
+    terms : FDLinTerm;
+    bias : integer;
+    valid : boolean;
+
+    function plus(other : FDExpr)->FDExpr;
+    var ok : boolean;
+    begin
+        ok := valid & other.valid & store == other.store;
+        return FDExpr(store,fdLinMerge(terms,other.terms,1),bias+other.bias,ok);
+    end;
+    function minus(other : FDExpr)->FDExpr;
+    var ok : boolean;
+    begin
+        ok := valid & other.valid & store == other.store;
+        return FDExpr(store,fdLinMerge(terms,other.terms,-1),bias-other.bias,ok);
+    end;
+    function times(k : integer)->FDExpr;
+    begin return FDExpr(store,fdLinMerge(NIL,terms,k),bias*k,valid); end;
+    function negation()->FDExpr;
+    begin return times(-1); end;
+    function shift(k : integer)->FDExpr;
+    begin return FDExpr(store,terms,bias+k,valid); end;
+    function post(other : FDExpr, rel : integer)->boolean;
+    begin
+        if ~valid | ~other.valid | ~(store == other.store) then return false;
+        return fdLinPost(store,terms,other.terms,bias,other.bias,rel,NIL);
+    end;
+    function equals(other : FDExpr)->boolean;
+    begin return post(other,0); end;
+    function notEquals(other : FDExpr)->boolean;
+    begin return post(other,3); end;
+    function less(other : FDExpr)->boolean;
+    begin return post(other,-2); end;
+    function lessEqual(other : FDExpr)->boolean;
+    begin return post(other,-1); end;
+    function greater(other : FDExpr)->boolean;
+    begin return post(other,2); end;
+    function greaterEqual(other : FDExpr)->boolean;
+    begin return post(other,1); end;
+    function reify(other : FDExpr, rel : integer, truth : FDInt)->boolean;
+    begin
+        if ~valid | ~other.valid | ~(store == other.store) | ~defined(truth) then return false;
+        return fdLinPost(store,terms,other.terms,bias,other.bias,rel,truth);
+    end;
+end;
+
+function fdExpr(x : FDInt)->FDExpr;
+var ok : boolean;
+begin
+    if ~defined(x) then return FDExpr(NIL,NIL,0,false);
+    ok := fdValidVars(x.store,FDVars(x,NIL));
+    return FDExpr(x.store,FDLinTerm(x.cell,1,NIL),x.offset,ok);
+end;
+
+function fdConst(s : FDStore, n : integer)->FDExpr;
+var ok : boolean;
+begin ok := defined(s); return FDExpr(s,NIL,n,ok); end;
+
+{ Bound-consistent alternative to the existing exact-support scalar API. }
+function fdScalarBounds(s : FDStore, vars : FDVars, coeff : FDValue,
+                       rel,target : integer)->boolean;
+var e : FDExpr;
+begin
+    if ~fdValidVars(s,vars) | fdArity(vars) <> fdTupleSize(coeff) then return false;
+    e := fdConst(s,0);
+    while defined(vars) do begin
+        e := e+fdExpr(vars.item)*coeff.number;
+        vars := vars.next; coeff := coeff.next;
+    end;
+    return e.post(fdConst(s,target),rel);
+end;
+
+{ Boolean composition via small extensional constraints, so aliases and
+  non-Boolean domain values are handled exactly, in every direction. }
+function fdBoolNot(s : FDStore, a,z : FDInt)->boolean;
+begin
+    return fdTable(s,FDVars(a,FDVars(z,NIL)),
+                   FDRows(FDValue(0,FDValue(1,NIL)),
+                   FDRows(FDValue(1,FDValue(0,NIL)),NIL)));
+end;
+
+function fdBoolBinary(s : FDStore, a,b,z : FDInt, op : integer)->boolean;
+var i,j,k : integer;
+    rows : FDRows;
+begin
+    if op < 0 | op > 4 then return false;
+    for i := 0 to 1 do
+        for j := 0 to 1 do begin
+            k := 0;
+            if op = 0 then begin if i = 1 & j = 1 then k := 1; end
+            else if op = 1 then begin if i = 1 | j = 1 then k := 1; end
+            else if op = 2 then begin if i <> j then k := 1; end
+            else if op = 3 then begin if i = 0 | j = 1 then k := 1; end
+            else if i = j then k := 1;
+            rows := FDRows(FDValue(i,FDValue(j,FDValue(k,NIL))),rows);
+        end;
+    return fdTable(s,FDVars(a,FDVars(b,FDVars(z,NIL))),rows);
+end;
+
+function fdBoolAnd(s : FDStore, a,b,z : FDInt)->boolean;
+begin return fdBoolBinary(s,a,b,z,0); end;
+function fdBoolOr(s : FDStore, a,b,z : FDInt)->boolean;
+begin return fdBoolBinary(s,a,b,z,1); end;
+function fdBoolXor(s : FDStore, a,b,z : FDInt)->boolean;
+begin return fdBoolBinary(s,a,b,z,2); end;
+function fdBoolImplies(s : FDStore, a,b,z : FDInt)->boolean;
+begin return fdBoolBinary(s,a,b,z,3); end;
+function fdBoolEquiv(s : FDStore, a,b,z : FDInt)->boolean;
+begin return fdBoolBinary(s,a,b,z,4); end;

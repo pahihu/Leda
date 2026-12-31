@@ -1,0 +1,87 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-search.led";
+
+var s,t : FDStore;
+    a,b,c,d,e,z : FDInt;
+    vars : FDVars;
+    tasks : FDTask;
+    n,m,best : integer;
+begin
+    s := newFDStore(); a := fdInt(s,-1,2); b := fdInt(s,0,1); c := fdInt(s,0,1);
+    d := fdInt(s,0,1); e := fdInt(s,0,1); z := fdInt(s,0,1);
+    if fdBoolAnd(s,a,b,c) & fdBoolNot(s,c,d) & fdBoolImplies(s,d,e,z) &
+       fdBind(z,0) then print("boolean " + c.value() + " " + d.value() + " " + e.value() + "\n");
+    if fdBoolXor(s,b,b,z) & fdBoolEquiv(s,a,b,c) then begin
+        n := 0;
+        for fdLabel(s,FDVars(a,FDVars(b,FDVars(c,NIL))),true,false) do
+            n := n+1;
+        print("boolean solutions " + n + "\n");
+    end;
+    s := newFDStore(); a := fdInt(s,0,2); b := fdInt(s,0,2); z := fdInt(s,0,1);
+    if fdBoolOr(s,a,b,z) & fdBind(z,0) then
+        print("or false " + a.value() + " " + b.value() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,0); b := fdInt(s,-2,4);
+    if fdNoOverlap(s,a,3,b,2) then print("no overlap " + b.asString() + "\n");
+    if fdBind(b,1) then print("unexpected overlap\n");
+    print("restored " + b.asString() + "\n");
+    s := newFDStore(); a := fdInt(s,0,3);
+    if fdNoOverlap(s,a,2,a+1,2) then print("unexpected alias overlap\n");
+    if fdNoOverlap(s,a,2,a+2,2) then print("adjacent alias ok\n");
+    if fdCumulative(s,FDTask(a,0,10,NIL),0) then print("zero task ok\n");
+    if fdCumulative(s,FDTask(a,1,3,NIL),2) then print("unexpected demand\n");
+    if fdCumulative(s,FDTask(a,-1,1,NIL),2) then print("unexpected duration\n");
+    t := newFDStore(); b := fdInt(t,0,3);
+    if fdNoOverlap(s,a,1,b,1) then print("unexpected mixed stores\n");
+    print("alias restored " + a.asString() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,2); b := fdInt(s,0,2); c := fdInt(s,0,2);
+    tasks := FDTask(a,2,1,FDTask(b,2,1,FDTask(c,2,1,NIL)));
+    if fdCumulative(s,tasks,2) then begin
+        n := 0;
+        for fdLabel(s,FDVars(a,FDVars(b,FDVars(c,NIL))),true,false) do n := n+1;
+        print("cumulative solutions " + n + "\n");
+    end;
+
+    s := newFDStore(); a := fdInt(s,0,3); b := fdInt(s,0,3); c := fdInt(s,2,5);
+    vars := FDVars(a,FDVars(b,NIL));
+    if fdDisjunctive(s,vars,FDValue(2,FDValue(2,NIL))) &
+       fdExpr(a).shift(2) <= fdExpr(c) & fdExpr(b).shift(2) <= fdExpr(c) then begin
+        best := fdBranchBoundValue(s,vars,c,true);
+        print("minimum makespan " + best + "\n");
+        print("probe restored " + a.asString() + " : " + b.asString() + " : " + c.asString() + "\n");
+        n := 0;
+        for fdBranchBound(s,vars,c,true) do begin
+            n := n+1; print("schedule " + a.value() + " " + b.value() + " " + c.value() + "\n");
+        end;
+        print("optimal schedules " + n + "\n");
+        best := fdBranchBoundValue(s,vars,c,false);
+        print("maximum makespan " + best + "\n");
+    end;
+
+    s := newFDStore(); a := fdInt(s,0,2); c := fdInt(s,0,10);
+    if fdExpr(c)+fdExpr(a)*3 = fdConst(s,10) then begin
+        best := fdBranchBoundValue(s,FDVars(a,NIL),c,true);
+        print("improving incumbent " + best + " restored " + a.size() + " " + c.size() + "\n");
+    end;
+    s := newFDStore(); a := fdInt(s,0,1); b := fdInt(s,0,1); c := fdInt(s,0,1);
+    if a <> b & b <> c & c <> a then begin
+        best := fdBranchBoundValue(s,FDVars(a,FDVars(b,NIL)),c,true);
+        if ~defined(best) then print("infeasible search restored " + a.size() + " " + b.size() + " " + c.size() + "\n");
+    end;
+
+    n := 1; while n > 0 do n := n*2; m := n-1;
+    s := newFDStore(); a := fdFromValues(s,FDValue(m,FDValue(m-1,NIL)));
+    if fdCumulative(s,FDTask(a,1,1,NIL),1) then
+        if a.value() = m-1 then print("end overflow pruned\n");
+    s := newFDStore(); a := fdFromValues(s,FDValue(m,FDValue(0,NIL)));
+    best := fdBranchBoundValue(s,NIL,a+1,true);
+    if best = n then print("minimum shifted wrap ok\n");
+    best := fdBranchBoundValue(s,NIL,a+1,false);
+    if best = 1 then print("maximum shifted wrap ok\n");
+    print("objective domain size " + a.size() + "\n");
+end;

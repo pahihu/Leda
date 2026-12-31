@@ -1,0 +1,25 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-search.led";
+var s : FDStore;
+    a,b,c,t : FDInt;
+    vars : FDVars;
+    count : integer;
+begin
+    s := newFDStore();
+    a := fdInt(s,0,2); b := fdInt(s,0,2); c := fdInt(s,2,4); t := fdInt(s,0,1);
+    vars := FDVars(a,FDVars(b,FDVars(t,NIL)));
+    count := 0;
+    for fdNoOverlap(s,a,2,b,2) &
+        fdExpr(a).shift(2) <= fdExpr(c) & fdExpr(b).shift(2) <= fdExpr(c) &
+        fdExpr(a).reify(fdExpr(b),-2,t) & fdBranchBound(s,vars,c,true) do begin
+        count := count+1;
+        print("" + a.value() + " " + b.value() + " " + c.value() + " " + t.value() + "\n");
+    end;
+    print("solutions " + count + "\n");
+    print("restored " + a.size() + " " + b.size() + " " + c.size() + " " + t.size() + "\n");
+    if defined(s.hooks) then print("unexpected residual hooks\n");
+end;

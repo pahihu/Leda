@@ -1,0 +1,57 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+var s,t : FDStore;
+    a,b,c,z : FDInt;
+    x,y : FDExpr;
+    n,m,i : integer;
+    vars : FDVars;
+    coeff : FDValue;
+begin
+    s := newFDStore(); a := fdInt(s,0,20); b := fdInt(s,0,20);
+    x := fdExpr(a); y := fdExpr(b);
+    if x*2+y*3 = fdConst(s,12) then begin
+        print("bounds " + a.asString() + " : " + b.asString() + "\n");
+        n := 0;
+        for fdLabel(s,FDVars(a,FDVars(b,NIL)),true,false) do begin
+            n := n+1; print("" + a.value() + " " + b.value() + "\n");
+        end;
+        print("solutions " + n + "\n");
+    end;
+    s := newFDStore(); a := fdInt(s,-4,4); b := fdInt(s,-4,4);
+    x := fdExpr(a); y := fdExpr(b);
+    if x-x+fdExpr(a+2) = fdConst(s,3) then print("alias " + a.value() + "\n");
+    if y*2 <= fdConst(s,-3) then print("negative " + b.asString() + "\n");
+    if x < fdConst(s,0) then print("unexpected comparison\n");
+    print("restored " + a.value() + "\n");
+    t := newFDStore(); c := fdInt(t,0,2);
+    if x+fdExpr(c) = fdConst(s,1) then print("unexpected cross store\n");
+    s := newFDStore(); a := fdInt(s,0,9); b := fdInt(s,0,9); c := fdInt(s,-1,2);
+    x := fdExpr(a); y := fdExpr(b);
+    if x.reify(y,-2,c) & fdBind(c,1) & fdBind(b,2) then
+        print("reified " + a.asString() + "\n");
+    s := newFDStore(); a := fdInt(s,0,2); x := fdExpr(a);
+    if x.reify(fdConst(s,1),0,a) then print("truth alias " + a.asString() + "\n");
+    { Build the native signed minimum without a word-width-specific literal. }
+    n := 1;
+    while n > 0 do n := n*2;
+    m := n-1;
+    if defined(fdCheckedAdd(m,1)) | defined(fdCheckedMul(n,-1)) then print("unexpected overflow\n");
+    s := newFDStore(); a := fdFromValues(s,FDValue(m,FDValue(0,NIL)));
+    x := fdExpr(a);
+    if x.shift(1) < fdConst(s,0) then
+        if a.value() = m then print("wrapped ordering ok\n");
+    s := newFDStore(); a := fdInt(s,0,2); b := fdInt(s,0,2);
+    if fdScalarBounds(s,FDVars(a,FDVars(b,NIL)),FDValue(1,FDValue(2,NIL)),0,3) then
+        print("scalar bounds " + a.asString() + " : " + b.asString() + "\n");
+    s := newFDStore();
+    for i := 1 to 12 do begin
+        vars := FDVars(fdInt(s,0,100),vars); coeff := FDValue(1,coeff);
+    end;
+    if fdScalarBounds(s,vars,coeff,0,3) then begin
+        n := 0;
+        while defined(vars) do begin n := n+vars.item.size(); vars := vars.next; end;
+        print("large scalar total domains " + n + "\n");
+    end;
+end;

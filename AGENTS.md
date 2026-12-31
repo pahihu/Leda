@@ -1,5 +1,14 @@
 # Leda development guide
 
+## Development workflow
+
+- When continuing a development roadmap, implement a batch of several
+  compatible steps (normally two to four) before returning a patch. Do not
+  stop for intermediate approval between steps unless a genuine blocker
+  or a decision requiring the maintainer arises. Test the steps together,
+  update the documentation and supply a single `git format-patch` series
+  against the current upstream branch. Do not push without authorization.
+
 ## Build and verification
 
 - Work with the repository's existing C99 frontend and build system. The
