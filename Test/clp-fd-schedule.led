@@ -20,26 +20,13 @@ end;
 { Find the extreme feasible start times; affine views can wrap, so scan
   the base domain when the cell is not fixed. }
 function fdTaskRange(t : FDTask, fixed : FDCell, base : integer)->FDInterval;
-var d : FDValue;
-    start,finish,low,high : integer;
+var d : FDDomain;
+    m : integer;
 begin
-    if defined(fixed) & t.start.cell == fixed then begin
-        start := base+t.start.offset;
-        if ~defined(fdCheckedAdd(start,t.duration)) then return NIL;
-        return FDInterval(start,start);
-    end;
-    d := t.start.cell.domain;
-    while defined(d) do begin
-        start := d.number+t.start.offset;
-        finish := fdCheckedAdd(start,t.duration);
-        if defined(finish) then begin
-            if ~defined(low) | start < low then low := start;
-            if ~defined(high) | start > high then high := start;
-        end;
-        d := d.next;
-    end;
-    if ~defined(low) then return NIL;
-    return FDInterval(low,high);
+    m := fdDomainMinWord();
+    d := fdDomainRestrict(fdActualRanges(t.start,fixed,base),0,m,m-1-t.duration);
+    if ~defined(d) then return NIL;
+    return FDInterval(d.low,fdDomainHigh(d));
 end;
 
 { Energetic reasoning over windows bounded by feasible earliest
@@ -674,19 +661,13 @@ end;
   a representable endpoint, even though no energy is reserved. }
 function fdScheduleRestrictStart(start : FDInt, low,high : integer,
                                  var changed : boolean)->boolean;
-var d,out : FDValue;
-    v : integer;
-    same : boolean;
+var d : FDDomain;
 begin
-    d := start.cell.domain; same := true;
-    while defined(d) do begin
-        v := d.number+start.offset;
-        if low <= v & v <= high then out := FDValue(d.number,out)
-        else same := false;
-        d := d.next;
+    d := fdDomainRestrict(start.cell.domain,start.offset,low,high);
+    if ~defined(d) then return false;
+    if ~cfunction Leda_object_equals(d,start.cell.domain)->boolean then begin
+        start.cell.domain <- d; changed := true;
     end;
-    if ~defined(out) then return false;
-    if ~same then begin start.cell.domain <- fdReverse(out); changed := true; end;
     return true;
 end;
 
@@ -835,8 +816,8 @@ end;
 function fdSchedulePass(tasks : FDTask, capacity : integer, vars : FDVars,
                         var changed : boolean)->boolean;
 var p : FDVars;
-    d,out : FDValue;
-    same,commonChanged,large : boolean;
+    d,out : FDDomain;
+    commonChanged,large : boolean;
     cache,q : FDTaskRangeCache;
     profile : FDTimeProfile;
 begin
@@ -845,22 +826,17 @@ begin
     if commonChanged then begin changed := true; cache := fdScheduleCache(tasks); end;
     p := vars;
     while defined(p) do begin
-        d := p.item.cell.domain; out := NIL; same := true;
-        large := fdTupleSize(d) > 64;
+        d := p.item.cell.domain; large := fdDomainSize(d) > 64;
         if large then begin
             profile := fdScheduleLargeProfile(cache,capacity);
             if ~defined(profile) then return false;
         end;
-        while defined(d) do begin
-            if (large & fdScheduleProfilePossible(cache,capacity,p.item.cell,d.number,profile)) |
-               (~large & fdCachedSchedulePossible(cache,capacity,p.item.cell,d.number)) then
-                out := FDValue(d.number,out)
-            else same := false;
-            d := d.next;
-        end;
+        out := fdDomainFilter(d,function(n:integer)->boolean;
+            begin return (large & fdScheduleProfilePossible(cache,capacity,p.item.cell,n,profile)) |
+                         (~large & fdCachedSchedulePossible(cache,capacity,p.item.cell,n)); end);
         if ~defined(out) then return false;
-        if ~same then begin
-            p.item.cell.domain <- fdReverse(out); changed := true;
+        if ~cfunction Leda_object_equals(out,d)->boolean then begin
+            p.item.cell.domain <- out; changed := true;
             q := cache;
             while defined(q) do begin
                 if q.task.start.cell == p.item.cell then
@@ -934,17 +910,11 @@ begin
 end;
 
 function fdScheduleMin(x : FDInt, fixed : FDCell, base : integer)->integer;
-var d : FDValue;
-    n,low : integer;
+var d : FDDomain;
 begin
-    d := fdActualDomain(x,fixed,base);
-    while defined(d) do begin
-        n := d.number;
-        if n >= 0 then
-            if ~defined(low) | n < low then low := n;
-        d := d.next;
-    end;
-    return low;
+    d := fdDomainRestrict(fdActualRanges(x,fixed,base),0,0,fdDomainMinWord()-1);
+    if ~defined(d) then return NIL;
+    return d.low;
 end;
 
 { Resource activities add an optional explicit end variable. A NIL
@@ -960,16 +930,11 @@ var start : FDInt;
 end;
 
 function fdScheduleMax(x : FDInt, fixed : FDCell, base : integer)->integer;
-var d : FDValue;
-    high : integer;
+var d : FDDomain;
 begin
-    d := fdActualDomain(x,fixed,base);
-    while defined(d) do begin
-        if d.number >= 0 then
-            if ~defined(high) | d.number > high then high := d.number;
-        d := d.next;
-    end;
-    return high;
+    d := fdDomainRestrict(fdActualRanges(x,fixed,base),0,0,fdDomainMinWord()-1);
+    if ~defined(d) then return NIL;
+    return fdDomainHigh(d);
 end;
 
 function fdResourceVars(t : FDResourceTask, capacity : FDInt)->FDVars;
@@ -992,7 +957,7 @@ begin
         if b.base = raw then return choices;
         return NIL;
     end;
-    if ~fdContains(x.cell.domain,raw) then return NIL;
+    if ~fdDomainContains(x.cell.domain,raw) then return NIL;
     return FDChoice(x.cell,raw,choices);
 end;
 
@@ -1001,7 +966,7 @@ var b : FDChoice;
 begin
     b := fdLookup(choices,x.cell);
     if defined(b) then return FDValue(b.base,NIL);
-    return x.cell.domain;
+    return fdDomainValues(x.cell.domain);
 end;
 
 { Given duration/start/end/presence bindings, choose the minimum legal
@@ -1336,33 +1301,28 @@ end;
 function fdResourcePass(tasks : FDResourceTask, capacity : FDInt, vars : FDVars,
                         var changed : boolean)->boolean;
 var cache,q : FDResourceCache;
-    d,out : FDValue;
+    d,out : FDDomain;
     profile : FDTimeProfile;
     cap : integer;
-    same,commonChanged,large : boolean;
+    commonChanged,large : boolean;
 begin
     cache := fdResourceCache(tasks,capacity); commonChanged := false;
     if ~fdResourceCommon(cache,capacity,commonChanged) then return false;
     if commonChanged then begin changed := true; cache := fdResourceCache(tasks,capacity); end;
     while defined(vars) do begin
-        d := vars.item.cell.domain; out := NIL; same := true;
-        large := fdTupleSize(d) > 64;
+        d := vars.item.cell.domain; large := fdDomainSize(d) > 64;
         if large then begin
             cap := fdScheduleMax(capacity,NIL,0);
             if ~defined(cap) then return false;
             profile := fdResourceLargeProfile(cache,cap);
             if ~defined(profile) then return false;
         end;
-        while defined(d) do begin
-            if (large & fdResourceProfilePossible(cache,capacity,vars.item.cell,d.number,cap,profile)) |
-               (~large & fdCachedResourcePossible(cache,capacity,vars.item.cell,d.number)) then
-                out := FDValue(d.number,out)
-            else same := false;
-            d := d.next;
-        end;
+        out := fdDomainFilter(d,function(n:integer)->boolean;
+            begin return (large & fdResourceProfilePossible(cache,capacity,vars.item.cell,n,cap,profile)) |
+                         (~large & fdCachedResourcePossible(cache,capacity,vars.item.cell,n)); end);
         if ~defined(out) then return false;
-        if ~same then begin
-            vars.item.cell.domain <- fdReverse(out); changed := true;
+        if ~cfunction Leda_object_equals(out,d)->boolean then begin
+            vars.item.cell.domain <- out; changed := true;
             q := cache;
             while defined(q) do begin
                 if fdResourceAffected(q.task,capacity,vars.item.cell) then

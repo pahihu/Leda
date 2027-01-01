@@ -1,0 +1,68 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+include "clp-fd-sequence.led";
+
+var s : FDStore;
+    x,y,z : FDInt;
+    p,q,r,old : FDDomain;
+    m,h,i,j,n,shift,lo,hi : integer;
+    ok : boolean;
+    rows : FDRows;
+    text : string;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    s := newFDStore(); x := fdInt(s,-1000000000,1000000000);
+    old := x.cell.domain;
+    if x.size() = 2000000001 & ~defined(old.next) &
+       x.contains(-1000000000) & x.contains(1000000000) then print("wide run\n");
+    for x.exclude(0) & fdRestrict(x,-5,5) do begin
+        if x.size() = 10 & ~x.contains(0) & defined(x.cell.domain.next) then
+            print("hole and range\n");
+    end;
+    if cfunction Leda_object_equals(old,x.cell.domain)->boolean then print("identity rollback\n");
+    y := fdInt(s,-1000000000,1000000000);
+    if x = y+1 then begin
+        if x.size() = 2000000000 & y.size() = 2000000000 then print("wide equality\n");
+        if x.exclude(5) & ~y.contains(4) then print("shifted hole\n");
+    end;
+    s := newFDStore(); x := fdInt(s,m,h);
+    if x.size() = h & x.contains(m) & x.contains(h) then print("saturated size\n");
+    p := fdDomainShift(x.cell.domain,1);
+    if fdDomainSame(p,x.cell.domain) & ~defined(p.next) then print("full wrap\n");
+    p := fdDomainRange(h-2,h);
+    q := fdDomainShift(p,2);
+    if fdDomainContains(q,h) & fdDomainContains(q,m) & fdDomainContains(q,m+1) &
+       fdDomainSize(q) = 3 & fdDomainSame(p,fdDomainShift(q,-2)) then print("split wrap\n");
+    if fdRestrict(x+1,m,m+1) then
+        if x.size() = 2 & x.contains(h) & x.contains(m) then print("wrapped restriction\n");
+    s := newFDStore(); x := fdFromValues(s,FDValue(8,FDValue(1,FDValue(5,FDValue(1,NIL)))));
+    text := "";
+    for x.selectOrdered(true) do text := text + x.value().asString();
+    print("descending "+text+"\n");
+    s := newFDStore(); x := fdInt(s,-1000000000,1000000000); y := fdInt(s,-1000000000,1000000000);
+    rows := FDRows(FDValue(2,FDValue(4,NIL)),FDRows(FDValue(-7,FDValue(6,NIL)),NIL));
+    if fdTable(s,FDVars(x,FDVars(y,NIL)),rows) then
+        print("wide table "+x.asString()+" : "+y.asString()+"\n");
+    { A small exhaustive membership oracle across the signed boundary. }
+    ok := true;
+    for i := -4 to 4 do begin
+        shift := h+i;
+        p := fdDomainRange(-4,4);
+        q := fdDomainShift(p,shift);
+        r := fdDomainIntersect(p,q,shift);
+        if ~fdDomainSame(p,r) | fdDomainSize(q) <> 9 then ok := false;
+        for j := -6 to 6 do
+            if fdDomainContains(q,j+shift) then begin
+                if j < -4 | j > 4 then ok := false;
+            end else if j >= -4 & j <= 4 then ok := false;
+    end;
+    if ok then print("modular oracle\n");
+    p := fdDomainRange(-1000000000,1000000000);
+    q := fdSequenceDomainPrefix(p,function(value:integer)->boolean;
+        begin return value <= 17; end);
+    if fdDomainSize(q) = 1000000018 & fdDomainHigh(q) = 17 then print("wide prefix\n");
+end;

@@ -36,7 +36,7 @@ def model(names, init, goals, witness):
                      "begin", "s := newFDStore();"] + init + [
         "if " + chain(goals) + ' then begin print("posted\\n");',
         "if " + chain([f"{name}.contains({value})" for name,value in witness] +
-                      [f"({name}.cell.domain <- FDValue({value},NIL))" for name,value in witness] + ["fdPropagate(s)"]) +
+                      [f"({name}.cell.domain <- fdDomainRange({value},{value}))" for name,value in witness] + ["fdPropagate(s)"]) +
         ' then print("witness verified\\n"); end;', "end;"]
 
 

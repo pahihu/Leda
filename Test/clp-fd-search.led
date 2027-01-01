@@ -8,23 +8,21 @@ var best : FDValue;
 end;
 
 function fdBBPrune(objective : FDInt, incumbent : FDIncumbent)->boolean;
-var d,out : FDValue;
-    n : integer;
-    same : boolean;
+var d : FDDomain;
+    m,n : integer;
 begin
     if ~defined(incumbent.best) then return true;
-    d := objective.cell.domain; same := true;
-    while defined(d) do begin
-        n := d.number+objective.offset;
-        if (incumbent.minimize & n < incumbent.best.number) |
-           (~incumbent.minimize & n > incumbent.best.number) then
-            out := FDValue(d.number,out)
-        else same := false;
-        d := d.next;
+    m := fdDomainMinWord(); n := incumbent.best.number;
+    if incumbent.minimize then begin
+        if n = m then return false;
+        d := fdDomainRestrict(objective.cell.domain,objective.offset,m,n-1);
+    end else begin
+        if n = m-1 then return false;
+        d := fdDomainRestrict(objective.cell.domain,objective.offset,n+1,m-1);
     end;
-    if ~defined(out) then return false;
-    if ~same then begin
-        objective.cell.domain <- fdReverse(out);
+    if ~defined(d) then return false;
+    if ~cfunction Leda_object_equals(d,objective.cell.domain)->boolean then begin
+        objective.cell.domain <- d;
         return fdPropagate(objective.store);
     end;
     return true;
@@ -35,7 +33,6 @@ function fdBBSearch(vars : FDVars, objective : FDInt,
 var p : FDVars;
     best : FDInt;
     k,n : integer;
-    d : FDValue;
 begin
     if fdBBPrune(objective,incumbent) then begin end else return false;
     p := vars;
@@ -46,9 +43,7 @@ begin
         p := p.next;
     end;
     if ~defined(best) then return true;
-    d := best.cell.domain;
-    if ~incumbent.minimize then d := fdReverse(d);
-    return best.selectFrom(d) & fdBBSearch(vars,objective,incumbent);
+    return best.selectOrdered(~incumbent.minimize) & fdBBSearch(vars,objective,incumbent);
 end;
 
 { Non-mutating model probe; returns an actual shifted optimum or NIL.

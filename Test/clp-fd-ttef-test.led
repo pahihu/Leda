@@ -15,7 +15,7 @@ var s : FDStore;
     nodes : array[FDInt];
     state : FDCircuitState;
     parent,child : FDCircuitSnapshot;
-    old1,old2 : FDValue;
+    old1,old2 : FDDomain;
 begin
     energy := FDEnergyTask(5,6,1,1,FDEnergyTask(5,8,2,2,
               FDEnergyTask(0,5,1,2,FDEnergyTask(-2,-1,3,1,FDEnergyTask(4,5,1,2,NIL)))));

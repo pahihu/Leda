@@ -419,18 +419,20 @@ end;
 function fdCircuitBuild(vars : FDVars, n : integer, optional : boolean,
                         fixed : FDCell, base : integer)->array[FDValue];
 var arcs : array[FDValue];
-    d,row : FDValue;
+    row : FDValue;
+    d : FDCursor;
     i : integer;
 begin
     if n = 1 then arcs := newArray[FDValue](1,2)
     else arcs := newArray[FDValue](1,n);
     for i := 1 to n do begin
-        d := fdActualDomain(vars.item,fixed,base); row := NIL;
+        row := NIL;
+        d := fdDomainCursor(fdDomainRestrict(fdActualRanges(vars.item,fixed,base),0,1,n));
         while defined(d) do begin
-            if d.number >= 1 & d.number <= n & (optional | n = 1 | d.number <> i) then
-                row := FDValue(d.number,row);
-            d := d.next;
+            if optional | n = 1 | d.number <> i then row := FDValue(d.number,row);
+            d := d.advance();
         end;
+        row := fdReverse(row);
         if ~defined(row) then return NIL;
         arcs.atPut(i,row); vars := vars.next;
     end;
@@ -500,7 +502,7 @@ end;
   its base domain has changed. A candidate fixes all aliased rows.
   SCC snapshots refine only components losing internal arcs. }
 function fdCircuitProbe(vars : FDVars, n : integer, optional : boolean,
-                        common,domains : array[FDValue], seed : FDCircuitCache,
+                        common : array[FDValue], domains : array[FDDomain], seed : FDCircuitCache,
                         fixed : FDCell, base : integer)->boolean;
 var arcs : array[FDValue];
     row,old : FDValue;
@@ -517,7 +519,7 @@ begin
             if ~fdContains(old,value) then return false;
             if defined(old.next) then row := FDValue(value,NIL);
         end else if ~cfunction Leda_object_equals(vars.item.cell.domain,domains.at(i))->boolean then
-            row := fdIntersect(old,vars.item.cell.domain,-vars.item.offset);
+            row := fdValuesInDomain(old,vars.item.cell.domain,-vars.item.offset);
         if ~defined(row) then return false;
         if ~cfunction Leda_object_equals(row,old)->boolean then same := false;
         arcs.atPut(i,row); vars := vars.next;
@@ -533,25 +535,12 @@ end;
   SCC snapshot. An expanded row requires a fresh graph. }
 class FDCircuitSnapshot;
 var arcs : array[FDValue];
-    domains : array[FDValue];
+    domains : array[FDDomain];
     cache : FDCircuitCache;
 end;
 
 class FDCircuitState;
 var snapshot : FDCircuitSnapshot;
-end;
-
-{ Raw FDCell domains are sorted, unlike filtered graph adjacency
-  lists. A merge detects expansion in linear time on wide domains. }
-function fdCircuitSubset(row,old : FDValue)->boolean;
-begin
-    if cfunction Leda_object_equals(row,old)->boolean then return true;
-    while defined(row) do begin
-        while defined(old) & old.number < row.number do old := old.next;
-        if ~defined(old) | old.number <> row.number then return false;
-        row := row.next; old := old.next;
-    end;
-    return true;
 end;
 
 function fdCircuitSnapshotValid(vars : FDVars, n : integer,
@@ -560,7 +549,7 @@ var i : integer;
 begin
     if ~defined(saved) then return false;
     for i := 1 to n do begin
-        if ~fdCircuitSubset(vars.item.cell.domain,saved.domains.at(i)) then return false;
+        if ~fdDomainSubset(vars.item.cell.domain,saved.domains.at(i)) then return false;
         vars := vars.next;
     end;
     return true;
@@ -568,10 +557,12 @@ end;
 
 function fdCircuitPassCached(vars : FDVars, n : integer, optional : boolean,
                               state : FDCircuitState, var changed : boolean)->boolean;
-var arcs,domains : array[FDValue];
+var arcs : array[FDValue];
+    domains : array[FDDomain];
     cache : FDCircuitCache;
     p,unique,q : FDVars;
-    d,row : FDValue;
+    d : FDDomain;
+    row : FDValue;
     i : integer;
     saved : FDCircuitSnapshot;
     same : boolean;
@@ -584,7 +575,7 @@ begin
         for i := 1 to n do begin
             row := saved.arcs.at(i);
             if ~cfunction Leda_object_equals(p.item.cell.domain,saved.domains.at(i))->boolean then
-                row := fdIntersect(row,p.item.cell.domain,-p.item.offset);
+                row := fdValuesInDomain(row,p.item.cell.domain,-p.item.offset);
             if ~defined(row) then return false;
             if ~cfunction Leda_object_equals(row,saved.arcs.at(i))->boolean then same := false;
             arcs.atPut(i,row); p := p.next;
@@ -592,8 +583,8 @@ begin
     end else arcs := fdCircuitBuild(vars,n,optional,NIL,0);
     if ~same then
         if ~fdCircuitFilterCached(arcs,n,optional,cache) then return false;
-    if n = 1 then domains := newArray[FDValue](1,2)
-    else domains := newArray[FDValue](1,n);
+    if n = 1 then domains := newArray[FDDomain](1,2)
+    else domains := newArray[FDDomain](1,n);
     p := vars;
     { Capture pre-intersection domains for every occurrence, including
       aliases changed by a preceding row. }
@@ -602,9 +593,9 @@ begin
     end;
     p := vars;
     for i := 1 to n do begin
-        d := fdIntersect(p.item.cell.domain,arcs.at(i),p.item.offset);
+        d := fdDomainIntersect(p.item.cell.domain,fdDomainPack(fdSortValues(arcs.at(i))),p.item.offset);
         if ~defined(d) then return false;
-        if ~cfunction Leda_object_equals(d,p.item.cell.domain)->boolean then begin
+        if ~fdDomainSame(d,p.item.cell.domain) then begin
             p.item.cell.domain <- d; changed := true;
         end;
         q := unique;
@@ -685,6 +676,20 @@ begin
     return out;
 end;
 
+function fdDFADomainStep(states : FDValue, symbols : FDDomain,
+                         transitions : FDTransition)->FDValue;
+var out : FDValue;
+begin
+    while defined(transitions) do begin
+        if fdContains(states,transitions.source) &
+           fdDomainContains(symbols,transitions.symbol) &
+           ~fdContains(out,transitions.target) then
+            out := FDValue(transitions.target,out);
+        transitions := transitions.next;
+    end;
+    return out;
+end;
+
 { Candidate feasibility helper retained for callers needing a single
   reachability probe. fdRegular now uses the shared two-pass filter. }
 function fdDFAPossible(vars : FDVars, initial : integer, finals : FDValue,
@@ -693,7 +698,7 @@ var states : FDValue;
 begin
     states := FDValue(initial,NIL);
     while defined(vars) do begin
-        states := fdDFAStep(states,fdActualDomain(vars.item,fixed,base),transitions);
+        states := fdDFADomainStep(states,fdActualRanges(vars.item,fixed,base),transitions);
         if ~defined(states) then return false;
         vars := vars.next;
     end;
@@ -716,13 +721,14 @@ end;
 function fdDFAPass(vars : FDVars, initial : integer, finals : FDValue,
                    transitions : FDTransition, var changed : boolean)->boolean;
 var frames : FDDFAFrame;
-    states,suffix,previous,symbols,allowed,d : FDValue;
+    states,suffix,previous,allowed : FDValue;
+    d : FDDomain;
     edge : FDTransition;
 begin
     states := FDValue(initial,NIL);
     while defined(vars) do begin
         frames := FDDFAFrame(vars.item,states,frames);
-        states := fdDFAStep(states,fdActualDomain(vars.item,NIL,0),transitions);
+        states := fdDFADomainStep(states,fdActualRanges(vars.item,NIL,0),transitions);
         if ~defined(states) then return false;
         vars := vars.next;
     end;
@@ -733,10 +739,10 @@ begin
     if ~defined(suffix) then return false;
     while defined(frames) do begin
         previous := NIL; allowed := NIL;
-        symbols := fdActualDomain(frames.item,NIL,0); edge := transitions;
+        edge := transitions;
         while defined(edge) do begin
             if fdContains(frames.prefix,edge.source) &
-               fdContains(symbols,edge.symbol) &
+               frames.item.contains(edge.symbol) &
                fdContains(suffix,edge.target) then begin
                 if ~fdContains(previous,edge.source) then previous := FDValue(edge.source,previous);
                 if ~fdContains(allowed,edge.symbol) then allowed := FDValue(edge.symbol,allowed);
@@ -744,9 +750,9 @@ begin
             edge := edge.next;
         end;
         if ~defined(previous) then return false;
-        d := fdIntersect(frames.item.cell.domain,allowed,frames.item.offset);
+        d := fdDomainIntersect(frames.item.cell.domain,fdDomainPack(fdSortValues(allowed)),frames.item.offset);
         if ~defined(d) then return false;
-        if ~cfunction Leda_object_equals(d,frames.item.cell.domain)->boolean then begin
+        if ~fdDomainSame(d,frames.item.cell.domain) then begin
             frames.item.cell.domain <- d; changed := true;
         end;
         suffix := previous; frames := frames.next;

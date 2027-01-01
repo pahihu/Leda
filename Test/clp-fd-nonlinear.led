@@ -79,18 +79,18 @@ function fdNLSupport(vars : FDVars, bindings : FDChoice, values : FDValue,
                      possible : function(FDChoice)->boolean,
                      accept : function(FDValue)->boolean)->boolean;
 var b : FDChoice;
-    d : FDValue;
+    d : FDCursor;
 begin
     if ~defined(vars) then return accept(fdReverse(values));
     if ~possible(bindings) then return false;
     b := fdLookup(bindings,vars.item.cell);
     if defined(b) then
         return fdNLSupport(vars.next,bindings,FDValue(b.base,values),possible,accept);
-    d := vars.item.cell.domain;
+    d := fdDomainCursor(vars.item.cell.domain);
     while defined(d) do begin
         if fdNLSupport(vars.next,FDChoice(vars.item.cell,d.number,bindings),
                        FDValue(d.number,values),possible,accept) then return true;
-        d := d.next;
+        d := d.advance();
     end;
     return false;
 end;
@@ -133,7 +133,7 @@ var store : FDStore;
 
     function bounds(bindings : FDChoice)->FDInterval;
     var b : FDChoice;
-        d : FDValue;
+        d : FDDomain;
         v,low,high : integer;
     begin
         if op = 0 then return FDInterval(number,number);
@@ -142,16 +142,9 @@ var store : FDStore;
             if defined(b) then begin
                 v := b.base+number; return FDInterval(v,v);
             end;
-            d := cell.domain;
-            { An affine offset can wrap: scan actual signed values. }
-            while defined(d) do begin
-                v := d.number+number;
-                if ~defined(low) | v < low then low := v;
-                if ~defined(high) | v > high then high := v;
-                d := d.next;
-            end;
-            if ~defined(low) then return NIL;
-            return FDInterval(low,high);
+            d := fdDomainShift(cell.domain,number);
+            if ~defined(d) then return NIL;
+            return FDInterval(d.low,fdDomainHigh(d));
         end;
         return fdNLInterval(op,left.bounds(bindings),right.bounds(bindings),
                             left == right);

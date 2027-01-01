@@ -78,17 +78,15 @@ end;
 
 function fdLinRange(p : FDLinTerm, bias : integer, skip : FDCell)->FDInterval;
 var low,high,a,b,t : integer;
-    d,last : FDValue;
+    d : FDDomain;
 begin
     low := bias; high := bias;
     while defined(p) do begin
         if ~(p.cell == skip) then begin
             d := p.cell.domain;
             if ~defined(d) then return NIL;
-            last := d;
-            while defined(last.next) do last := last.next;
-            a := fdCheckedMul(d.number,p.coefficient);
-            b := fdCheckedMul(last.number,p.coefficient);
+            a := fdCheckedMul(d.low,p.coefficient);
+            b := fdCheckedMul(fdDomainHigh(d),p.coefficient);
             if ~defined(a) | ~defined(b) then return NIL;
             if a > b then begin t := a; a := b; b := t; end;
             low := fdCheckedAdd(low,a); high := fdCheckedAdd(high,b);
@@ -187,9 +185,8 @@ function fdLinPass(vars : FDVars, left,right : FDLinTerm, lb,rb,rel : integer,
                    truth : FDInt, var changed : boolean)->boolean;
 var p : FDVars;
     a,b,la,ra : FDInterval;
-    d,out : FDValue;
+    d,out : FDDomain;
     k,l : integer;
-    same : boolean;
 begin
     a := fdLinRange(left,lb,NIL); b := fdLinRange(right,rb,NIL);
     if ~defined(a) | ~defined(b) then
@@ -200,17 +197,13 @@ begin
         la := fdLinRange(left,lb,p.item.cell);
         ra := fdLinRange(right,rb,p.item.cell);
         k := fdLinCoeff(left,p.item.cell); l := fdLinCoeff(right,p.item.cell);
-        d := p.item.cell.domain; out := NIL; same := true;
-        while defined(d) do begin
-            a := fdLinExtend(la,k,d.number); b := fdLinExtend(ra,l,d.number);
-            if fdLinPossible(a,b,rel,truth,p.item.cell,d.number) then
-                out := FDValue(d.number,out)
-            else same := false;
-            d := d.next;
-        end;
+        d := p.item.cell.domain;
+        out := fdDomainFilter(d,function(n:integer)->boolean;
+            begin return fdLinPossible(fdLinExtend(la,k,n),fdLinExtend(ra,l,n),
+                                       rel,truth,p.item.cell,n); end);
         if ~defined(out) then return false;
-        if ~same then begin
-            p.item.cell.domain <- fdReverse(out); changed := true;
+        if ~cfunction Leda_object_equals(out,d)->boolean then begin
+            p.item.cell.domain <- out; changed := true;
         end;
         p := p.next;
     end;

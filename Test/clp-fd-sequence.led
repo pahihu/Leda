@@ -94,7 +94,7 @@ var arcs : array[FDValue];
     i,j,delay : integer;
     ok : boolean;
 begin
-    if n = 1 then return fdContains(fdActualDomain(successors.item,fixed,base),1);
+    if n = 1 then return fdActualContains(successors.item,fixed,base,1);
     arcs := fdCircuitBuild(successors,n,false,fixed,base);
     if ~defined(arcs) then return false;
     if defined(fixed) then choices := FDChoice(fixed,base,NIL);
@@ -136,7 +136,7 @@ begin
         s.hooks <- FDHook(function(var changed:boolean)->boolean;
             begin return fdCandidatePass(successors,
                 function(fixed:FDCell,base:integer)->boolean;
-                begin return fdContains(fdActualDomain(successors.item,fixed,base),1); end,
+                begin return fdActualContains(successors.item,fixed,base,1); end,
                 changed); end,s.hooks);
         return fdPropagate(s);
     end;
@@ -303,9 +303,9 @@ end;
   so base-domain endpoints are not necessarily view endpoints. }
 function fdSetupExtreme(x : FDInt, choices : FDChoice,
                         least,nonnegative : boolean)->integer;
-var d : FDValue;
+var d : FDDomain;
     b : FDChoice;
-    v,best : integer;
+    v : integer;
 begin
     b := fdLookup(choices,x.cell);
     if defined(b) then begin
@@ -313,16 +313,11 @@ begin
         if nonnegative & v < 0 then return NIL;
         return v;
     end;
-    d := x.cell.domain;
-    while defined(d) do begin
-        v := d.number+x.offset;
-        if ~nonnegative | v >= 0 then begin
-            if ~defined(best) then best := v
-            else if (least & v < best) | (~least & v > best) then best := v;
-        end;
-        d := d.next;
-    end;
-    return best;
+    d := fdDomainShift(x.cell.domain,x.offset);
+    if nonnegative then d := fdDomainRestrict(d,0,0,fdDomainMinWord()-1);
+    if ~defined(d) then return NIL;
+    if least then return d.low;
+    return fdDomainHigh(d);
 end;
 
 { For an independent time inequality, choose the minimum left start,
@@ -352,7 +347,7 @@ end;
 function fdSetupTimeSearch(fields : FDVars, left,duration,delay,right : FDInt,
                            choices : FDChoice)->boolean;
 var p : FDVars;
-    raw : FDValue;
+    raw : FDCursor;
     b : FDChoice;
 begin
     if ~defined(fields) then return fdSetupTimeExtrema(left,duration,delay,right,choices);
@@ -360,11 +355,11 @@ begin
         p := fields.next;
         while defined(p) & ~(p.item.cell == fields.item.cell) do p := p.next;
         if defined(p) then begin
-            raw := fields.item.cell.domain;
+            raw := fdDomainCursor(fields.item.cell.domain);
             while defined(raw) do begin
                 b := FDChoice(fields.item.cell,raw.number,choices);
                 if fdSetupTimeSearch(fields.next,left,duration,delay,right,b) then return true;
-                raw := raw.next;
+                raw := raw.advance();
             end;
             return false;
         end;
@@ -391,7 +386,7 @@ end;
   an unchanged arc graph can be shared even after a time-domain cut. }
 class FDSequenceDomains;
 var cell : FDCell;
-    domain : FDValue;
+    domain : FDDomain;
     next : FDSequenceDomains;
 end;
 
@@ -425,7 +420,7 @@ begin
     if ~defined(saved) then return false;
     p := saved.domains;
     while defined(p) do begin
-        if ~fdCircuitSubset(p.cell.domain,p.domain) then return false;
+        if ~fdDomainSubset(p.cell.domain,p.domain) then return false;
         p := p.next;
     end;
     return true;
@@ -523,7 +518,7 @@ begin
     if ~defined(arcs) then return NIL;
     if n = 1 then begin
         if fresh | fdSequenceTouched(successors.item,dirty) then
-            if ~fdContains(fdActualDomain(successors.item,fixed,base),1) then return NIL;
+            if ~fdActualContains(successors.item,fixed,base,1) then return NIL;
         if fresh then return FDSequenceGraph(arcs,NIL);
         return seed;
     end;
@@ -672,6 +667,32 @@ begin
     return fdReverse(out);
 end;
 
+{ The monotone predicate holds on an initial segment of the actual
+  sorted domain. Probe run endpoints, then binary-search only within
+  the first partially supported run (never probe a hole). }
+function fdSequenceDomainPrefix(p : FDDomain, possible : function(integer)->boolean)->FDDomain;
+var a,out : FDDomain;
+    lo,hi,mid : integer;
+begin
+    if possible(fdDomainHigh(p)) then return p;
+    a := p;
+    while defined(a) do begin
+        if ~possible(a.low) then return fdDomainReverse(out);
+        if possible(a.high) then out := fdDomainPush(out,a.low,a.high)
+        else begin
+            lo := a.low; hi := a.high;
+            while lo+1 < hi do begin
+                if lo < 0 & hi >= 0 then mid := (lo+hi)/2
+                else mid := lo+(hi-lo)/2;
+                if possible(mid) then lo := mid else hi := mid;
+            end;
+            return fdDomainReverse(fdDomainPush(out,a.low,lo));
+        end;
+        a := a.next;
+    end;
+    return p;
+end;
+
 { Capture the domains before probing. The graph and matching are
   never mutated by sibling probes; only a successful common snapshot
   is published on the ordinary trail. Reuse requires every time,
@@ -680,8 +701,7 @@ function fdSequenceVarsPass(vars : FDVars, state : FDSequenceState,
                             graph : function(FDCell,integer,FDSequenceGraph,FDVisit)->FDSequenceGraph,
                             monotone : function(FDCell,integer,integer)->boolean,
                             var changed : boolean)->boolean;
-var d,out,last : FDValue;
-    count : integer;
+var d,out : FDDomain;
     saved : FDSequenceSnapshot;
     common,seed : FDSequenceGraph;
     domains : FDSequenceDomains;
@@ -699,24 +719,16 @@ begin
     while defined(vars) do begin
         d := vars.item.cell.domain;
         if ~defined(d) then return false;
-        if defined(d.next) then begin
+        if ~fdDomainSingleton(d) then begin
             dirty := fdSequenceDirty(domains);
-            last := d; count := 1;
-            while defined(last.next) do begin last := last.next; count := count+1; end;
-            if count >= 64 & defined(monotone) & monotone(vars.item.cell,d.number,last.number) then
-                out := fdSequencePrefix(d,last,count,function(value:integer)->boolean;
+            if fdDomainSize(d) >= 64 & defined(monotone) &
+               monotone(vars.item.cell,d.low,fdDomainHigh(d)) then
+                out := fdSequenceDomainPrefix(d,function(value:integer)->boolean;
                     begin return defined(graph(vars.item.cell,value,common,dirty)); end)
-            else begin
-                out := NIL; same := true;
-                while defined(d) do begin
-                    if defined(graph(vars.item.cell,d.number,common,dirty)) then out := FDValue(d.number,out)
-                    else same := false;
-                    d := d.next;
-                end;
-                if same then out := vars.item.cell.domain else out := fdReverse(out);
-            end;
+            else out := fdDomainFilter(d,function(value:integer)->boolean;
+                    begin return defined(graph(vars.item.cell,value,common,dirty)); end);
             if ~defined(out) then return false;
-            if ~cfunction Leda_object_equals(out,vars.item.cell.domain)->boolean then begin
+            if ~cfunction Leda_object_equals(out,d)->boolean then begin
                 vars.item.cell.domain <- out; changed := true;
             end;
         end;

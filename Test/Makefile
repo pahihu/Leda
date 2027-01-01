@@ -85,6 +85,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-domains.ref clp-domains.log
 	@$(LC) --clp -m 100000 clp-fd-test.led > clp-fd.log
 	@diff --ignore-space-change clp-fd.ref clp-fd.log
+	@$(LC) --clp -s 16000 -m 10000 clp-fd-compressed.led > clp-fd-compressed.log
+	@diff --ignore-space-change clp-fd-compressed.ref clp-fd-compressed.log
 	@$(LC) --clp -m 100000 clp-fd-global-test.led > clp-fd-global.log
 	@diff --ignore-space-change clp-fd-global.ref clp-fd-global.log
 	@$(LC) --clp -m 10000 clp-fd-global-gc.led > clp-fd-global-gc.log
@@ -219,6 +221,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@LEDA_GC_STRESS=1 $(LC) --clp -do -m 1000 clp-search.led > clp-gc.log 2>&1
 	@grep -q '^finished gc$$' clp-gc.log
 	@grep -q '^execution ended normally$$' clp-gc.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 16000 -m 10000 clp-fd-compressed.led > clp-fd-compressed-stress.log
+	@grep -q '^finished gc$$' clp-fd-compressed-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-compressed-stress.log > clp-fd-compressed-stress-result.log
+	@grep -Ev '^$$' clp-fd-compressed.ref > clp-fd-compressed-stress-expected.log
+	@diff --ignore-space-change clp-fd-compressed-stress-expected.log clp-fd-compressed-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 10000 clp-fd-gc.led > clp-fd-stress.log 2>&1
 	@grep -q '^finished gc$$' clp-fd-stress.log
 	@sed -n '/^parse ok, starting execution$$/,$$p' clp-fd-stress.log | grep -E '^(parse ok, starting execution|[123] [123] [123]|solutions |restored |execution ended normally|unexpected)' > clp-fd-stress-result.log
@@ -464,6 +471,11 @@ native-regression:
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 1000 clp-search.led > clp-gc.log
 	grep -q '^finished gc$$' clp-gc.log
 	grep -q '^execution ended normally$$' clp-gc.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -s 16000 -m 10000 clp-fd-compressed.led > clp-fd-compressed-stress.log
+	@grep -q '^finished gc$$' clp-fd-compressed-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-compressed-stress.log > clp-fd-compressed-stress-result.log
+	@grep -Ev '^$$' clp-fd-compressed.ref > clp-fd-compressed-stress-expected.log
+	@diff --ignore-space-change clp-fd-compressed-stress-expected.log clp-fd-compressed-stress-result.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 10000 clp-fd-gc.led > clp-fd-stress.log
 	grep -q '^finished gc$$' clp-fd-stress.log
 	@sed -n '/^parse ok, starting execution$$/,$$p' clp-fd-stress.log | grep -E '^(parse ok, starting execution|[123] [123] [123]|solutions |restored |execution ended normally|unexpected)' > clp-fd-stress-result.log

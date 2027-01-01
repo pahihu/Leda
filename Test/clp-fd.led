@@ -40,8 +40,260 @@ begin
     return FDValue(p.number, rest);
 end;
 
+{ Immutable, sorted, disjoint, nonadjacent inclusive runs. FDValue
+  remains the representation of tuples, graph arcs and explicit lists. }
+class FDDomain;
+var low : integer;
+    high : integer;
+    next : FDDomain;
+end;
+
+function fdDomainMinWord()->integer;
+var n : integer;
+begin
+    n := 1;
+    while n > 0 do n := n*2;
+    return n;
+end;
+
+function fdDomainRange(low,high : integer)->FDDomain;
+begin
+    if low > high then return NIL;
+    return FDDomain(low,high,NIL);
+end;
+
+function fdDomainSame(p,q : FDDomain)->boolean;
+begin
+    while defined(p) & defined(q) do begin
+        if cfunction Leda_object_equals(p,q)->boolean then return true;
+        if p.low <> q.low | p.high <> q.high then return false;
+        p := p.next; q := q.next;
+    end;
+    return ~defined(p) & ~defined(q);
+end;
+
+function fdDomainContains(p : FDDomain, n : integer)->boolean;
+begin
+    while defined(p) do begin
+        if n < p.low then return false;
+        if n <= p.high then return true;
+        p := p.next;
+    end;
+    return false;
+end;
+
+function fdDomainSingleton(p : FDDomain)->boolean;
+begin return defined(p) & p.low = p.high & ~defined(p.next); end;
+
+function fdDomainHigh(p : FDDomain)->integer;
+begin
+    if ~defined(p) then return NIL;
+    while defined(p.next) do p := p.next;
+    return p.high;
+end;
+
+{ Cardinalities exceeding a signed word saturate, rather than wrapping
+  into zero or a negative number and defeating first-fail selection. }
+function fdDomainSize(p : FDDomain)->integer;
+var n,w,m : integer;
+begin
+    n := 0;
+    while defined(p) do begin
+        w := p.high-p.low+1;
+        if w <= 0 | n+w < n then return fdDomainMinWord()-1;
+        { A full native word has modular width zero; very large
+          crossing runs can also have a positive wrapped width only if
+          their true width exceeds the modulus (which is impossible). }
+        n := n+w; p := p.next;
+    end;
+    return n;
+end;
+
+{ Push a run onto a descending list, merging adjacent runs. }
+function fdDomainPush(p : FDDomain, low,high : integer)->FDDomain;
+begin
+    if defined(p) & low > p.high & low-1 = p.high then
+        return FDDomain(p.low,high,p.next);
+    return FDDomain(low,high,p);
+end;
+
+function fdDomainReverse(p : FDDomain)->FDDomain;
+var q : FDDomain;
+begin
+    while defined(p) do begin q := FDDomain(p.low,p.high,q); p := p.next; end;
+    return q;
+end;
+
+{ Input is sorted in increasing signed order, with no duplicates. }
+function fdDomainPack(p : FDValue)->FDDomain;
+var q : FDDomain;
+    low,high : integer;
+begin
+    while defined(p) do begin
+        low := p.number; high := low; p := p.next;
+        while defined(p) & p.number > high & p.number-1 = high do begin
+            high := p.number; p := p.next;
+        end;
+        q := FDDomain(low,high,q);
+    end;
+    return fdDomainReverse(q);
+end;
+
+{ Compatibility adapter for algorithms requiring explicit value lists.
+  Walk intervals backwards; stop before decrementing the signed minimum. }
+function fdDomainValues(p : FDDomain)->FDValue;
+var q : FDValue;
+    n : integer;
+begin
+    p := fdDomainReverse(p);
+    while defined(p) do begin
+        n := p.high;
+        while n > p.low do begin q := FDValue(n,q); n := n-1; end;
+        q := FDValue(p.low,q); p := p.next;
+    end;
+    return q;
+end;
+
+{ A private cursor streams ascending raw values without allocating a
+  value list. It never mutates the immutable run chain. Do not retain
+  or share cursors across search alternatives. }
+class FDCursor;
+var run : FDDomain;
+    number : integer;
+    function advance()->FDCursor;
+    begin
+        if number < run.high then begin number := number+1; return self; end;
+        run := run.next;
+        if ~defined(run) then return NIL;
+        number := run.low; return self;
+    end;
+end;
+
+function fdDomainCursor(p : FDDomain)->FDCursor;
+begin
+    if ~defined(p) then return NIL;
+    return FDCursor(p,p.low);
+end;
+
+{ Modular translation rotates signed order at the native-word boundary.
+  Split a crossing interval, collect the wrapped and unwrapped pieces
+  separately, then merge the two ordered streams. }
+function fdDomainShift(p : FDDomain, shift : integer)->FDDomain;
+var normal,wrapped,first,second : FDDomain;
+    lo,hi,m : integer;
+begin
+    if shift = 0 then return p;
+    m := fdDomainMinWord();
+    while defined(p) do begin
+        lo := p.low+shift; hi := p.high+shift;
+        if lo > hi then begin
+            if shift > 0 then begin
+                normal := fdDomainPush(normal,lo,m-1);
+                wrapped := fdDomainPush(wrapped,m,hi);
+            end else begin
+                wrapped := fdDomainPush(wrapped,lo,m-1);
+                normal := fdDomainPush(normal,m,hi);
+            end;
+        end else if (shift > 0 & lo < p.low) | (shift < 0 & lo > p.low) then
+            wrapped := fdDomainPush(wrapped,lo,hi)
+        else normal := fdDomainPush(normal,lo,hi);
+        p := p.next;
+    end;
+    if shift > 0 then begin first := wrapped; second := normal; end
+    else begin first := normal; second := wrapped; end;
+    second := fdDomainReverse(second);
+    while defined(second) do begin
+        first := fdDomainPush(first,second.low,second.high); second := second.next;
+    end;
+    return fdDomainReverse(first);
+end;
+
+function fdDomainIntersect(p,q : FDDomain, shift : integer)->FDDomain;
+var a,out : FDDomain;
+    lo,hi : integer;
+begin
+    a := p; q := fdDomainShift(q,-shift);
+    while defined(a) & defined(q) do begin
+        lo := a.low; if q.low > lo then lo := q.low;
+        hi := a.high; if q.high < hi then hi := q.high;
+        if lo <= hi then out := fdDomainPush(out,lo,hi);
+        if a.high < q.high then a := a.next else q := q.next;
+    end;
+    out := fdDomainReverse(out);
+    if fdDomainSame(p,out) then return p;
+    return out;
+end;
+
+function fdDomainRemove(p : FDDomain, n : integer)->FDDomain;
+var a,out : FDDomain;
+begin
+    if ~fdDomainContains(p,n) then return p;
+    a := p;
+    while defined(a) do begin
+        if n < a.low | n > a.high then out := FDDomain(a.low,a.high,out)
+        else begin
+            if a.low < n then out := FDDomain(a.low,n-1,out);
+            if n < a.high then out := FDDomain(n+1,a.high,out);
+        end;
+        a := a.next;
+    end;
+    return fdDomainReverse(out);
+end;
+
+{ Exact enumerating filters build compressed output directly. This
+  still performs one predicate call per value, but uses O(runs) retained
+  space and does not expand the input domain. }
+function fdDomainFilter(p : FDDomain, accept : function(integer)->boolean)->FDDomain;
+var a,out : FDDomain;
+    n,lo : integer;
+    done : boolean;
+begin
+    a := p;
+    while defined(a) do begin
+        n := a.low; lo := NIL; done := false;
+        while ~done do begin
+            if accept(n) then begin
+                if ~defined(lo) then lo := n;
+            end else if defined(lo) then begin
+                out := fdDomainPush(out,lo,n-1); lo := NIL;
+            end;
+            if n = a.high then done := true else n := n+1;
+        end;
+        if defined(lo) then out := fdDomainPush(out,lo,a.high);
+        a := a.next;
+    end;
+    out := fdDomainReverse(out);
+    if fdDomainSame(p,out) then return p;
+    return out;
+end;
+
+function fdDomainRestrict(p : FDDomain, offset,low,high : integer)->FDDomain;
+begin return fdDomainIntersect(p,fdDomainRange(low,high),offset); end;
+
+function fdDomainSubset(p,q : FDDomain)->boolean;
+begin
+    if cfunction Leda_object_equals(p,q)->boolean then return true;
+    while defined(p) do begin
+        while defined(q) & q.high < p.low do q := q.next;
+        if ~defined(q) | q.low > p.low | q.high < p.high then return false;
+        p := p.next;
+    end;
+    return true;
+end;
+
+{ Sparse, potentially unordered adjacency lists stay explicit. }
+function fdValuesInDomain(p : FDValue, q : FDDomain, shift : integer)->FDValue;
+var rest : FDValue;
+begin
+    if ~defined(p) then return NIL;
+    rest := fdValuesInDomain(p.next,q,shift);
+    if ~fdDomainContains(q,p.number+shift) then return rest;
+    if cfunction Leda_object_equals(rest,p.next)->boolean then return p;
+    return FDValue(p.number,rest);
+end;
+
 class FDCell;
-var domain : FDValue;
+var domain : FDDomain;
 end;
 
 class FDEdge;
@@ -132,8 +384,8 @@ end;
 function fdPropagate(store : FDStore)->boolean;
 var edge : FDEdge;
     hook : FDHook;
-    a : FDValue;
-    b : FDValue;
+    a : FDDomain;
+    b : FDDomain;
     changed : boolean;
 begin
     changed := true;
@@ -145,14 +397,14 @@ begin
             b := edge.right.domain;
             if ~defined(a) | ~defined(b) then return false;
             if edge.equal then begin
-                a := fdIntersect(a, b, edge.shift);
-                b := fdIntersect(b, a, -edge.shift);
+                a := fdDomainIntersect(a, b, edge.shift);
+                b := fdDomainIntersect(b, a, -edge.shift);
             end else begin
-                if ~defined(a.next) then
-                    b := fdRemove(b, a.number + edge.shift);
+                if fdDomainSingleton(a) then
+                    b := fdDomainRemove(b, a.low + edge.shift);
                 if ~defined(b) then return false;
-                if ~defined(b.next) then
-                    a := fdRemove(a, b.number - edge.shift);
+                if fdDomainSingleton(b) then
+                    a := fdDomainRemove(a, b.low - edge.shift);
             end;
             if ~defined(a) | ~defined(b) then return false;
             if ~cfunction Leda_object_equals(a, edge.left.domain)->boolean then begin
@@ -212,62 +464,66 @@ var store : FDStore;
 
     function exclude(n : integer)->boolean;
     begin
-        cell.domain <- fdRemove(cell.domain, n - offset);
+        cell.domain <- fdDomainRemove(cell.domain, n - offset);
         return defined(cell.domain) & fdPropagate(store);
     end;
 
     function selectFrom(p : FDValue)->boolean;
     begin
         if ~defined(p) then return false;
-        return (cell.domain <- FDValue(p.number, NIL)) & fdPropagate(store)
+        return (cell.domain <- fdDomainRange(p.number,p.number)) & fdPropagate(store)
             | selectFrom(p.next);
     end;
 
+    function selectRun(n,last,step : integer)->boolean;
+    begin
+        return (cell.domain <- fdDomainRange(n,n)) & fdPropagate(store)
+            | (n <> last & selectRun(n+step,last,step));
+    end;
+
+    function selectDomain(p : FDDomain, descending : boolean)->boolean;
+    begin
+        if ~defined(p) then return false;
+        if descending then
+            return selectRun(p.high,p.low,-1) | selectDomain(p.next,true);
+        return selectRun(p.low,p.high,1) | selectDomain(p.next,false);
+    end;
+
+    function selectOrdered(descending : boolean)->boolean;
+    begin
+        if descending then return selectDomain(fdDomainReverse(cell.domain),true);
+        return selectDomain(cell.domain,false);
+    end;
+
     function select()->boolean;
-    begin return selectFrom(cell.domain); end;
+    begin return selectDomain(cell.domain,false); end;
 
     function singleton()->boolean;
-    begin return defined(cell.domain) & ~defined(cell.domain.next); end;
+    begin return fdDomainSingleton(cell.domain); end;
 
     { Use value only after singleton/select succeeds. }
     function value()->integer;
-    begin return cell.domain.number + offset; end;
+    begin return cell.domain.low + offset; end;
 
     function size()->integer;
-    var p : FDValue;
-        n : integer;
-    begin
-        p := cell.domain; n := 0;
-        while defined(p) do begin
-            n := n + 1; p := p.next;
-        end;
-        return n;
-    end;
+    begin return fdDomainSize(cell.domain); end;
 
     function contains(n : integer)->boolean;
-    begin return fdContains(cell.domain, n - offset); end;
+    begin return fdDomainContains(cell.domain, n - offset); end;
 
     function asString()->string;
-    var p : FDValue;
+    var p : FDCursor;
         s : string;
     begin
-        p := cell.domain; s := "";
+        p := fdDomainCursor(cell.domain); s := "";
         while defined(p) do begin
             if s <> "" then s := s + " or ";
             s := s + (p.number + offset).asString();
-            p := p.next;
+            p := p.advance();
         end;
         return s;
     end;
 end;
 
 function fdInt(store : FDStore, low, high : integer)->FDInt;
-var p : FDValue;
-begin
-    while low <= high do begin
-        p := FDValue(high, p);
-        if high = low then return FDInt(store, FDCell(p), 0);
-        high := high - 1;
-    end;
-    return FDInt(store, FDCell(p), 0);
-end;
+begin return FDInt(store,FDCell(fdDomainRange(low,high)),0); end;

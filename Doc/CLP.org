@@ -662,13 +662,12 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   invalidate the snapshot, and backtracking restores the parent.
   Singleton cells are checked by the common graph. A wide (at least
   64 values) raw cell used exclusively in duration/delay views can
-  use a binary search for its supported prefix of the sorted explicit
-  domain, provided every view is nonnegative without signed wrap over
+  use a run-endpoint scan and binary search for its supported prefix of the
+  compressed domain, provided every view is nonnegative without signed wrap over
   the raw range. This preserves holes and cuts the graph-probe count
   to logarithmic; aliases to starts, flags, successors or depot bounds
   and other nonmonotone cases retain per-value support checks.
-  This is not a compressed domain representation. The original
-  constant interfaces remain available for cheaper fixed-time models.
+  The original constant interfaces remain available for cheaper fixed-time models.
 - =fdSequenceCost(s,successors,costs,total)= constrains the sum of
   selected arc costs to an FDInt total independently of travel delays.
   The square FDRows matrix has nonnegative costs and zero diagonal
@@ -957,7 +956,7 @@ python3 clp-tree-check.py ../platforms/linux/opt/lc
 
 These are deliberately small solvers, not a full general CLP(R) or CLP(FD)
 package. The finite-domain implementation uses explicit lists and whole
-graph scans, not compressed ranges, global constraints, or a work queue.
+graph scans, rather than a work queue.
 Local propagation alone need not detect every unsatisfiable constraint
 graph; enumerate the remaining variables to obtain solutions. There is no
 built-in solver, in keeping with the CLEDA paper.
@@ -1720,6 +1719,45 @@ It is a propagation benchmark, not an optimal-solution search.
 The variable-sequence regression additionally checks sparse prefix
 filtering, signed affine wrap fallback, persistent depot SCC seeds,
 time-only graph reuse, expansion invalidation and sibling restoration.
-A general compressed FDCell representation would need changes to
-the core FDValue-based domain API and its global constraints; it
-remains a separate migration.
+* Compressed finite-domain storage
+
+FDCell.domain now holds an immutable canonical =FDDomain= chain of
+inclusive signed integer runs. Adjacent runs are coalesced, empty domains
+are NIL, and a contiguous range (including the full native signed word)
+takes one node. =FDValue= continues to represent ordered tuples,
+explicit user lists, and sparse graph adjacency. =fdFromValues= sorts
+and deduplicates these inputs before packing them. The public FDInt
+methods and constraint posting APIs remain the same; clients directly
+accessing FDCell.domain must use the new range API.
+
+Membership, removal, intersection, restriction, subset checks and
+cardinality operate on runs. Shifted intersection translates domains
+modulo the native word, splitting intervals at signed wraparound; bounds
+are signed, not unsigned. Size saturates at the largest native signed
+integer if the exact count cannot fit. No-op intersections and filters
+return the original domain object. A change replaces the cell's domain
+on the CLEDA trail; circuit and sequence snapshots retain the immutable
+compressed domains and test inclusion before reusing graph state.
+
+Labeling visits runs and values in the original ascending or descending
+raw order without first allocating an explicit list. Table constraints
+project supported rows; circuit construction visits legal vertices and
+DFA reachability checks symbols against ranges. Closed cardinality
+constraints restrict their keys and legal count ranges before probing.
+Linear and nonlinear extrema, nonnegative scheduling extrema and
+start bounds use run endpoints. Exact candidate filters construct
+compressed output directly. Monotone sequence pruning walks run
+endpoints and binary searches the first partially supported run,
+without enumerating the values or probing holes.
+
+Exact support search and matching stream candidate values using a
+private cursor. Some flexible resource and cardinality checks still use
+=fdDomainValues= as an explicit-list adapter; arbitrary user predicates can require
+O(number of values) work. =asString= intentionally retains its full
+enumerated output. This change is not a general interval-consistency
+solver or an incremental propagation queue. Very wide domains should
+be restricted by bounds/table constraints before expensive exact
+candidate checks. The new =clp-fd-compressed.led= regression uses
+two-billion-value runs and the full signed word, checks modular split
+and merge, equality, holes, rollback identity, search order, wide table
+projection and monotone prefix pruning on both backends.

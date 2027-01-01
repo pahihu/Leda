@@ -151,7 +151,7 @@ begin
     if ~defined(counts) then
         return fdCardinalityBoundsFlow(vars,keys,fdReverse(lower),fdReverse(upper),
                                       n,fixed,base);
-    d := fdActualDomain(counts.item,fixed,base); c := 0;
+    d := fdDomainValues(fdDomainRestrict(fdActualRanges(counts.item,fixed,base),0,0,n)); c := 0;
     while defined(d) do begin
         if d.number >= 0 & d.number <= n then begin
             legal := FDValue(d.number,legal); c := c+1;
@@ -181,6 +181,12 @@ begin
     k := fdTupleSize(keys);
     if fdArity(counts) <> k then return false;
     n := fdArity(vars);
+    if ~fdRestrictKeys(vars,keys) then return false;
+    all := counts;
+    while defined(all) do begin
+        if ~fdRestrict(all.item,0,n) then return false;
+        all := all.next;
+    end;
     all := fdJoinVars(counts,vars);
     if fdIndependent(all) then begin
         s.hooks <- FDHook(function(var changed:boolean)->boolean;
