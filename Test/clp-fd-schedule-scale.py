@@ -164,6 +164,27 @@ def flexible_search(horizon):
                      '            print("witness verified\\n");',
                      "end; end;"]
 
+def sequence_interval(horizon, coupled=False):
+    if coupled:
+        return model(["x","z","u","v","w"],
+                     [f"x := fdInt(s,0,{horizon});", "z := fdInt(s,0,0);",
+                      "u := fdInt(s,2,2); v := fdInt(s,3,3); w := fdInt(s,1,1);"],
+                     ["fdSequenceSetupVars(s,FDVars(x,FDVars(x+3,NIL)),FDVars(x+1,FDVars(z,NIL)),"
+                      "FDVars(u,FDVars(v,FDVars(w,NIL))),FDVars(NIL,FDVars(NIL,NIL)),"
+                      "FDSetupVarArc(1,2,z,FDSetupVarArc(2,3,x,FDSetupVarArc(3,1,z,NIL))),NIL,NIL)",
+                      "x.size() = 2"],
+                     [("x",1),("z",0),("u",2),("v",3),("w",1)])
+    return model(["x","d","u","v","dep","deadline","out","back"],
+                 [f"x := fdInt(s,0,{horizon}); dep := fdInt(s,0,{horizon});",
+                  f"deadline := fdInt(s,{horizon},{horizon});",
+                  "d := fdInt(s,2,2); u := fdInt(s,2,2); v := fdInt(s,1,1);",
+                  "out := fdInt(s,3,3); back := fdInt(s,5,5);"],
+                 ["fdSequenceSetupVars(s,FDVars(x,NIL),FDVars(d,NIL),FDVars(u,FDVars(v,NIL)),"
+                  "FDVars(NIL,NIL),FDSetupVarArc(1,2,out,FDSetupVarArc(2,1,back,NIL)),dep,deadline)",
+                  f"x.size() = {horizon-9}",f"dep.size() = {horizon-9}"],
+                 [("x",3),("d",2),("u",2),("v",1),("dep",0),("deadline",horizon),("out",3),("back",5)])
+
+
 cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
          ("routing 6 customers",routing(6)),("routing 8 customers",routing(8)),
          ("wide duration 2001",wide()),
@@ -176,7 +197,11 @@ cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
          ("explicit interval 1b",explicit_interval(1000000000)),
          ("coupled interval 1b",coupled_interval(1000000000)),
          ("flexible search 1k",flexible_search(1000)),
-         ("flexible search 1b",flexible_search(1000000000))]
+         ("flexible search 1b",flexible_search(1000000000)),
+         ("sequence interval start 1k",sequence_interval(1000)),
+         ("sequence interval coupled 1k",sequence_interval(1000,True)),
+         ("sequence interval start 1b",sequence_interval(1000000000)),
+         ("sequence interval coupled 1b",sequence_interval(1000000000,True))]
 for label, source in cases:
     if os.environ.get("LEDA_BENCH_CASE","") not in label:
         continue

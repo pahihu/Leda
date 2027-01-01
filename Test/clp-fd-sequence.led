@@ -318,11 +318,10 @@ begin
 end;
 
 { For an independent time inequality, choose the minimum left start,
-  duration and delay, and maximum right start. If any of those minima
-  cannot produce a representable endpoint, larger values cannot help.
-  Shared unbound cells are enumerated jointly before taking extrema;
-  a successor or presence binding is already in choices. A NIL right
-  bound still requires a representable finish/travel endpoint. }
+  duration and delay, and maximum right start. With nonnegative
+  duration and delay, satisfying the mathematical sum bound also
+  guarantees both partial endpoints are representable. Shared cells
+  are resolved by the affine-piece search below. }
 function fdSetupTimeExtrema(left,duration,delay,right : FDInt,
                             choices : FDChoice)->boolean;
 var start,d,q,ready,limit : integer;
@@ -341,22 +340,111 @@ begin
     return defined(limit) & ready <= limit;
 end;
 
+{ Each modular affine view is increasing except at one raw signed
+  wrap boundary MIN-offset (modular). Splitting there makes all views
+  of the selected cell affine with unit slope. }
+function fdSequenceSameCell(x : FDInt,cell : FDCell)->boolean;
+begin return defined(x) & x.cell == cell; end;
+
+function fdSetupBreak(points : FDValue,x : FDInt,cell : FDCell)->FDValue;
+begin
+    if fdSequenceSameCell(x,cell) then return fdInsert(points,fdDomainMinWord()-x.offset);
+    return points;
+end;
+
+function fdSetupBreaks(left,duration,delay,right : FDInt,cell : FDCell)->FDValue;
+var points : FDValue;
+begin
+    points := fdSetupBreak(points,left,cell);
+    points := fdSetupBreak(points,duration,cell);
+    points := fdSetupBreak(points,delay,cell);
+    return fdSetupBreak(points,right,cell);
+end;
+
+function fdSetupPositiveDomain(d : FDDomain,x : FDInt,cell : FDCell)->FDDomain;
+begin
+    if fdSequenceSameCell(x,cell) then return fdDomainRestrict(d,x.offset,0,fdDomainMinWord()-1);
+    return d;
+end;
+
+{ Walk raw runs split by a sorted breakpoint list. Points outside
+  the domain are simply skipped; adjacent pieces must not be merged. }
+function fdSetupPieces(d : FDDomain,points : FDValue)->FDDomain;
+var out : FDDomain;
+    low : integer;
+begin
+    while defined(d) do begin
+        low := d.low;
+        while defined(points) & points.number <= low do points := points.next;
+        while defined(points) & points.number <= d.high do begin
+            out := FDDomain(low,points.number-1,out);
+            low := points.number; points := points.next;
+        end;
+        out := FDDomain(low,d.high,out); d := d.next;
+    end;
+    return fdDomainReverse(out);
+end;
+
+{ Holes inside one nonwrapping piece cannot affect its minimum
+  affine contribution. Use the first and last ACTUAL values of
+  that piece. The interior of this temporary hull is only used to
+  locate a time transition (which may lie in a hole), never as a
+  raw domain or as an independently supported assignment. }
+function fdSetupExtremalPieces(d : FDDomain,points : FDValue)->FDDomain;
+var p,out : FDDomain;
+    low : integer;
+begin
+    p := fdSetupPieces(d,points);
+    while defined(p) do begin
+        low := p.low;
+        while defined(points) & points.number <= low do points := points.next;
+        while defined(p.next) & (~defined(points) | p.next.low < points.number) do p := p.next;
+        out := FDDomain(low,p.high,out); p := p.next;
+    end;
+    return fdDomainReverse(out);
+end;
+
+function fdSetupCoefficient(left,duration,delay,right : FDInt,cell : FDCell)->integer;
+var k : integer;
+begin
+    k := 0;
+    if fdSequenceSameCell(left,cell) then k := k+1;
+    if fdSequenceSameCell(duration,cell) then k := k+1;
+    if fdSequenceSameCell(delay,cell) then k := k+1;
+    if fdSequenceSameCell(right,cell) then k := k-1;
+    return k;
+end;
+
+{ A shared unbound raw cell contributes coefficient k to
+  left+duration+delay-right. Within a nonwrapping piece, its best
+  possible contribution is at one endpoint (either if k=0).
+  Intersect all its nonnegative views before choosing endpoints.
+  No sum/difference of offsets needs to be represented in a word:
+  the original checked time predicate evaluates the chosen views.
+  Distinct shared cells are independent until the final inequality. }
 function fdSetupTimeSearch(fields : FDVars, left,duration,delay,right : FDInt,
                            choices : FDChoice)->boolean;
 var p : FDVars;
-    raw : FDCursor;
+    cell : FDCell;
+    raw : FDDomain;
     b : FDChoice;
+    v,k : integer;
 begin
     if ~defined(fields) then return fdSetupTimeExtrema(left,duration,delay,right,choices);
-    if ~defined(fdLookup(choices,fields.item.cell)) then begin
+    cell := fields.item.cell;
+    if ~defined(fdLookup(choices,cell)) then begin
         p := fields.next;
-        while defined(p) & ~(p.item.cell == fields.item.cell) do p := p.next;
+        while defined(p) & ~(p.item.cell == cell) do p := p.next;
         if defined(p) then begin
-            raw := fdDomainCursor(fields.item.cell.domain);
+            raw := fdSetupPositiveDomain(cell.domain,duration,cell);
+            raw := fdSetupPositiveDomain(raw,delay,cell);
+            raw := fdSetupExtremalPieces(raw,fdSetupBreaks(left,duration,delay,right,cell));
+            k := fdSetupCoefficient(left,duration,delay,right,cell);
             while defined(raw) do begin
-                b := FDChoice(fields.item.cell,raw.number,choices);
+                v := raw.low; if k < 0 then v := raw.high;
+                b := FDChoice(cell,v,choices);
                 if fdSetupTimeSearch(fields.next,left,duration,delay,right,b) then return true;
-                raw := raw.advance();
+                raw := raw.next;
             end;
             return false;
         end;
@@ -475,6 +563,27 @@ begin
     return true;
 end;
 
+{ Bind exactly the discrete views tested by one arc. A mandatory
+  job cannot use its self-loop; a non-self arc also requires the
+  target job's presence. The resulting raw bindings carry through
+  to every aliased time field. }
+function fdSequenceArcChoices(successor,flag,target : FDInt,i,j : integer,
+                              choices : FDChoice)->FDChoice;
+var b : FDChoice;
+    active : integer;
+begin
+    b := fdResourceBind(successor,j,choices);
+    if ~defined(b) then return NIL;
+    if i <> 1 then begin
+        active := 1; if j = i then active := 0;
+        if defined(flag) then b := fdResourceBind(flag,active,b)
+        else if active = 0 then return NIL;
+        if ~defined(b) then return NIL;
+    end;
+    if j <> i & defined(target) then b := fdResourceBind(target,1,b);
+    return b;
+end;
+
 { A deletion-only common graph is a valid starting point for any
   narrowed domain or raw-cell candidate. Recheck an arc only when a
   participating view is dirty; all aliases of the fixed cell count.
@@ -491,7 +600,7 @@ var arcs : array[FDValue];
     choices,b : FDChoice;
     flag,target,delay,left,duration,right : FDInt;
     components : array[integer];
-    i,j,active : integer;
+    i,j : integer;
     ok,mandatory,fresh,same,check,rowSame : boolean;
 begin
     if ~defined(index) then return NIL;
@@ -540,18 +649,10 @@ begin
             end;
             ok := true;
             if check then begin
-                b := fdResourceBind(successors.item,j,choices); ok := defined(b);
-                if ok & i <> 1 then begin
-                    active := 1; if j = i then active := 0;
-                    if defined(flag) then begin
-                        b := fdResourceBind(flag,active,b); ok := defined(b);
-                    end else ok := active = 1;
-                end;
+                b := fdSequenceArcChoices(successors.item,flag,target,i,j,choices);
+                ok := defined(b);
                 if ok & j <> i then begin
                     ok := defined(delay);
-                    if ok & defined(target) then begin
-                        b := fdResourceBind(target,1,b); ok := defined(b);
-                    end;
                     if ok & defined(left) then ok := fdSetupVarTimePossible(left,duration,delay,right,b);
                 end;
             end;
@@ -609,9 +710,6 @@ end;
   A cell used as a start, successor, presence or depot bound is not
   eligible, even if a particular graph would be monotone. Decreasing
   an eligible raw value can only relax selected time inequalities. }
-function fdSequenceSameCell(x : FDInt, cell : FDCell)->boolean;
-begin return defined(x) & x.cell == cell; end;
-
 function fdSequencePositiveView(x : FDInt, cell : FDCell, low,high : integer)->boolean;
 var a,b : integer;
 begin
@@ -690,13 +788,137 @@ begin
     return p;
 end;
 
+{ On each nonwrapping piece of an unbound time-only cell, the
+  feasibility of an individual time inequality is monotone: every
+  other cell can choose its best contribution independently of the
+  selected raw value. A nonnegative duration/delay domain has already
+  been enforced. If the endpoint predicates differ, bisect the one
+  transition; retain wrap boundaries as well. }
+function fdSequenceTimeEvents(d : FDDomain,cell : FDCell,
+                              left,duration,delay,right : FDInt,
+                              choices : FDChoice,events : FDValue)->FDValue;
+var points,q : FDValue;
+    p : FDDomain;
+    lo,hi,mid : integer;
+    a,b : boolean;
+begin
+    if ~fdSequenceSameCell(left,cell) & ~fdSequenceSameCell(duration,cell) &
+       ~fdSequenceSameCell(delay,cell) & ~fdSequenceSameCell(right,cell) then return events;
+    points := fdSetupBreaks(left,duration,delay,right,cell);
+    q := points;
+    while defined(q) do begin
+        events := FDValue(q.number,events); q := q.next;
+    end;
+    if fdSetupCoefficient(left,duration,delay,right,cell) = 0 then return events;
+    p := fdSetupExtremalPieces(d,points);
+    while defined(p) do begin
+        lo := p.low; hi := p.high;
+        if lo < hi then begin
+            a := fdSetupVarTimePossible(left,duration,delay,right,FDChoice(cell,lo,choices));
+            b := fdSetupVarTimePossible(left,duration,delay,right,FDChoice(cell,hi,choices));
+            if (a & ~b) | (~a & b) then begin
+                while lo+1 < hi do begin
+                    if lo < 0 & hi >= 0 then mid := (lo+hi)/2
+                    else mid := lo+(hi-lo)/2;
+                    b := fdSetupVarTimePossible(left,duration,delay,right,FDChoice(cell,mid,choices));
+                    if (a & b) | (~a & ~b) then lo := mid else hi := mid;
+                end;
+                events := FDValue(hi,events);
+            end;
+        end;
+        p := p.next;
+    end;
+    return events;
+end;
+
+{ For a wide time cell, collect every possible arc-feasibility change
+  in the deletion-only seed before invoking the graph predicate.
+  Between consecutive events the allowed arc graph is constant.
+  The original SCC, matching and circuit filter therefore needs only
+  one probe for the entire piece, not one probe per integer. }
+function fdSequenceProjectedDomain(starts,durations,presence : array[FDInt],
+              successors : FDVars,setups : FDSetupVarArc,index : array[FDSetupVarArc],
+              departure,deadline : FDInt,n : integer,cell : FDCell,d : FDDomain,
+              common : FDSequenceGraph,dirty : FDVisit)->FDDomain;
+var p : FDVars;
+    arc : FDSetupVarArc;
+    row,events : FDValue;
+    pieces,out : FDDomain;
+    flag,target,left,duration,delay,right : FDInt;
+    b : FDChoice;
+    i,j : integer;
+    discrete : boolean;
+    possible : function(integer)->boolean;
+begin
+    possible := function(v:integer)->boolean;
+        begin return defined(fdSequenceVarsGraph(starts,durations,presence,successors,setups,index,
+                                departure,deadline,n,cell,v,common,dirty)); end;
+    { Discrete aliases have at most n (or two) possible actual values,
+      even when the raw domain spans the whole word. Intersect them
+      before the usual exact candidate tests. }
+    p := successors; discrete := false;
+    while defined(p) do begin
+        if fdSequenceSameCell(p.item,cell) then begin
+            d := fdDomainRestrict(d,p.item.offset,1,n); discrete := true;
+        end;
+        p := p.next;
+    end;
+    for i := 2 to n do begin
+        if fdSequenceSameCell(presence.at(i),cell) then begin
+            d := fdDomainRestrict(d,presence.at(i).offset,0,1); discrete := true;
+        end;
+        d := fdSetupPositiveDomain(d,durations.at(i),cell);
+    end;
+    arc := setups;
+    while defined(arc) do begin
+        d := fdSetupPositiveDomain(d,arc.delay,cell); arc := arc.next;
+    end;
+    if ~defined(d) then return NIL;
+    if discrete | fdDomainSize(d) < 64 then return fdDomainFilter(d,possible);
+    { Keep the cheap globally monotone duration/delay fast path. }
+    if fdSequenceMonotone(starts,durations,presence,successors,setups,departure,deadline,
+                          n,cell,d.low,fdDomainHigh(d)) then return fdSequenceDomainPrefix(d,possible);
+    if defined(departure) & defined(deadline) then
+        events := fdSequenceTimeEvents(d,cell,departure,NIL,NIL,deadline,NIL,events);
+    p := successors;
+    for i := 1 to n do begin
+        row := common.arcs.at(i); flag := NIL;
+        if i <> 1 then flag := presence.at(i);
+        while defined(row) do begin
+            j := row.number;
+            if i <> j then begin
+                delay := fdSetupVarDelay(index.at(i),i,j);
+                left := departure; duration := NIL; right := deadline; target := NIL;
+                if i <> 1 then begin left := starts.at(i); duration := durations.at(i); end;
+                if j <> 1 then begin right := starts.at(j); target := presence.at(j); end;
+                if defined(left) & defined(delay) then
+                    if fdSequenceSameCell(left,cell) | fdSequenceSameCell(duration,cell) |
+                       fdSequenceSameCell(delay,cell) | fdSequenceSameCell(right,cell) then begin
+                        b := fdSequenceArcChoices(p.item,flag,target,i,j,NIL);
+                        if defined(b) then events := fdSequenceTimeEvents(d,cell,left,duration,delay,right,b,events);
+                    end;
+            end;
+            row := row.next;
+        end;
+        p := p.next;
+    end;
+    pieces := fdSetupExtremalPieces(d,fdSortValues(events));
+    while defined(pieces) do begin
+        if possible(pieces.low) then out := fdDomainPush(out,pieces.low,pieces.high);
+        pieces := pieces.next;
+    end;
+    { Hulls include any sparse holes between their actual extrema.
+      Restore the original raw-domain holes and no-op identity. }
+    return fdDomainIntersect(d,fdDomainReverse(out),0);
+end;
+
 { Capture the domains before probing. The graph and matching are
   never mutated by sibling probes; only a successful common snapshot
   is published on the ordinary trail. Reuse requires every time,
   presence, successor and delay domain to be a subset of its seed. }
 function fdSequenceVarsPass(vars : FDVars, state : FDSequenceState,
                             graph : function(FDCell,integer,FDSequenceGraph,FDVisit)->FDSequenceGraph,
-                            monotone : function(FDCell,integer,integer)->boolean,
+                            projection : function(FDCell,FDDomain,FDSequenceGraph,FDVisit)->FDDomain,
                             var changed : boolean)->boolean;
 var d,out : FDDomain;
     saved : FDSequenceSnapshot;
@@ -718,10 +940,8 @@ begin
         if ~defined(d) then return false;
         if ~fdDomainSingleton(d) then begin
             dirty := fdSequenceDirty(domains);
-            if fdDomainSize(d) >= 64 & defined(monotone) &
-               monotone(vars.item.cell,d.low,fdDomainHigh(d)) then
-                out := fdSequenceDomainPrefix(d,function(value:integer)->boolean;
-                    begin return defined(graph(vars.item.cell,value,common,dirty)); end)
+            if fdDomainSize(d) >= 64 & defined(projection) then
+                out := projection(vars.item.cell,d,common,dirty)
             else out := fdDomainFilter(d,function(value:integer)->boolean;
                     begin return defined(graph(vars.item.cell,value,common,dirty)); end);
             if ~defined(out) then return false;
@@ -794,9 +1014,9 @@ begin
             function(fixed:FDCell,base:integer,seed:FDSequenceGraph,dirty:FDVisit)->FDSequenceGraph;
             begin return fdSequenceVarsGraph(st,du,pr,successors,setups,index,departure,deadline,n,
                                              fixed,base,seed,dirty); end,
-            function(cell:FDCell,low,high:integer)->boolean;
-            begin return fdSequenceMonotone(st,du,pr,successors,setups,departure,deadline,n,
-                                            cell,low,high); end,
+            function(cell:FDCell,d:FDDomain,common:FDSequenceGraph,dirty:FDVisit)->FDDomain;
+            begin return fdSequenceProjectedDomain(st,du,pr,successors,setups,index,departure,deadline,n,
+                                                   cell,d,common,dirty); end,
             changed); end);
 end;
 

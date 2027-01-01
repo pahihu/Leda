@@ -651,8 +651,8 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   NIL independently disables either bound; when both are supplied,
   departure <= deadline also holds for empty routes. Each selected
   real-job outgoing arc requires a representable endpoint, even with
-  NIL deadline. Local arc checks handle affine aliases by jointly
-  enumerating shared cells and using extrema for independent fields.
+  NIL deadline. Local arc checks handle affine aliases by selecting signed affine
+  piece extrema for shared cells and ordinary extrema for independent fields.
   Distinct arc checks remain a relaxation until complete assignment.
   A sparse per-source index avoids global transition-list searches.
   Each posted sequence owns a trailed immutable snapshot of the
@@ -666,8 +666,9 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   use a run-endpoint scan and binary search for its supported prefix of the
   compressed domain, provided every view is nonnegative without signed wrap over
   the raw range. This preserves holes and cuts the graph-probe count
-  to logarithmic; aliases to starts, flags, successors or depot bounds
-  and other nonmonotone cases retain per-value support checks.
+  to logarithmic. General wide time cells use the compressed arc-event
+  projection described below; successor/presence aliases are first
+  restricted to the finite vertex/Boolean ranges.
   The original constant interfaces remain available for cheaper fixed-time models.
 - =fdSequenceCost(s,successors,costs,total)= constrains the sum of
   selected arc costs to an FDInt total independently of travel delays.
@@ -2091,9 +2092,8 @@ unused delays, rollback, a billion-value delay and a whole-word
 objective. Run the independent exhaustive 48-model oracle for all
 assignments and both directions of optimization with
 =python3 clp-fd-seqvars-check.py --sequence-search ../platforms/linux/opt/lc=
-from =Test=. The sequence propagator's general coupled time-field
-filter still uses point-wise support; interval search does not remove
-that propagation cost.
+from =Test=. Wide variable-setup time-field propagation is now
+compressed as described below.
 
 
 ** Additional partial-overlap energetic projection
@@ -2151,3 +2151,82 @@ clipping and overflowing budgets. The independent Python oracle
 candidate support and checks complete feasible schedules including
 explicit finishes. The focused regression also runs under interpreter
 and generated-C GC stress.
+
+
+** Compressed variable-setup time projections
+
+All selected time inequalities have the form
+=left + duration + delay <= right=, with NIL duration/delay denoting
+zero and NIL right denoting the largest representable signed endpoint.
+Because duration and delay must be nonnegative, satisfying the
+mathematical inequality also guarantees that both intermediate time
+sums are representable. Existing checked signed arithmetic still
+validates each selected witness; modular affine FDInt views are not
+themselves prohibited from wrapping.
+
+Within a local inequality, intersect each repeated raw cell with all
+its nonnegative duration/delay views and split its sparse domain at
+every participating signed wrap boundary (=MIN-offset= modulo the
+native word). On a nonwrapping piece all those views have unit slope,
+so the coefficient of a shared raw cell is its number of left-side
+occurrences minus its number of right-side occurrences. Its best
+contribution comes from the first actual value for a nonnegative
+coefficient or the last actual value for a negative coefficient.
+Holes between the extrema cannot affect that choice. Test the finite
+combinations of piece extrema for repeated cells; the independent
+fields retain their ordinary extrema. This replaces the old
+Cartesian search of repeated raw values, including cancellation and
+two- or three-term shared inequalities. It is exact for each local
+arc predicate, not a simultaneous solve of every selected arc.
+
+For a wide raw cell (at least 64 values), first intersect all its
+nonnegative duration and delay views and all its discrete successor
+(1..n) or presence (0..1) views. Discrete aliases then use the exact
+finite candidate filter, bounded by the vertex count or two, instead
+of the original raw numeric width. Pure duration/delay cells with
+nonwrapping nonnegative views retain the existing fast prefix
+projection.
+
+For a remaining time-only cell, each arc in the deletion-only common
+graph has at most one feasibility transition on each nonwrapping
+piece: other time variables can minimize their contributions
+independently, while the selected cell has a constant coefficient.
+Use the same successor/presence bindings as the graph's arc test.
+Compute the transition from endpoint predicates by signed-safe
+binary search if their truth differs. A zero coefficient needs no
+transition probe within a piece. Include the signed wrap boundaries
+and the transitions of the unconditional depot-window inequality
+when both bounds are supplied. A transition may lie in a sparse
+domain hole; searching that mathematical coordinate is safe because
+only the local inequality is tested there, not graph support.
+
+The union of these events partitions the raw domain into regions
+where the allowed arc graph is unchanged. Probe the original
+matching, SCC, depot connectivity and circuit filtering once at the
+first **actual** value of each region, retaining its supported
+interval hull. Intersect the result with the original compressed raw
+domain, restoring every sparse hole and no-op domain identity.
+The per-arc binary searches take at most native-word-width steps;
+the number of graph probes depends on distinct arc events, not on
+the numeric horizon. The ordinary trailed graph snapshots, deletion
+checks, dirty aliases and exact singleton validation are unchanged.
+This computes the same graph-support relaxation as the point
+filter; it does not assert global time feasibility of a partial
+route or domain consistency across all selected arcs.
+
+=clp-fd-seqprojection-test.led= covers billion-value start/depot
+and coupled variables, objective search, a whole-word cancellation
+conflict, wrap-only support, disjoint alternative route regions,
+discrete aliases and rollback. Run the independent oracle with
+=python3 clp-fd-seqprojection-check.py ../platforms/linux/opt/lc=
+from =Test=. It compares 240 signed/aliased local time predicates
+against full point enumeration, and compares compressed graph
+projections with the existing graph point oracle, including dirty
+probes on a prior seed and sparse values at MIN/MAX.
+
+The scale benchmark includes independent start/departure and coupled
+three-term sequence models, at horizons of 1,000 and 1,000,000,000.
+Run =LEDA_BENCH_CASE='sequence interval' python3 clp-fd-schedule-scale.py
+../platforms/linux/opt/lc= from =Test=; each case verifies the projected
+domain size and a known feasible assignment. Select the 1k cases
+individually for comparison with the previous point-filter implementation.

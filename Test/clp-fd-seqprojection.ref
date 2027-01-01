@@ -1,0 +1,20 @@
+parse ok, starting execution
+wide independent start 3 999999993
+wide start optimum 3 999999993
+wide start restored
+wide depot 97 107
+coupled depot -999999999 0
+wide shared three terms 2 1
+whole word cancellation rejected
+whole word cancellation supported
+wrap-only path supported
+disjoint route regions
+left route region
+right route region
+route siblings restored
+whole word route rollback
+wide discrete alias 2
+absent alias 2
+present alias 1
+
+execution ended normally

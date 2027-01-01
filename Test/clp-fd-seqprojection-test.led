@@ -1,0 +1,106 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+include "clp-fd-sequence.led";
+include "clp-fd-search.led";
+include "clp-fd-sequence-search.led";
+
+var s : FDStore;
+    x,y,a,b,d,z,u,v,w,p,depart,deadline : FDInt;
+    starts,durations,path,flags : FDVars;
+    travel : FDSetupVarArc;
+    r : FDSearchSequence;
+    old : FDDomain;
+    m,h : integer;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    { Wide independent start with both depot inequalities. }
+    s := newFDStore(); x := fdInt(s,-1000000000,1000000000);
+    z := fdInt(s,0,0); d := fdInt(s,2,2);
+    u := fdInt(s,2,2); v := fdInt(s,1,1);
+    starts := FDVars(x,NIL); durations := FDVars(d,NIL);
+    path := FDVars(u,FDVars(v,NIL)); flags := FDVars(NIL,NIL);
+    travel := FDSetupVarArc(1,2,fdInt(s,3,3),FDSetupVarArc(2,1,fdInt(s,5,5),NIL));
+    deadline := fdInt(s,1000000000,1000000000);
+    r := FDSearchSequence(starts,durations,path,flags,travel,z,deadline,NIL);
+    old := x.cell.domain;
+    for fdSequenceSetupVars(s,starts,durations,path,flags,travel,z,deadline) do begin
+        print("wide independent start "+x.cell.domain.low+" "+fdDomainHigh(x.cell.domain)+"\n");
+        print("wide start optimum "+fdVariableSequenceBranchBoundValue(s,NIL,r,x,true)+" "+
+              fdVariableSequenceBranchBoundValue(s,NIL,r,x,false)+"\n");
+    end;
+    if x.cell.domain == old then print("wide start restored\n");
+
+    { Variable depot times are projected in both directions. }
+    s := newFDStore(); x := fdInt(s,-1000000000,1000000000); y := fdInt(s,-1000000000,1000000000);
+    a := fdInt(s,100,100); d := fdInt(s,2,2);
+    u := fdInt(s,2,2); v := fdInt(s,1,1);
+    travel := FDSetupVarArc(1,2,fdInt(s,3,3),FDSetupVarArc(2,1,fdInt(s,5,5),NIL));
+    if fdSequenceSetupVars(s,FDVars(a,NIL),FDVars(d,NIL),FDVars(u,FDVars(v,NIL)),
+            FDVars(NIL,NIL),travel,x,y) then
+        print("wide depot "+fdDomainHigh(x.cell.domain)+" "+y.cell.domain.low+"\n");
+
+    { Two coupled depot views share a billion-value raw interval. }
+    s := newFDStore(); x := fdInt(s,-1000000000,1000000000);
+    z := fdInt(s,0,0); d := fdInt(s,1,1); u := fdInt(s,2,2); v := fdInt(s,1,1);
+    travel := FDSetupVarArc(1,2,z,FDSetupVarArc(2,1,z,NIL));
+    if fdSequenceSetupVars(s,FDVars(z,NIL),FDVars(d,NIL),FDVars(u,FDVars(v,NIL)),
+            FDVars(NIL,NIL),travel,x,x+1000000000) then
+        print("coupled depot "+x.cell.domain.low+" "+fdDomainHigh(x.cell.domain)+"\n");
+
+    { A three-term shared-cell inequality, formerly a billion-point
+      search inside an arc probe as well as outside it. }
+    s := newFDStore(); x := fdInt(s,-1000000000,1000000000);
+    z := fdInt(s,0,0); u := fdInt(s,2,2); v := fdInt(s,3,3); w := fdInt(s,1,1);
+    travel := FDSetupVarArc(1,2,z,FDSetupVarArc(2,3,x,FDSetupVarArc(3,1,z,NIL)));
+    if fdSequenceSetupVars(s,FDVars(x,FDVars(x+3,NIL)),FDVars(x+1,FDVars(z,NIL)),
+            FDVars(u,FDVars(v,FDVars(w,NIL))),FDVars(NIL,FDVars(NIL,NIL)),travel,NIL,NIL) then
+        print("wide shared three terms "+x.size()+" "+fdDomainHigh(x.cell.domain)+"\n");
+
+    { No support anywhere, despite a full native word of choices.
+      Cancellation must not hide endpoint overflow at MAX. }
+    s := newFDStore(); x := fdInt(s,m,h); d := fdInt(s,2,2);
+    if ~fdSetupVarTimePossible(x,d,NIL,x+1,NIL) then print("whole word cancellation rejected\n");
+    if fdSetupVarTimePossible(x,fdInt(s,1,1),NIL,x+1,NIL) then print("whole word cancellation supported\n");
+
+    { A support exists only after signed wrap, near MAX. }
+    s := newFDStore(); x := fdInt(s,m,h); z := fdInt(s,0,0); d := fdInt(s,1,1);
+    u := fdInt(s,2,2); v := fdInt(s,3,3); w := fdInt(s,1,1);
+    travel := FDSetupVarArc(1,2,z,FDSetupVarArc(2,3,z,FDSetupVarArc(3,1,z,NIL)));
+    if fdSequenceSetupVars(s,FDVars(x+10,FDVars(x,NIL)),FDVars(d,FDVars(z,NIL)),
+            FDVars(u,FDVars(v,FDVars(w,NIL))),FDVars(NIL,FDVars(NIL,NIL)),travel,NIL,NIL) then
+        if x.size() = 10 & x.contains(h-9) & x.contains(h) then print("wrap-only path supported\n");
+
+    { Two alternative tours admit disjoint regions of the full
+      signed-word start domain. Their graph support cannot be
+      inferred from either endpoint alone. }
+    s := newFDStore(); x := fdInt(s,m,h); z := fdInt(s,0,0); d := fdInt(s,1,1);
+    u := fdInt(s,1,3); v := fdInt(s,1,3); w := fdInt(s,1,3);
+    travel := FDSetupVarArc(1,2,z,FDSetupVarArc(1,3,z,FDSetupVarArc(2,3,z,
+              FDSetupVarArc(3,2,z,FDSetupVarArc(2,1,z,FDSetupVarArc(3,1,z,NIL))))));
+    path := FDVars(u,FDVars(v,FDVars(w,NIL)));
+    starts := FDVars(x,FDVars(z,NIL)); durations := FDVars(d,FDVars(d,NIL));
+    flags := FDVars(NIL,FDVars(NIL,NIL)); old := x.cell.domain;
+    for fdSequenceSetupVars(s,starts,durations,path,flags,travel,NIL,NIL) do begin
+        if x.contains(m) & x.contains(-1) & ~x.contains(0) &
+           x.contains(1) & x.contains(h-1) & ~x.contains(h) then print("disjoint route regions\n");
+        for fdBind(u,2) do if fdDomainHigh(x.cell.domain) = -1 then print("left route region\n");
+        for fdBind(u,3) do if x.cell.domain.low = 1 then print("right route region\n");
+        if ~x.contains(0) & x.contains(1) then print("route siblings restored\n");
+    end;
+    if x.cell.domain == old then print("whole word route rollback\n");
+
+    { A whole-word discrete/time alias must be restricted before
+      candidate iteration, including the absent/depot-self alternative. }
+    s := newFDStore(); p := fdInt(s,m,h); v := fdInt(s,1,2); z := fdInt(s,0,0);
+    travel := FDSetupVarArc(1,2,z,FDSetupVarArc(2,1,z,NIL));
+    if fdSequenceSetupVars(s,FDVars(p,NIL),FDVars(p,NIL),FDVars(p+1,FDVars(v,NIL)),
+            FDVars(p,NIL),travel,NIL,NIL) then begin
+        print("wide discrete alias "+p.size()+"\n");
+        for fdBind(p,0) do print("absent alias "+v.value()+"\n");
+        for fdBind(p,1) do print("present alias "+v.value()+"\n");
+    end;
+end;
