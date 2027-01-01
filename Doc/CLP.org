@@ -2044,5 +2044,53 @@ cells, optional/zero-length makespan, a billion-value time horizon and
 a whole-word objective. Run the independent Python oracle in flexible
 search mode using =python3 clp-fd-resource-check.py --flex-search
 ../platforms/linux/opt/lc= from =Test=. The optional scale benchmark
-also measures flexible makespan search. Specialized variable-setup
-sequence search remains the next stage.
+also measures flexible makespan search.
+
+** Variable-setup sequence search
+
+Include =clp-fd-sequence-search.led= after =clp-fd-sequence.led= and
+=clp-fd-search.led=. Supply a chain of
+=FDSearchSequence(starts,durations,successors,presences,setups,departure,deadline,next)=
+descriptors for the *same* already posted =fdSequenceSetupVars=
+constraints. A NIL presence entry denotes a mandatory visit. NIL depot
+bounds disable the corresponding time inequality. Each descriptor is
+validated and indexed once per search, with sparse setup rows and
+vertex-indexed views. Descriptors are search hints, not new constraints.
+
+=fdVariableSequenceLabel(s,vars,sequences)= automatically includes all
+descriptor cells, including unused setups and inactive task times,
+alongside the caller's variables. Shared raw cells are collected only
+once. Search first decides optional presence (one before zero), then
+prefers the open end of a fixed depot-connected path. Among open
+frontiers it chooses the smallest remaining successor domain; when none
+is open it chooses first fail among all successors. Try the arc with
+lowest minimum setup, breaking ties by earliest latest-start/depot
+deadline, then exclude it as the complementary alternative. These are
+heuristics, not extra ordering constraints. Propagation still checks
+routing, time feasibility and aliased views.
+
+After route topology is fixed, selected setup times and active task
+and depot fields use compressed interval splits, with first fail within
+each group. A final generic split labels all remaining cells, including
+unused setup variables. This enumerates assignments, not just distinct
+routes. A descriptor can share cells with other routes.
+
+=fdVariableSequenceBranchBoundValue(s,vars,sequences,objective,minimize)=
+returns the optimum or NIL, with all model changes unwound. At every
+node it applies the improving incumbent bound; after topology decisions
+it splits the actual objective view in the improving direction, before
+the remaining time decisions. A presence or successor sharing the
+objective uses its actual signed view for the split. Setup ranking is
+not an estimate of arbitrary route costs; post =fdSequenceCost= or other
+objective constraints separately. =fdVariableSequenceBranchBound=
+binds the optimum and enumerates all optimum assignments, including ties.
+
+The two-vehicle routing example uses this search. Focused regression
+covers optional and mandatory routes, shifted objectives, aliases,
+unused delays, rollback, a billion-value delay and a whole-word
+objective. Run the independent exhaustive 48-model oracle for all
+assignments and both directions of optimization with
+=python3 clp-fd-seqvars-check.py --sequence-search ../platforms/linux/opt/lc=
+from =Test=. The sequence propagator's general coupled time-field
+filter still uses point-wise support; interval search does not remove
+that propagation cost.

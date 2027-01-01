@@ -11,6 +11,7 @@ include "clp-fd-schedule.led";
 include "clp-fd-graph.led";
 include "clp-fd-sequence.led";
 include "clp-fd-search.led";
+include "clp-fd-sequence-search.led";
 
 var s : FDStore;
     a,b,c,db,pa,pb,pc,qa,qb,qc,depart,deadline,cost1,cost2,total : FDInt;
@@ -70,7 +71,9 @@ begin
         fdSequenceCost(s,fdVars(p),costs,cost1) &
         fdSequenceCost(s,fdVars(q),costs,cost2) &
         fdExpr(cost1)+fdExpr(cost2) = fdExpr(total) &
-        fdBranchBound(s,vars,total,true) do begin
+        fdVariableSequenceBranchBound(s,vars,
+            FDSearchSequence(starts,durations,fdVars(p),flags1,travel,depart,deadline,
+            FDSearchSequence(starts,durations,fdVars(q),flags2,travel,depart,deadline,NIL)),total,true) do begin
         count := count+1;
         if count = 1 then begin
             print("minimum route cost "+total.value()+"\n");

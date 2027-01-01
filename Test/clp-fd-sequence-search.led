@@ -1,0 +1,254 @@
+{ Search over already posted fdSequenceSetupVars constraints.
+  Include after clp-fd-sequence and clp-fd-search. }
+class FDSearchSequence;
+var starts : FDVars;
+    durations : FDVars;
+    successors : FDVars;
+    presences : FDVars;
+    setups : FDSetupVarArc;
+    departure : FDInt;
+    deadline : FDInt;
+    next : FDSearchSequence;
+end;
+
+{ Immutable indexed descriptor, shared by all search alternatives. }
+class FDSearchSeqPlan;
+var n : integer;
+    st : array[FDInt];
+    du : array[FDInt];
+    su : array[FDInt];
+    pr : array[FDInt];
+    arcs : array[FDSetupVarArc];
+    departure : FDInt;
+    deadline : FDInt;
+    next : FDSearchSeqPlan;
+end;
+
+function fdSearchSeqPlan(s : FDStore,r : FDSearchSequence,
+                         var vars : FDVars,var plan : FDSearchSeqPlan)->boolean;
+var n,k,i : integer;
+    st : array[FDInt];
+    du : array[FDInt];
+    su : array[FDInt];
+    pr : array[FDInt];
+    a : array[FDSetupVarArc];
+    p,q,t,u : FDVars;
+    arc : FDSetupVarArc;
+begin
+    while defined(r) do begin
+        n := fdArity(r.successors);
+        if n = 0 | n-1 <> fdArity(r.starts) | n-1 <> fdArity(r.durations) |
+           n-1 <> fdArity(r.presences) then return false;
+        if ~fdValidVars(s,r.starts) | ~fdValidVars(s,r.durations) |
+           ~fdValidVars(s,r.successors) then return false;
+        a := fdSequenceSetupIndex(s,r.setups,n);
+        if ~defined(a) then return false;
+        if defined(r.departure) then
+            if ~fdValidVars(s,FDVars(r.departure,NIL)) then return false;
+        if defined(r.deadline) then
+            if ~fdValidVars(s,FDVars(r.deadline,NIL)) then return false;
+        k := n; if k = 1 then k := 2;
+        st := newArray[FDInt](1,k); du := newArray[FDInt](1,k);
+        su := newArray[FDInt](1,k); pr := newArray[FDInt](1,k);
+        p := r.starts; q := r.durations; t := r.presences; u := r.successors;
+        for i := 1 to n do begin
+            su.atPut(i,u.item); vars := fdScheduleAddVar(s,vars,u.item); u := u.next;
+            if i > 1 then begin
+                st.atPut(i,p.item); du.atPut(i,q.item);
+                vars := fdScheduleAddVar(s,vars,p.item);
+                vars := fdScheduleAddVar(s,vars,q.item);
+                if defined(t.item) then begin
+                    if ~fdValidVars(s,FDVars(t.item,NIL)) then return false;
+                    pr.atPut(i,t.item); vars := fdScheduleAddVar(s,vars,t.item);
+                end;
+                p := p.next; q := q.next; t := t.next;
+            end;
+        end;
+        if defined(r.departure) then vars := fdScheduleAddVar(s,vars,r.departure);
+        if defined(r.deadline) then vars := fdScheduleAddVar(s,vars,r.deadline);
+        arc := r.setups;
+        while defined(arc) do begin
+            vars := fdScheduleAddVar(s,vars,arc.delay); arc := arc.next;
+        end;
+        plan := FDSearchSeqPlan(n,st,du,su,pr,a,r.departure,r.deadline,plan);
+        r := r.next;
+    end;
+    return true;
+end;
+
+function fdSearchSeqPick(best,x : FDInt)->FDInt;
+begin
+    if defined(x) then
+        if x.size() > 1 then
+            if ~defined(best) | x.size() < best.size() then return x;
+    return best;
+end;
+
+function fdSearchSeqPresence(p : FDSearchSeqPlan)->FDInt;
+var i : integer;
+    best : FDInt;
+begin
+    while defined(p) do begin
+        for i := 2 to p.n do best := fdSearchSeqPick(best,p.pr.at(i));
+        p := p.next;
+    end;
+    return best;
+end;
+
+class FDSearchSeqChoice;
+var plan : FDSearchSeqPlan;
+    source : integer;
+    x : FDInt;
+end;
+
+{ Prefer the open end of a depot-connected prefix, using minimum
+  remaining choices across routes. If all prefixes are closed,
+  fall back to first fail among all successor cells. }
+function fdSearchSeqSuccessor(p : FDSearchSeqPlan)->FDSearchSeqChoice;
+var i,j,k : integer;
+    x : FDInt;
+    best,front : FDSearchSeqChoice;
+begin
+    while defined(p) do begin
+        i := 1; k := 0;
+        while k < p.n & i >= 1 & i <= p.n do begin
+            x := p.su.at(i);
+            if x.size() > 1 then begin
+                if ~defined(front) | x.size() < front.x.size() then
+                    front := FDSearchSeqChoice(p,i,x);
+                k := p.n;
+            end else begin
+                j := x.value();
+                if j = 1 then k := p.n else begin i := j; k := k+1; end;
+            end;
+        end;
+        for i := 1 to p.n do begin
+            x := p.su.at(i);
+            if x.size() > 1 then
+                if ~defined(best) | x.size() < best.x.size() then
+                    best := FDSearchSeqChoice(p,i,x);
+        end;
+        p := p.next;
+    end;
+    if defined(front) then return front;
+    return best;
+end;
+
+{ Cheap setup first, breaking ties by the target's latest start.
+  These are ordering hints only, not a bound on an arbitrary objective. }
+function fdSearchSeqArc(c : FDSearchSeqChoice)->integer;
+var j,best,delay,latest,bd,bl : integer;
+    a : FDInt;
+    p : FDSearchSeqPlan;
+begin
+    p := c.plan;
+    for j := 1 to p.n do
+        if c.x.contains(j) then begin
+            delay := 0; latest := fdDomainMinWord()-1;
+            if j <> c.source then begin
+                a := fdSetupVarDelay(p.arcs.at(c.source),c.source,j);
+                if defined(a) then delay := fdActualRanges(a,NIL,0).low
+                else delay := fdDomainMinWord()-1;
+                if j > 1 then latest := fdDomainHigh(fdActualRanges(p.st.at(j),NIL,0))
+                else if defined(p.deadline) then latest := fdDomainHigh(fdActualRanges(p.deadline,NIL,0));
+            end;
+            if ~defined(best) | delay < bd | (delay = bd & latest < bl) then begin
+                best := j; bd := delay; bl := latest;
+            end;
+        end;
+    return best;
+end;
+
+{ Once topology is fixed, use selected setup variables first, then
+  active task and depot times. Inactive/unused cells still belong to
+  the final generic labeling phase. }
+function fdSearchSeqTiming(p : FDSearchSeqPlan)->FDInt;
+var i,j : integer;
+    x,delay,other : FDInt;
+begin
+    while defined(p) do begin
+        for i := 1 to p.n do begin
+            j := p.su.at(i).value();
+            if i <> j & j >= 1 & j <= p.n then begin
+                x := fdSetupVarDelay(p.arcs.at(i),i,j);
+                delay := fdSearchSeqPick(delay,x);
+                if i > 1 then begin
+                    other := fdSearchSeqPick(other,p.du.at(i));
+                    other := fdSearchSeqPick(other,p.st.at(i));
+                end else other := fdSearchSeqPick(other,p.departure);
+                if j = 1 then other := fdSearchSeqPick(other,p.deadline);
+            end;
+        end;
+        p := p.next;
+    end;
+    if defined(delay) then return delay;
+    return other;
+end;
+
+function fdSearchSequenceRun(vars : FDVars,p : FDSearchSeqPlan,
+                              objective : FDInt,incumbent : FDIncumbent)->boolean;
+var x : FDInt;
+    c : FDSearchSeqChoice;
+    j : integer;
+begin
+    if defined(incumbent) then
+        if fdBBPrune(objective,incumbent) then begin end else return false;
+    x := fdSearchSeqPresence(p);
+    if defined(x) then begin
+        if defined(incumbent) then if x.cell == objective.cell then
+            return fdSplitChoice(objective,~incumbent.minimize) &
+                   fdSearchSequenceRun(vars,p,objective,incumbent);
+        return fdSplitChoice(x,true) & fdSearchSequenceRun(vars,p,objective,incumbent);
+    end;
+    c := fdSearchSeqSuccessor(p);
+    if defined(c) then begin
+        if defined(incumbent) then if c.x.cell == objective.cell then
+            return fdSplitChoice(objective,~incumbent.minimize) &
+                   fdSearchSequenceRun(vars,p,objective,incumbent);
+        j := fdSearchSeqArc(c);
+        if defined(j) then
+            return (fdBind(c.x,j) | c.x.exclude(j)) &
+                   fdSearchSequenceRun(vars,p,objective,incumbent);
+        return fdSplitChoice(c.x,false) & fdSearchSequenceRun(vars,p,objective,incumbent);
+    end;
+    if defined(incumbent) then
+        if objective.size() > 1 then
+            return fdSplitChoice(objective,~incumbent.minimize) &
+                   fdSearchSequenceRun(vars,p,objective,incumbent);
+    x := fdSearchSeqTiming(p);
+    if ~defined(x) then x := fdSplitFirstFail(vars);
+    if ~defined(x) then return true;
+    return fdSplitChoice(x,false) & fdSearchSequenceRun(vars,p,objective,incumbent);
+end;
+
+function fdVariableSequenceLabel(s : FDStore,vars : FDVars,r : FDSearchSequence)->boolean;
+var p : FDSearchSeqPlan;
+begin
+    if ~fdValidVars(s,vars) then return false;
+    if fdSearchSeqPlan(s,r,vars,p) then begin end else return false;
+    return fdSearchSequenceRun(vars,p,NIL,NIL);
+end;
+
+function fdVariableSequenceBranchBoundValue(s : FDStore,vars : FDVars,r : FDSearchSequence,
+                                             objective : FDInt,minimize : boolean)->integer;
+var p : FDSearchSeqPlan;
+    incumbent : FDIncumbent;
+begin
+    vars := FDVars(objective,vars);
+    if ~fdValidVars(s,vars) then return NIL;
+    if fdSearchSeqPlan(s,r,vars,p) then begin end else return NIL;
+    incumbent := FDIncumbent(NIL,minimize);
+    for fdSearchSequenceRun(vars,p,objective,incumbent) do
+        incumbent.best := FDValue(objective.value(),NIL);
+    if defined(incumbent.best) then return incumbent.best.number;
+    return NIL;
+end;
+
+function fdVariableSequenceBranchBound(s : FDStore,vars : FDVars,r : FDSearchSequence,
+                                        objective : FDInt,minimize : boolean)->boolean;
+var best : integer;
+begin
+    best := fdVariableSequenceBranchBoundValue(s,vars,r,objective,minimize);
+    if ~defined(best) then return false;
+    return fdBind(objective,best) & fdVariableSequenceLabel(s,vars,r);
+end;

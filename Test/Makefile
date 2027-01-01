@@ -91,6 +91,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-fd-schedule-search.ref clp-fd-schedule-search.log
 	@$(LC) --clp -s 18000 -m 100000 clp-fd-flex-search-test.led > clp-fd-flex-search.log
 	@diff --ignore-space-change clp-fd-flex-search.ref clp-fd-flex-search.log
+	@$(LC) --clp -s 18000 -m 100000 clp-fd-sequence-search-test.led > clp-fd-sequence-search.log
+	@diff --ignore-space-change clp-fd-sequence-search.ref clp-fd-sequence-search.log
 	@$(LC) --clp -s 16000 -m 100000 clp-fd-schedule-interval-test.led > clp-fd-schedule-interval.log
 	@diff --ignore-space-change clp-fd-schedule-interval.ref clp-fd-schedule-interval.log
 	@$(LC) --clp -s 2000 -m 10000 clp-fd-queue.led > clp-fd-queue.log
@@ -249,6 +251,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-flex-search-stress.log > clp-fd-flex-search-stress-result.log
 	@grep -Ev '^$$' clp-fd-flex-search.ref > clp-fd-flex-search-stress-expected.log
 	@diff --ignore-space-change clp-fd-flex-search-stress-expected.log clp-fd-flex-search-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 18000 -m 100000 clp-fd-sequence-search-test.led > clp-fd-sequence-search-stress.log
+	@grep -q '^finished gc$$' clp-fd-sequence-search-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-sequence-search-stress.log > clp-fd-sequence-search-stress-result.log
+	@grep -Ev '^$$' clp-fd-sequence-search.ref > clp-fd-sequence-search-stress-expected.log
+	@diff --ignore-space-change clp-fd-sequence-search-stress-expected.log clp-fd-sequence-search-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 16000 -m 100000 clp-fd-schedule-interval-test.led > clp-fd-schedule-interval-stress.log
 	@grep -q '^finished gc$$' clp-fd-schedule-interval-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-schedule-interval-stress.log > clp-fd-schedule-interval-stress-result.log
@@ -519,6 +526,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-flex-search-stress.log > clp-fd-flex-search-stress-result.log
 	@grep -Ev '^$$' clp-fd-flex-search.ref > clp-fd-flex-search-stress-expected.log
 	@diff --ignore-space-change clp-fd-flex-search-stress-expected.log clp-fd-flex-search-stress-result.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -s 18000 -m 100000 clp-fd-sequence-search-test.led > clp-fd-sequence-search-stress.log
+	@grep -q '^finished gc$$' clp-fd-sequence-search-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-sequence-search-stress.log > clp-fd-sequence-search-stress-result.log
+	@grep -Ev '^$$' clp-fd-sequence-search.ref > clp-fd-sequence-search-stress-expected.log
+	@diff --ignore-space-change clp-fd-sequence-search-stress-expected.log clp-fd-sequence-search-stress-result.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -s 16000 -m 100000 clp-fd-schedule-interval-test.led > clp-fd-schedule-interval-stress.log
 	@grep -q '^finished gc$$' clp-fd-schedule-interval-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-schedule-interval-stress.log > clp-fd-schedule-interval-stress-result.log
@@ -775,3 +787,5 @@ TOCLEAN += clp-fd-large-schedule.log clp-fd-jobshop.log clp-fd-vrptw.log
 TOCLEAN += clp-fd-ttef.log clp-fd-ttef-gc.log clp-fd-ttef-stress.log clp-fd-ttef-stress-result.log clp-fd-ttef-stress-expected.log
 
 TOCLEAN += clp-fd-seqvars.log clp-fd-seqvars-gc.log clp-fd-vrptw-opt.log clp-fd-seqvars-stress.log clp-fd-seqvars-stress-result.log clp-fd-seqvars-stress-expected.log
+
+TOCLEAN += clp-fd-sequence-search.log clp-fd-sequence-search-stress.log clp-fd-sequence-search-stress-result.log clp-fd-sequence-search-stress-expected.log

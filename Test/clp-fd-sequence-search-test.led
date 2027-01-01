@@ -1,0 +1,103 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+include "clp-fd-sequence.led";
+include "clp-fd-search.led";
+include "clp-fd-sequence-search.led";
+
+var s,t : FDStore;
+    a,d,x,y,u,v,w,p,z,h : FDInt;
+    starts,durations,path,flags : FDVars;
+    travel : FDSetupVarArc;
+    r : FDSearchSequence;
+    n,expected,ties,best,i,j,k,l,m : integer;
+    domain : FDDomain;
+    hooks : FDHook;
+    ok : boolean;
+begin
+    s := newFDStore();
+    a := fdInt(s,0,2); d := fdInt(s,1,2);
+    x := fdInt(s,0,1); y := fdInt(s,0,1);
+    u := fdInt(s,1,2); v := fdInt(s,1,2); p := fdInt(s,0,1);
+    z := fdInt(s,0,0); h := fdInt(s,3,3);
+    starts := FDVars(a,NIL); durations := FDVars(d,NIL);
+    path := FDVars(u,FDVars(v,NIL)); flags := FDVars(p,NIL);
+    travel := FDSetupVarArc(1,2,x,FDSetupVarArc(2,1,y,NIL));
+    r := FDSearchSequence(starts,durations,path,flags,travel,z,h,NIL);
+    if fdSequenceSetupVars(s,starts,durations,path,flags,travel,z,h) then begin
+        domain := x.cell.domain; hooks := s.hooks; n := 0; ties := 0; expected := 0; ok := true;
+        { Independent assignment count: absence leaves all time fields free. }
+        for i := 0 to 2 do for j := 1 to 2 do for k := 0 to 1 do for l := 0 to 1 do begin
+            expected := expected+1;
+            if k <= i & i+j+l <= 3 then expected := expected+1;
+        end;
+        for fdVariableSequenceLabel(s,NIL,r) do begin
+            n := n+1;
+            if p.value() = 0 then begin
+                if u.value() <> 1 | v.value() <> 2 then ok := false;
+            end else if u.value() <> 2 | v.value() <> 1 |
+                       x.value() > a.value() | a.value()+d.value()+y.value() > 3 then ok := false;
+        end;
+        if ok & n = expected then print("optional assignment oracle "+n+"\n");
+        best := fdVariableSequenceBranchBoundValue(s,NIL,r,x+1,false);
+        for fdVariableSequenceBranchBound(s,NIL,r,x+1,false) do begin
+            ties := ties+1;
+            if x.value() <> 1 then ok := false;
+        end;
+        if ok then print("shifted maximum "+best+" ties "+ties+"\n");
+        if x.cell.domain == domain & s.hooks == hooks then print("route rollback\n");
+    end;
+    { All arcs available, both mandatory, zero times. Two orders.
+      Presence NIL is a required placeholder. }
+    s := newFDStore(); z := fdInt(s,0,0);
+    u := fdInt(s,1,3); v := fdInt(s,1,3); w := fdInt(s,1,3);
+    path := FDVars(u,FDVars(v,FDVars(w,NIL)));
+    starts := FDVars(z,FDVars(z,NIL)); durations := starts;
+    flags := FDVars(NIL,FDVars(NIL,NIL)); travel := NIL;
+    for i := 1 to 3 do for j := 1 to 3 do
+        if i <> j then travel := FDSetupVarArc(i,j,z,travel);
+    r := FDSearchSequence(starts,durations,path,flags,travel,z,z,NIL);
+    if fdSequenceSetupVars(s,starts,durations,path,flags,travel,z,z) then begin
+        n := 0;
+        for fdVariableSequenceLabel(s,NIL,r) do n := n+1;
+        print("mandatory orders "+n+"\n");
+        print("successor optimum "+fdVariableSequenceBranchBoundValue(s,NIL,r,u,true)+" "+
+              fdVariableSequenceBranchBoundValue(s,NIL,r,u,false)+"\n");
+    end;
+
+    { Shared presence/successor view and a wide selected setup.
+      Monotone delay projection and binary search must not enumerate
+      its billion values. }
+    s := newFDStore(); z := fdInt(s,0,0);
+    p := fdInt(s,0,1); u := p+1; v := fdInt(s,1,2);
+    a := fdInt(s,1000000000,1000000000); d := z; x := fdInt(s,0,1000000000);
+    starts := FDVars(a,NIL); durations := FDVars(d,NIL);
+    path := FDVars(u,FDVars(v,NIL)); flags := FDVars(p,NIL);
+    travel := FDSetupVarArc(1,2,x,FDSetupVarArc(2,1,z,NIL));
+    r := FDSearchSequence(starts,durations,path,flags,travel,z,a,NIL);
+    if fdSequenceSetupVars(s,starts,durations,path,flags,travel,z,a) then begin
+        domain := x.cell.domain;
+        print("wide setup maximum "+fdVariableSequenceBranchBoundValue(s,NIL,r,x,false)+"\n");
+        for fdBind(p,1) do
+            print("selected setup maximum "+fdVariableSequenceBranchBoundValue(s,NIL,r,x,false)+"\n");
+        if x.cell.domain == domain & p.size() = 2 then print("wide setup restored\n");
+    end;
+
+    { Empty sequence, arbitrary signed objective and validation. }
+    s := newFDStore(); u := fdInt(s,1,1); m := fdDomainMinWord();
+    x := fdInt(s,m,m-1); path := FDVars(u,NIL);
+    r := FDSearchSequence(NIL,NIL,path,NIL,NIL,NIL,NIL,NIL);
+    if fdSequenceSetupVars(s,NIL,NIL,path,NIL,NIL,NIL,NIL) then begin
+        if fdVariableSequenceBranchBoundValue(s,NIL,r,x,true) = m &
+           fdVariableSequenceBranchBoundValue(s,NIL,r,x,false) = m-1 then
+            print("whole word objective\n");
+    end;
+    t := newFDStore();
+    if ~fdVariableSequenceLabel(s,NIL,FDSearchSequence(NIL,NIL,
+        FDVars(fdInt(t,1,1),NIL),NIL,NIL,NIL,NIL,NIL)) then print("mixed store rejected\n");
+    if ~fdVariableSequenceLabel(s,NIL,FDSearchSequence(NIL,NIL,
+        FDVars(u,FDVars(u,NIL)),NIL,NIL,NIL,NIL,NIL)) then print("shape rejected\n");
+end;

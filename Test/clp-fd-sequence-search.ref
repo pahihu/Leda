@@ -1,0 +1,14 @@
+parse ok, starting execution
+optional assignment oracle 36
+shifted maximum 2 ties 16
+route rollback
+mandatory orders 2
+successor optimum 2 3
+wide setup maximum 1000000000
+selected setup maximum 1000000000
+wide setup restored
+whole word objective
+mixed store rejected
+shape rejected
+
+execution ended normally
