@@ -416,19 +416,22 @@ sorts activities once by descending earliest start, then scans those
 starts for each distinct latest completion. The scan cumulatively
 integrates the compulsory profile and adds the free energy of activities
 contained in the window, without counting their compulsory parts twice.
-Among the remaining activities whose earliest start is in the window,
-it retains the largest additional free-energy candidate at its earliest
-start and derives a lower bound from the residual capacity. The
-backward pass reflects endpoint coordinates with -1-x (safe at the
+A second scan in ascending earliest-start order keeps the minimum
+slack among windows with left <= the tested activity's earliest start.
+For each noncontained activity its own compulsory overlap and its
+extra earliest-start energy depend only on the right boundary. This
+derives every eligible contained-free-energy directional bound in
+quadratic time, rather than updating only the largest-energy candidate
+(or losing ties). The backward pass reflects endpoint coordinates with -1-x (safe at the
 signed minimum), deriving corresponding latest-start bounds. Bounds
 are collected separately until each directional scan finishes.
 The scan, profile construction and sorting are O(n^2) time and O(n)
 scratch space per direction. The complete propagator also includes
 unary edge checks and candidate probes, so its total cost need not be
 quadratic. This implements the contained-free-energy overload and
-maximum-extra forward/backward update rules; it does not enumerate every
-partial-overlap energetic cut or claim every TTEF variant's filtering
-strength. Large sets can retain values the old cubic sweep would
+all-candidate forward/backward update rules for these windows; it does
+not enumerate every partial-overlap energetic cut or claim every
+TTEF variant's filtering strength. Large sets can retain values the old cubic sweep would
 reject. If the total horizon budget is not representable the older
 checked-window sweep is used instead; unrepresentable window budgets
 are conservatively skipped. Complete assignments are checked exactly.
@@ -650,9 +653,22 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   NIL deadline. Local arc checks handle affine aliases by jointly
   enumerating shared cells and using extrema for independent fields.
   Distinct arc checks remain a relaxation until complete assignment.
-  A common feasibility graph checks singleton cells once per pass;
-  nonsingleton cells use candidate probes. The original constant
-  interfaces remain available for cheaper fixed-time models.
+  A sparse per-source index avoids global transition-list searches.
+  Each posted sequence owns a trailed immutable snapshot of the
+  common filtered graph, matching/SCC state and raw domains of all
+  participating cells. With only domain deletions, a probe rechecks
+  arcs touching changed cells (including affine aliases); unchanged
+  rows and successful unchanged graphs are shared. Domain expansions
+  invalidate the snapshot, and backtracking restores the parent.
+  Singleton cells are checked by the common graph. A wide (at least
+  64 values) raw cell used exclusively in duration/delay views can
+  use a binary search for its supported prefix of the sorted explicit
+  domain, provided every view is nonnegative without signed wrap over
+  the raw range. This preserves holes and cuts the graph-probe count
+  to logarithmic; aliases to starts, flags, successors or depot bounds
+  and other nonmonotone cases retain per-value support checks.
+  This is not a compressed domain representation. The original
+  constant interfaces remain available for cheaper fixed-time models.
 - =fdSequenceCost(s,successors,costs,total)= constrains the sum of
   selected arc costs to an FDInt total independently of travel delays.
   The square FDRows matrix has nonnegative costs and zero diagonal
@@ -1688,9 +1704,22 @@ ends, duration, demand and capacity, and cross-pass circuit
 snapshot reuse, expansion rejection and sibling rollback.
 =clp-fd-ttef-gc.led= repeats representative paths under forced
 collection. =clp-fd-ttef-check.py= enumerates integer schedules
-and compares contained-free-energy overloads and all retained
-start bounds with an independent oracle. The resource oracle also
+and compares the exact directional contained-free-energy cuts
+against an independent cubic window/all-candidate specification,
+in addition to checking all feasible assignments. The resource oracle also
 includes wide explicit domains for mandatory/optional and affine
 activities. The resource benchmark measures wide flexible propagation
 and isolated 32/64-activity energetic sweeps in addition to the prior
 workloads.
+
+
+=Test/clp-fd-schedule-scale.py= exercises propagation and verifies a
+known feasible witness for 6x4 and 8x4 job shops, two-vehicle routing
+with 6 and 8 customers, and a 2001-value duration/delay domain.
+It is a propagation benchmark, not an optimal-solution search.
+The variable-sequence regression additionally checks sparse prefix
+filtering, signed affine wrap fallback, persistent depot SCC seeds,
+time-only graph reuse, expansion invalidation and sibling restoration.
+A general compressed FDCell representation would need changes to
+the core FDValue-based domain API and its global constraints; it
+remains a separate migration.

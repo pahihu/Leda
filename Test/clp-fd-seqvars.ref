@@ -17,5 +17,18 @@ cost forward 4
 cost restored 2 2 8
 cost sum overflow rejected
 nonzero self cost rejected
+wide sparse duration prefix 50
+wide sparse last support 98
+wide sparse holes and upper cut
+wrapping duration fallback 61
+sequence persistent SCC seed
+sequence unchanged snapshot reused
+sequence time-only change shares graph
+sequence time-only graph cut 1 2 0
+sequence expanded snapshot rejected
+sequence expanded graph rebuilt 2 2
+sequence parent snapshot restored
+sequence sibling route 2 1
+sequence sibling snapshot restored
 
 execution ended normally

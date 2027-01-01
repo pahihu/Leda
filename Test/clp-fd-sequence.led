@@ -299,21 +299,6 @@ begin
     return NIL;
 end;
 
-function fdSetupVarValid(s : FDStore, setups : FDSetupVarArc, n : integer)->boolean;
-var d : FDInt;
-begin
-    while defined(setups) do begin
-        if setups.source < 1 | setups.source > n | setups.target < 1 |
-           setups.target > n | setups.source = setups.target then return false;
-        if ~fdValidVars(s,FDVars(setups.delay,NIL)) then return false;
-        d := fdSetupVarDelay(setups.next,setups.source,setups.target);
-        if defined(d) then
-            if ~(d.cell == setups.delay.cell) | d.offset <> setups.delay.offset then return false;
-        setups := setups.next;
-    end;
-    return true;
-end;
-
 { Evaluate extrema under raw-cell bindings. Affine views can wrap,
   so base-domain endpoints are not necessarily view endpoints. }
 function fdSetupExtreme(x : FDInt, choices : FDChoice,
@@ -402,108 +387,344 @@ end;
   even for absent jobs/unused arcs. This mirrors flexible cumulative
   semantics and prevents arbitrary negative values from surviving
   complete assignment. Different arc probes relax unrelated aliases. }
+{ Graph snapshots are immutable. Domains are captured separately so
+  an unchanged arc graph can be shared even after a time-domain cut. }
+class FDSequenceDomains;
+var cell : FDCell;
+    domain : FDValue;
+    next : FDSequenceDomains;
+end;
+
+class FDSequenceGraph;
+var arcs : array[FDValue];
+    cache : FDCircuitCache;
+end;
+
+class FDSequenceSnapshot;
+var graph : FDSequenceGraph;
+    domains : FDSequenceDomains;
+end;
+
+class FDSequenceState;
+var snapshot : FDSequenceSnapshot;
+end;
+
+function fdSequenceDomains(vars : FDVars)->FDSequenceDomains;
+var saved : FDSequenceDomains;
+begin
+    while defined(vars) do begin
+        saved := FDSequenceDomains(vars.item.cell,vars.item.cell.domain,saved);
+        vars := vars.next;
+    end;
+    return saved;
+end;
+
+function fdSequenceSnapshotValid(saved : FDSequenceSnapshot)->boolean;
+var p : FDSequenceDomains;
+begin
+    if ~defined(saved) then return false;
+    p := saved.domains;
+    while defined(p) do begin
+        if ~fdCircuitSubset(p.cell.domain,p.domain) then return false;
+        p := p.next;
+    end;
+    return true;
+end;
+
+function fdSequenceDirty(saved : FDSequenceDomains)->FDVisit;
+var dirty : FDVisit;
+begin
+    while defined(saved) do begin
+        if ~cfunction Leda_object_equals(saved.cell.domain,saved.domain)->boolean then
+            dirty := FDVisit(saved.cell,dirty);
+        saved := saved.next;
+    end;
+    return dirty;
+end;
+
+function fdSequenceTouched(x : FDInt, dirty : FDVisit)->boolean;
+begin return defined(x) & fdSeen(dirty,x.cell); end;
+
+{ Index allowed arcs by source once at posting, retaining sparse
+  adjacency lists rather than an n*n matrix. }
+function fdSequenceSetupIndex(s : FDStore, setups : FDSetupVarArc, n : integer)->array[FDSetupVarArc];
+var rows : array[FDSetupVarArc];
+    d : FDInt;
+begin
+    if n = 1 then rows := newArray[FDSetupVarArc](1,2)
+    else rows := newArray[FDSetupVarArc](1,n);
+    while defined(setups) do begin
+        if setups.source < 1 | setups.source > n | setups.target < 1 |
+           setups.target > n | setups.source = setups.target then return NIL;
+        if ~fdValidVars(s,FDVars(setups.delay,NIL)) then return NIL;
+        d := fdSetupVarDelay(rows.at(setups.source),setups.source,setups.target);
+        if defined(d) then begin
+            if ~(d.cell == setups.delay.cell) | d.offset <> setups.delay.offset then return NIL;
+        end else rows.atPut(setups.source,FDSetupVarArc(setups.source,setups.target,
+                                  setups.delay,rows.at(setups.source)));
+        setups := setups.next;
+    end;
+    return rows;
+end;
+
 function fdSetupVarNonnegative(durations : array[FDInt], setups : FDSetupVarArc,
-                                n : integer, choices : FDChoice)->boolean;
+                                n : integer, choices : FDChoice, fresh : boolean,
+                                dirty : FDVisit)->boolean;
 var i : integer;
 begin
     for i := 2 to n do
-        if ~defined(fdSetupExtreme(durations.at(i),choices,true,true)) then return false;
+        if fresh | fdSequenceTouched(durations.at(i),dirty) then
+            if ~defined(fdSetupExtreme(durations.at(i),choices,true,true)) then return false;
     while defined(setups) do begin
-        if ~defined(fdSetupExtreme(setups.delay,choices,true,true)) then return false;
+        if fresh | fdSequenceTouched(setups.delay,dirty) then
+            if ~defined(fdSetupExtreme(setups.delay,choices,true,true)) then return false;
         setups := setups.next;
     end;
     return true;
+end;
+
+{ A deletion-only common graph is a valid starting point for any
+  narrowed domain or raw-cell candidate. Recheck an arc only when a
+  participating view is dirty; all aliases of the fixed cell count.
+  Nonnegative unused fields and the depot window are checked separately.
+  The matching/SCC cache is passed by value to a scratch probe. }
+function fdSequenceVarsGraph(starts,durations,presence : array[FDInt],
+              successors : FDVars, setups : FDSetupVarArc,
+              index : array[FDSetupVarArc], departure,deadline : FDInt, n : integer,
+              fixed : FDCell, base : integer, seed : FDSequenceGraph,
+              dirty : FDVisit)->FDSequenceGraph;
+var arcs : array[FDValue];
+    p,q,row,old : FDValue;
+    cache : FDCircuitCache;
+    choices,b : FDChoice;
+    flag,target,delay,left,duration,right : FDInt;
+    components : array[integer];
+    i,j,active : integer;
+    ok,mandatory,fresh,same,check,rowSame : boolean;
+begin
+    if ~defined(index) then return NIL;
+    fresh := ~defined(seed);
+    if defined(fixed) then begin
+        choices := FDChoice(fixed,base,NIL);
+        dirty := FDVisit(fixed,dirty);
+    end;
+    if ~fresh & ~defined(dirty) then return seed;
+    if ~fdSetupVarNonnegative(durations,setups,n,choices,fresh,dirty) then return NIL;
+    if defined(departure) & defined(deadline) then
+        if fresh | fdSequenceTouched(departure,dirty) | fdSequenceTouched(deadline,dirty) then
+            if ~fdSetupVarTimePossible(departure,NIL,NIL,deadline,choices) then return NIL;
+    if fresh then arcs := fdCircuitBuild(successors,n,true,fixed,base)
+    else begin
+        if n = 1 then arcs := newArray[FDValue](1,2)
+        else arcs := newArray[FDValue](1,n);
+        for i := 1 to n do arcs.atPut(i,seed.arcs.at(i));
+        cache := seed.cache;
+    end;
+    if ~defined(arcs) then return NIL;
+    if n = 1 then begin
+        if fresh | fdSequenceTouched(successors.item,dirty) then
+            if ~fdContains(fdActualDomain(successors.item,fixed,base),1) then return NIL;
+        if fresh then return FDSequenceGraph(arcs,NIL);
+        return seed;
+    end;
+    mandatory := false; same := ~fresh;
+    for i := 1 to n do begin
+        p := arcs.at(i); old := p; row := NIL; rowSame := ~fresh;
+        flag := NIL;
+        if i <> 1 then flag := presence.at(i);
+        while defined(p) do begin
+            j := p.number;
+            check := fresh | fdSequenceTouched(successors.item,dirty) |
+                     fdSequenceTouched(flag,dirty);
+            target := NIL; delay := NIL; left := NIL; duration := NIL; right := NIL;
+            if j <> i then begin
+                delay := fdSetupVarDelay(index.at(i),i,j);
+                left := departure; right := deadline;
+                if i <> 1 then begin left := starts.at(i); duration := durations.at(i); end;
+                if j <> 1 then begin target := presence.at(j); right := starts.at(j); end;
+                check := check | fdSequenceTouched(target,dirty) |
+                         fdSequenceTouched(left,dirty) | fdSequenceTouched(duration,dirty) |
+                         fdSequenceTouched(delay,dirty) | fdSequenceTouched(right,dirty);
+            end;
+            ok := true;
+            if check then begin
+                b := fdResourceBind(successors.item,j,choices); ok := defined(b);
+                if ok & i <> 1 then begin
+                    active := 1; if j = i then active := 0;
+                    if defined(flag) then begin
+                        b := fdResourceBind(flag,active,b); ok := defined(b);
+                    end else ok := active = 1;
+                end;
+                if ok & j <> i then begin
+                    ok := defined(delay);
+                    if ok & defined(target) then begin
+                        b := fdResourceBind(target,1,b); ok := defined(b);
+                    end;
+                    if ok & defined(left) then ok := fdSetupVarTimePossible(left,duration,delay,right,b);
+                end;
+            end;
+            if ok then begin
+                if ~rowSame then row := FDValue(j,row);
+            end else if rowSame then begin
+                { Copy only when the first arc is removed. Unchanged
+                  rows allocate no FDValue cells in candidate probes. }
+                q := old;
+                while ~(q == p) do begin row := FDValue(q.number,row); q := q.next; end;
+                rowSame := false;
+            end;
+            p := p.next;
+        end;
+        if rowSame then row := old
+        else if ~fresh then row := fdReverse(row);
+        if ~defined(row) then return NIL;
+        if ~rowSame then same := false;
+        if i <> 1 & ~fdContains(row,i) then mandatory := true;
+        arcs.atPut(i,row); successors := successors.next;
+    end;
+    if same then return seed;
+    if mandatory then begin
+        row := fdRemove(arcs.at(1),1);
+        if ~defined(row) then return NIL;
+        arcs.atPut(1,row);
+    end;
+    { Same depot SCC rule as the constant model. Reuse directed SCCs
+      when the circuit cache has a deletion-only partition. }
+    if defined(cache) & defined(cache.directed) then begin
+        cache := FDCircuitCache(cache.owners,cache.alternating,
+                                fdSCCUpdate(arcs,n,NIL,cache.directed));
+        components := cache.directed.labels;
+    end else components := fdGraphComponents(arcs,n);
+    for i := 2 to n do
+        if components.at(i) <> components.at(1) then begin
+            if ~fdContains(arcs.at(i),i) then return NIL;
+            arcs.atPut(i,FDValue(i,NIL));
+        end;
+    if ~fdCircuitFilterCached(arcs,n,true,cache) then return NIL;
+    return FDSequenceGraph(arcs,cache);
 end;
 
 function fdSequenceVarsPossible(starts,durations,presence : array[FDInt],
               successors : FDVars, setups : FDSetupVarArc,
               departure,deadline : FDInt, n : integer,
               fixed : FDCell, base : integer)->boolean;
-var arcs : array[FDValue];
-    p,row : FDValue;
-    choices,b : FDChoice;
-    flag,delay,left,duration,right : FDInt;
-    i,j,active : integer;
-    ok,mandatory : boolean;
 begin
-    if defined(fixed) then choices := FDChoice(fixed,base,NIL);
-    if ~fdSetupVarNonnegative(durations,setups,n,choices) then return false;
-    if defined(departure) & defined(deadline) then
-        if ~fdSetupVarTimePossible(departure,NIL,NIL,deadline,choices) then return false;
-    arcs := fdCircuitBuild(successors,n,true,fixed,base);
-    if ~defined(arcs) then return false;
-    if n = 1 then return true;
-    mandatory := false;
-    for i := 1 to n do begin
-        p := arcs.at(i); row := NIL;
-        while defined(p) do begin
-            j := p.number;
-            b := fdResourceBind(successors.item,j,choices);
-            ok := defined(b);
-            if ok & i <> 1 then begin
-                flag := presence.at(i); active := 1;
-                if j = i then active := 0;
-                if defined(flag) then begin
-                    b := fdResourceBind(flag,active,b); ok := defined(b);
-                end else ok := active = 1;
-            end;
-            if ok & j <> i then begin
-                delay := fdSetupVarDelay(setups,i,j);
-                ok := defined(delay);
-                if ok & j <> 1 then begin
-                    flag := presence.at(j);
-                    if defined(flag) then begin
-                        b := fdResourceBind(flag,1,b); ok := defined(b);
-                    end;
-                end;
-                if ok then begin
-                    left := departure; duration := NIL; right := deadline;
-                    if i <> 1 then begin left := starts.at(i); duration := durations.at(i); end;
-                    if j <> 1 then right := starts.at(j);
-                    { A NIL departure disables the initial time bound,
-                      not the requirement for an explicit allowed arc.
-                      A real job always checks its own outgoing endpoint. }
-                    if defined(left) then ok := fdSetupVarTimePossible(left,duration,delay,right,b);
-                end;
-            end;
-            if ok then row := FDValue(j,row);
-            p := p.next;
-        end;
-        if ~defined(row) then return false;
-        if i <> 1 & ~fdContains(row,i) then mandatory := true;
-        arcs.atPut(i,row); successors := successors.next;
-    end;
-    return fdSequenceDepotFilter(arcs,n,mandatory);
+    return defined(fdSequenceVarsGraph(starts,durations,presence,successors,setups,
+                   fdSequenceSetupIndex(successors.item.store,setups,n),departure,deadline,n,fixed,base,NIL,NIL));
 end;
 
-{ A common graph checks all singleton cells already. Avoid repeating
-  the same expensive graph probe for each constant duration, depot
-  bound and travel arc. If a later cut changes another domain, the
-  store's next propagation pass rechecks the common graph. }
-function fdSequenceVarsPass(vars : FDVars,
-                            possible : function(FDCell,integer)->boolean,
+{ Wide duration/delay-only cells admit a prefix filter. All views
+  must be nonnegative throughout the raw domain, with no affine wrap.
+  A cell used as a start, successor, presence or depot bound is not
+  eligible, even if a particular graph would be monotone. Decreasing
+  an eligible raw value can only relax selected time inequalities. }
+function fdSequenceSameCell(x : FDInt, cell : FDCell)->boolean;
+begin return defined(x) & x.cell == cell; end;
+
+function fdSequencePositiveView(x : FDInt, cell : FDCell, low,high : integer)->boolean;
+var a,b : integer;
+begin
+    if ~fdSequenceSameCell(x,cell) then return true;
+    a := fdCheckedAdd(low,x.offset); b := fdCheckedAdd(high,x.offset);
+    return defined(a) & defined(b) & a >= 0;
+end;
+
+function fdSequenceMonotone(starts,durations,presence : array[FDInt],
+              successors : FDVars, setups : FDSetupVarArc, departure,deadline : FDInt,
+              n : integer, cell : FDCell, low,high : integer)->boolean;
+var i : integer;
+begin
+    if fdSequenceSameCell(departure,cell) | fdSequenceSameCell(deadline,cell) then return false;
+    while defined(successors) do begin
+        if fdSequenceSameCell(successors.item,cell) then return false;
+        successors := successors.next;
+    end;
+    for i := 2 to n do begin
+        if fdSequenceSameCell(starts.at(i),cell) | fdSequenceSameCell(presence.at(i),cell) then return false;
+        if ~fdSequencePositiveView(durations.at(i),cell,low,high) then return false;
+    end;
+    while defined(setups) do begin
+        if ~fdSequencePositiveView(setups.delay,cell,low,high) then return false;
+        setups := setups.next;
+    end;
+    return true;
+end;
+
+{ Sorted explicit domains can contain holes. Binary search by list
+  position, not integer midpoint, and copy exactly the supported
+  prefix. Traversing the shrinking halves (and copying once) costs
+  O(domain size) list work and O(log domain size) graph probes. }
+function fdSequencePrefix(d,last : FDValue, count : integer,
+                          possible : function(integer)->boolean)->FDValue;
+var q,p,out : FDValue;
+    lo,hi,mid,i : integer;
+begin
+    if possible(last.number) then return d;
+    if ~possible(d.number) then return NIL;
+    lo := 1; hi := count; q := d;
+    while hi-lo > 1 do begin
+        mid := lo+(hi-lo)/2; p := q;
+        for i := lo+1 to mid do p := p.next;
+        if possible(p.number) then begin lo := mid; q := p; end
+        else hi := mid;
+    end;
+    p := d;
+    for i := 1 to lo do begin out := FDValue(p.number,out); p := p.next; end;
+    return fdReverse(out);
+end;
+
+{ Capture the domains before probing. The graph and matching are
+  never mutated by sibling probes; only a successful common snapshot
+  is published on the ordinary trail. Reuse requires every time,
+  presence, successor and delay domain to be a subset of its seed. }
+function fdSequenceVarsPass(vars : FDVars, state : FDSequenceState,
+                            graph : function(FDCell,integer,FDSequenceGraph,FDVisit)->FDSequenceGraph,
+                            monotone : function(FDCell,integer,integer)->boolean,
                             var changed : boolean)->boolean;
-var d,out : FDValue;
+var d,out,last : FDValue;
+    count : integer;
+    saved : FDSequenceSnapshot;
+    common,seed : FDSequenceGraph;
+    domains : FDSequenceDomains;
+    dirty : FDVisit;
     same : boolean;
 begin
-    if ~possible(NIL,0) then return false;
+    saved := state.snapshot;
+    if fdSequenceSnapshotValid(saved) then begin
+        seed := saved.graph; dirty := fdSequenceDirty(saved.domains);
+    end;
+    common := graph(NIL,0,seed,dirty);
+    if ~defined(common) then return false;
+    if defined(saved) & defined(seed) & ~defined(dirty) then domains := saved.domains
+    else domains := fdSequenceDomains(vars);
     while defined(vars) do begin
         d := vars.item.cell.domain;
         if ~defined(d) then return false;
         if defined(d.next) then begin
-            out := NIL; same := true;
-            while defined(d) do begin
-                if possible(vars.item.cell,d.number) then out := FDValue(d.number,out)
-                else same := false;
-                d := d.next;
+            dirty := fdSequenceDirty(domains);
+            last := d; count := 1;
+            while defined(last.next) do begin last := last.next; count := count+1; end;
+            if count >= 64 & defined(monotone) & monotone(vars.item.cell,d.number,last.number) then
+                out := fdSequencePrefix(d,last,count,function(value:integer)->boolean;
+                    begin return defined(graph(vars.item.cell,value,common,dirty)); end)
+            else begin
+                out := NIL; same := true;
+                while defined(d) do begin
+                    if defined(graph(vars.item.cell,d.number,common,dirty)) then out := FDValue(d.number,out)
+                    else same := false;
+                    d := d.next;
+                end;
+                if same then out := vars.item.cell.domain else out := fdReverse(out);
             end;
             if ~defined(out) then return false;
-            if ~same then begin
-                vars.item.cell.domain <- fdReverse(out); changed := true;
+            if ~cfunction Leda_object_equals(out,vars.item.cell.domain)->boolean then begin
+                vars.item.cell.domain <- out; changed := true;
             end;
         end;
         vars := vars.next;
     end;
+    if ~defined(saved) | ~defined(seed) |
+       ~cfunction Leda_object_equals(saved.domains,domains)->boolean then
+        state.snapshot <- FDSequenceSnapshot(common,domains);
     return true;
 end;
 
@@ -519,12 +740,15 @@ var n,i : integer;
     st,du,pr : array[FDInt];
     vars,p : FDVars;
     arc : FDSetupVarArc;
+    index : array[FDSetupVarArc];
+    state : FDSequenceState;
 begin
     if ~fdValidVars(s,starts) | ~fdValidVars(s,durations) | ~fdValidVars(s,successors) then return false;
     n := fdArity(successors);
     if n = 0 | n-1 <> fdArity(starts) | n-1 <> fdArity(durations) |
        n-1 <> fdArity(presences) then return false;
-    if ~fdSetupVarValid(s,setups,n) then return false;
+    index := fdSequenceSetupIndex(s,setups,n);
+    if ~defined(index) then return false;
     if defined(departure) then begin
         if ~fdValidVars(s,FDVars(departure,NIL)) then return false;
         vars := fdScheduleAddVar(s,vars,departure);
@@ -554,10 +778,15 @@ begin
     while defined(arc) do begin
         vars := fdScheduleAddVar(s,vars,arc.delay); arc := arc.next;
     end;
+    state := FDSequenceState(NIL);
     s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdSequenceVarsPass(vars,
-            function(fixed:FDCell,base:integer)->boolean;
-            begin return fdSequenceVarsPossible(st,du,pr,successors,setups,departure,deadline,n,fixed,base); end,
+        begin return fdSequenceVarsPass(vars,state,
+            function(fixed:FDCell,base:integer,seed:FDSequenceGraph,dirty:FDVisit)->FDSequenceGraph;
+            begin return fdSequenceVarsGraph(st,du,pr,successors,setups,index,departure,deadline,n,
+                                             fixed,base,seed,dirty); end,
+            function(cell:FDCell,low,high:integer)->boolean;
+            begin return fdSequenceMonotone(st,du,pr,successors,setups,departure,deadline,n,
+                                            cell,low,high); end,
             changed); end,s.hooks);
     return fdPropagate(s);
 end;

@@ -435,9 +435,13 @@ end;
   execution interval is contained in it. For each fixed right boundary,
   visit left boundaries in descending earliest-start order, accumulating
   contained free energy and integrating the profile only once.
-  Among the other activities encountered, retain the one with greatest
-  additional energy at its earliest start. Bound that activity when
-  its additional energy exceeds the remaining capacity.
+  Store each window's slack, then traverse the same left boundaries
+  in ascending order. The running minimum slack is the strongest
+  eligible window for EACH noncontained activity with est >= left.
+  Its additional earliest-start energy and own compulsory overlap
+  depend only on the right boundary. This applies every directional
+  contained-free-energy bound, including ties and less-demanding
+  activities hidden by a single maximum-energy candidate, in O(n^2).
 
   Bounds are accumulated separately from the input snapshot. This is
   important: the profile and cached candidate energies belong to the
@@ -445,6 +449,8 @@ end;
 class FDTTEFNode;
 var task : FDEnergyTask;
     bound : integer;
+    slack : integer;
+    previous : FDTTEFNode;
     next : FDTTEFNode;
 end;
 
@@ -452,7 +458,7 @@ function fdTTEFOrder(tasks : FDEnergyTask)->FDTTEFNode;
 var head,node,p : FDTTEFNode;
 begin
     while defined(tasks) do begin
-        node := FDTTEFNode(tasks,tasks.earliest,NIL);
+        node := FDTTEFNode(tasks,tasks.earliest,NIL,NIL,NIL);
         if ~defined(head) | tasks.earliest >= head.task.earliest then begin
             node.next := head; head := node;
         end else begin
@@ -488,21 +494,25 @@ end;
 function fdTTEFForward(tasks : FDEnergyTask, capacity : integer,
                         var changed : boolean)->boolean;
 var snapshot : FDTimeProfile;
-    order,p,best : FDTTEFNode;
+    order,p,q,tail : FDTTEFNode;
     t : FDEnergyTask;
     ends,h : FDValue;
     r : FDTimeSegment;
-    high,low,cursor,b,ect,free,part,extra,bestExtra,freeEnergy,
-    tableEnergy,budget,slack,own,allowance,cut : integer;
+    high,low,cursor,b,ect,free,part,extra,freeEnergy,
+    tableEnergy,budget,slack,minSlack,own,allowance,cut : integer;
 begin
     if ~fdTTEFRepresentable(tasks,capacity) then return fdTimeEnergySweep(tasks,capacity,changed);
     snapshot := fdBuildTimeProfile(tasks,capacity);
     if ~defined(snapshot) then return false;
     order := fdTTEFOrder(tasks); ends := fdEnergyEndpoints(tasks,true);
+    p := order;
+    while defined(p) do begin
+        p.previous := tail; tail := p; p := p.next;
+    end;
     h := ends;
     while defined(h) do begin
-        high := h.number; cursor := high; p := order; best := NIL;
-        bestExtra := 0; freeEnergy := 0; tableEnergy := 0;
+        high := h.number; cursor := high; p := order;
+        freeEnergy := 0; tableEnergy := 0;
         r := snapshot.segments;
         while defined(r) & r.low >= high do r := r.next;
         while defined(p) do begin
@@ -525,6 +535,7 @@ begin
                 { Process all equal earliest starts before checking the
                   window; adding a contained task never double-counts
                   its compulsory part. }
+                q := p;
                 while defined(p) & p.task.earliest = low do begin
                     t := p.task; ect := t.earliest+t.duration;
                     if t.latest+t.duration <= high then begin
@@ -533,34 +544,42 @@ begin
                         free := (t.duration-part)*t.demand;
                         if free > slack-freeEnergy then return false;
                         freeEnergy := freeEnergy+free;
-                    end else begin
-                        { Since est >= window left, the extra at the
-                          earliest start is the free prefix before lst,
-                          clipped to the right boundary. }
-                        part := ect;
-                        if t.latest < part then part := t.latest;
-                        if high < part then part := high;
-                        extra := 0;
-                        if part > low then extra := (part-low)*t.demand;
-                        if extra > bestExtra then begin best := p; bestExtra := extra; end;
                     end;
                     p := p.next;
                 end;
                 if freeEnergy > slack then return false;
                 slack := slack-freeEnergy;
-                if bestExtra > slack then begin
-                    t := best.task;
+                while defined(q) & (~defined(p) | ~(q == p)) do begin q.slack := slack; q := q.next; end;
+            end else p := p.next;
+        end;
+        { A candidate with lct > high contributes no contained free
+          energy. For all eligible windows (left <= its est), its own
+          compulsory overlap and extra prefix are independent of left.
+          Thus the minimum slack is sufficient, without n^3 probes. }
+        p := tail; minSlack := NIL;
+        while defined(p) & p.task.earliest < high do begin
+            t := p.task; low := t.earliest;
+            if ~defined(minSlack) | p.slack < minSlack then minSlack := p.slack;
+            if t.latest+t.duration > high then begin
+                ect := low+t.duration;
+                part := ect;
+                if t.latest < part then part := t.latest;
+                if high < part then part := high;
+                extra := 0;
+                if part > low then extra := (part-low)*t.demand;
+                if extra > minSlack then begin
                     own := 0;
-                    if t.latest < t.earliest+t.duration & t.latest < high then begin
-                        b := t.earliest+t.duration; if high < b then b := high;
+                    if t.latest < ect & t.latest < high then begin
+                        b := ect; if high < b then b := high;
                         own := (b-t.latest)*t.demand;
                     end;
-                    allowance := (slack+own)/t.demand;
+                    allowance := (minSlack+own)/t.demand;
                     cut := high-allowance;
                     if cut > t.latest then return false;
-                    if cut > best.bound then best.bound := cut;
+                    if cut > p.bound then p.bound := cut;
                 end;
-            end else p := p.next;
+            end;
+            p := p.previous;
         end;
         h := h.next;
     end;

@@ -29,6 +29,12 @@ begin
     if fdTTEFBounds(energy,2,changed) then
         print("ttef backward "+energy.next.earliest+" "+energy.next.latest+"\n");
 
+    energy := FDEnergyTask(4,6,3,1,FDEnergyTask(0,3,1,1,FDEnergyTask(7,10,1,2,
+              FDEnergyTask(4,5,4,1,FDEnergyTask(6,11,3,1,FDEnergyTask(1,4,4,2,NIL))))));
+    changed := false;
+    if fdTTEFForward(energy,2,changed) then
+        print("all TTEF candidates "+energy.next.next.earliest+" "+energy.next.next.next.next.earliest+"\n");
+
     { Exercise the production threshold with noninteracting fixed
       activities, and a contained free-energy overload. }
     energy := FDEnergyTask(0,2,2,1,FDEnergyTask(0,2,2,1,FDEnergyTask(0,2,2,1,NIL)));

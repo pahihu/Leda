@@ -11,7 +11,14 @@ var s,t : FDStore;
     starts,durations,path,flags : FDVars;
     travel : FDSetupVarArc;
     costs : FDRows;
-    minint,maxint : integer;
+    minint,maxint,i : integer;
+    raw,oldx,oldu,oldv,oldp : FDValue;
+    st,du,pr : array[FDInt];
+    index : array[FDSetupVarArc];
+    vars : FDVars;
+    state : FDSequenceState;
+    parent,child : FDSequenceSnapshot;
+    pass : function()->boolean;
 begin
     s := newFDStore();
     a := fdInt(s,0,5); d := fdInt(s,1,3);
@@ -83,4 +90,73 @@ begin
     costs := FDRows(FDValue(1,FDValue(0,NIL)),FDRows(FDValue(1,FDValue(0,NIL)),NIL));
     if ~fdSequenceCost(s,FDVars(u,FDVars(v,NIL)),costs,z) then print("nonzero self cost rejected\n");
     if defined(s.hooks) then print("unexpected invalid cost hooks\n");
+
+    { Wide monotone duration and travel aliases, with a sparse raw
+      domain. The first leg admits <=100; the return admits <=98. }
+    s := newFDStore(); raw := NIL;
+    for i := 127 downto 0 do raw := FDValue(i*2,raw);
+    d := fdFromValues(s,raw); a := fdInt(s,101,101);
+    u := fdInt(s,2,2); v := fdInt(s,1,1);
+    travel := FDSetupVarArc(1,2,d+1,FDSetupVarArc(2,1,d+2,NIL));
+    if fdSequenceSetupVars(s,FDVars(a,NIL),FDVars(d,NIL),FDVars(u,FDVars(v,NIL)),
+            FDVars(NIL,NIL),travel,fdInt(s,0,0),fdInt(s,300,300)) then begin
+        print("wide sparse duration prefix "+d.size()+"\n");
+        for fdBind(d,98) do print("wide sparse last support "+d.value()+"\n");
+        if ~fdBind(d,99) & ~fdBind(d,100) then print("wide sparse holes and upper cut\n");
+    end;
+    { A wrapping affine duration must not use the monotone shortcut. }
+    s := newFDStore(); d := fdInt(s,maxint-70,maxint); a := fdInt(s,minint,minint);
+    zero := fdInt(s,0,0); u := fdInt(s,2,2); v := fdInt(s,1,1);
+    travel := FDSetupVarArc(1,2,zero,FDSetupVarArc(2,1,zero,NIL));
+    if fdSequenceSetupVars(s,FDVars(a,NIL),FDVars(d+10,NIL),FDVars(u,FDVars(v,NIL)),
+            FDVars(NIL,NIL),travel,NIL,NIL) then print("wrapping duration fallback "+d.size()+"\n");
+
+    { A sparse 24-vertex optional route: one possible job and 22
+      disconnected absent jobs. Directly inspect the immutable graph
+      snapshot and exercise siblings, a time-only cut and expansion. }
+    s := newFDStore(); st := newArray[FDInt](1,24);
+    du := newArray[FDInt](1,24); pr := newArray[FDInt](1,24);
+    zero := fdInt(s,0,0); a := fdInt(s,0,2); x := fdInt(s,0,3);
+    d := fdInt(s,1,1); e := fdInt(s,2,2);
+    u := fdInt(s,1,2); v := fdInt(s,1,2); p := fdInt(s,0,1);
+    st.atPut(2,a); du.atPut(2,d); pr.atPut(2,p);
+    path := NIL; vars := FDVars(a,FDVars(x,FDVars(d,FDVars(e,FDVars(zero,FDVars(p,FDVars(u,FDVars(v,NIL))))))));
+    for i := 24 downto 3 do begin
+        st.atPut(i,zero); du.atPut(i,zero); pr.atPut(i,zero);
+        z := fdInt(s,i,i); path := FDVars(z,path); vars := FDVars(z,vars);
+    end;
+    path := FDVars(u,FDVars(v,path));
+    travel := FDSetupVarArc(1,2,x,FDSetupVarArc(2,1,zero,NIL));
+    index := fdSequenceSetupIndex(s,travel,24); state := FDSequenceState(NIL);
+    pass := function()->boolean;
+        var changed : boolean;
+        begin changed := false;
+            return fdSequenceVarsPass(vars,state,
+                function(fixed:FDCell,base:integer,seed:FDSequenceGraph,dirty:FDVisit)->FDSequenceGraph;
+                begin return fdSequenceVarsGraph(st,du,pr,path,travel,index,zero,e,24,fixed,base,seed,dirty); end,
+                NIL,changed);
+        end;
+    if pass() then begin
+        parent := state.snapshot;
+        if defined(parent.graph.cache.directed) then print("sequence persistent SCC seed\n");
+        if pass() & cfunction Leda_object_equals(parent,state.snapshot)->boolean then
+            print("sequence unchanged snapshot reused\n");
+        oldx := x.cell.domain; oldu := u.cell.domain; oldv := v.cell.domain; oldp := p.cell.domain;
+        for fdBind(x,0) & pass() do
+            if cfunction Leda_object_equals(parent.graph,state.snapshot.graph)->boolean then
+                print("sequence time-only change shares graph\n");
+        for fdBind(x,3) & pass() do begin
+            child := state.snapshot;
+            print("sequence time-only graph cut "+u.value()+" "+v.value()+" "+p.value()+"\n");
+            if (x.cell.domain <- oldx) & (u.cell.domain <- oldu) &
+               (v.cell.domain <- oldv) & (p.cell.domain <- oldp) then begin
+                if ~fdSequenceSnapshotValid(child) then print("sequence expanded snapshot rejected\n");
+                if pass() then print("sequence expanded graph rebuilt "+u.size()+" "+v.size()+"\n");
+            end;
+        end;
+        if cfunction Leda_object_equals(parent,state.snapshot)->boolean then print("sequence parent snapshot restored\n");
+        for fdBind(x,1) & fdBind(p,1) & pass() do
+            print("sequence sibling route "+u.value()+" "+v.value()+"\n");
+        if cfunction Leda_object_equals(parent,state.snapshot)->boolean then print("sequence sibling snapshot restored\n");
+    end;
 end;

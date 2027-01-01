@@ -541,12 +541,15 @@ class FDCircuitState;
 var snapshot : FDCircuitSnapshot;
 end;
 
+{ Raw FDCell domains are sorted, unlike filtered graph adjacency
+  lists. A merge detects expansion in linear time on wide domains. }
 function fdCircuitSubset(row,old : FDValue)->boolean;
 begin
     if cfunction Leda_object_equals(row,old)->boolean then return true;
     while defined(row) do begin
-        if ~fdContains(old,row.number) then return false;
-        row := row.next;
+        while defined(old) & old.number < row.number do old := old.next;
+        if ~defined(old) | old.number <> row.number then return false;
+        row := row.next; old := old.next;
     end;
     return true;
 end;

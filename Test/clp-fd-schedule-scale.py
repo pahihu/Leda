@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Propagation and known-witness benchmarks, not optimal-solution searches.
+
+Run from Test with lc or native-run.sh. The same models also run on the
+previous variable-setup implementation for before/after comparison.
+"""
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
+
+HEADER = [f'include "{lib}.led";' for lib in (
+    "std", "clp-fd", "clp-fd-global", "clp-fd-expr", "clp-fd-schedule",
+    "clp-fd-graph", "clp-fd-sequence")]
+
+
+def linked(values, kind):
+    result = "NIL"
+    for val in reversed(list(values)):
+        result = f"{kind}({val},{result})"
+    return result
+
+
+def fdvars(names):
+    return linked(names, "FDVars")
+
+
+def chain(goals):
+    return " &\n        ".join(goals)
+
+
+def model(names, init, goals, witness):
+    return HEADER + ["var s : FDStore;", "    " + ",".join(names) + " : FDInt;",
+                     "begin", "s := newFDStore();"] + init + [
+        "if " + chain(goals) + ' then begin print("posted\\n");',
+        "if " + chain([f"{name}.contains({value})" for name,value in witness] +
+                      [f"({name}.cell.domain <- FDValue({value},NIL))" for name,value in witness] + ["fdPropagate(s)"]) +
+        ' then print("witness verified\\n"); end;', "end;"]
+
+
+def jobshop(jobs, machines):
+    names, init, goals, witness = [], [], [], []
+    resources = [[] for _ in range(machines)]
+    for j in range(jobs):
+        for op in range(machines):
+            name = f"a{j}_{op}"
+            start = (j+op)*4+(j%machines)*2
+            machine = (j+op) % machines
+            names.append(name)
+            init.append(f"{name} := fdInt(s,{max(0,start-1)},{start+1});")
+            resources[machine].append(f"{name},2,1")
+            witness.append((name,start))
+            if op:
+                goals.append(f"fdExpr(a{j}_{op-1})+fdConst(s,2) <= fdExpr({name})")
+    for row in resources:
+        goals.append(f"fdCumulative(s,{linked(row,'FDTask')},1)")
+    return model(names,init,goals,witness)
+
+
+def routing(customers):
+    n = customers+1
+    starts = [f"a{i}" for i in range(2,n+1)]
+    durations = [f"d{i}" for i in range(2,n+1)]
+    names, init, goals, witness = [], [], [], []
+    for i,(a,d) in enumerate(zip(starts,durations),1):
+        names += [a,d]
+        init += [f"{a} := fdInt(s,{3*i},{3*i+2});", f"{d} := fdInt(s,1,2);"]
+        witness += [(a,3*i),(d,1)]
+    # One shared fixed delay view for each length, two asymmetric values.
+    names += ["q1","q2","dep","deadline"]
+    init += ["q1 := fdInt(s,1,1);", "q2 := fdInt(s,2,2);",
+             "dep := fdInt(s,0,0);", f"deadline := fdInt(s,{3*customers+4},{3*customers+4});"]
+    travel = linked((f"{i},{j},q{1+(i+2*j)%2}"
+                     for i in range(1,n+1) for j in range(1,n+1) if i!=j),
+                    "FDSetupVarArc")
+    for v in range(2):
+        flags = [f"p{v}_{i}" for i in range(2,n+1)]
+        succ = [f"x{v}_{i}" for i in range(1,n+1)]
+        route = list(range(2+v*(customers//2),2+(v+1)*(customers//2)))
+        edges = dict(zip([1]+route,route+[1]))
+        names += flags+succ
+        init += [f"{p} := fdInt(s,0,1);" for p in flags]
+        init += [f"{x} := fdInt(s,1,{n});" for x in succ]
+        goals += [f"fdSequenceSetupVars(s,{fdvars(starts)},{fdvars(durations)},"
+                  f"{fdvars(succ)},{fdvars(flags)},{travel},dep,deadline)",
+                  "+".join(f"fdExpr({p})" for p in flags)+f" <= fdConst(s,{customers//2})"]
+        witness += [(p,int(i in route)) for i,p in enumerate(flags,2)]
+        witness += [(x,edges.get(i,i)) for i,x in enumerate(succ,1)]
+    goals += [f"fdExpr(p0_{i})+fdExpr(p1_{i}) = fdConst(s,1)" for i in range(2,n+1)]
+    return model(names,init,goals,witness)
+
+
+def wide():
+    return model(["d","a","u","v","zero"],
+                 ["d := fdInt(s,0,2000);", "a := fdInt(s,100,100);",
+                  "u := fdInt(s,2,2);", "v := fdInt(s,1,1);", "zero := fdInt(s,0,0);"],
+                 ["fdSequenceSetupVars(s,FDVars(a,NIL),FDVars(d,NIL),FDVars(u,FDVars(v,NIL)),"
+                  "FDVars(NIL,NIL),FDSetupVarArc(1,2,d,FDSetupVarArc(2,1,zero,NIL)),zero,fdInt(s,150,150))",
+                  "d.size() = 51"], [("d",50)])
+
+
+cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
+         ("routing 6 customers",routing(6)),("routing 8 customers",routing(8)),
+         ("wide duration 2001",wide())]
+for label, source in cases:
+    if os.environ.get("LEDA_BENCH_CASE","") not in label:
+        continue
+    with tempfile.NamedTemporaryFile(mode="w",suffix=".led",dir=".",delete=False) as f:
+        f.write("\n".join(source)+"\n")
+        path = pathlib.Path(f.name)
+    try:
+        start = time.monotonic()
+        result = subprocess.run(sys.argv[1:]+["--clp","-s","32000","-m","100000",str(path)],
+                                capture_output=True,text=True,check=True,timeout=180)
+        elapsed = time.monotonic()-start
+        if not all(token in result.stdout for token in ("posted\n","witness verified\n","execution ended normally")):
+            raise RuntimeError(result.stdout+result.stderr)
+        print(f"{label:23} {elapsed:.3f}s  witness PASS",flush=True)
+    finally:
+        path.unlink()

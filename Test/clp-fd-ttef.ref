@@ -1,6 +1,7 @@
 parse ok, starting execution
 ttef forward 6 8
 ttef backward -11 -9
+all TTEF candidates 9 8
 large contained overload
 wide horizon reflection safe
 wide flexible starts 195
