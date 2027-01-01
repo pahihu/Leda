@@ -1,0 +1,17 @@
+include "std.led";
+include "clp-tree.led";
+include "check.led";
+var x,y,h,t,l:FTTerm; n:integer;
+begin
+    x:=ftVar("X"); y:=ftVar("Y"); n:=0;
+    for x=ftInt(1) do if x.identical(ftInt(1)) then n:=n+1;
+    check(n=1 & x.unbound(),"unification_integer_rollback");
+    n:=0;
+    for ftBinary("f",x,ftAtom("b"))=ftBinary("f",ftAtom("a"),y) do
+        if x.identical(ftAtom("a")) & y.identical(ftAtom("b")) then n:=n+1;
+    check(n=1 & x.unbound() & y.unbound(),"unification_compound");
+    check(~(ftBinary("f",x,y)=ftCompound("f",ftArg(ftAtom("a"),ftArg(ftAtom("b"),ftArg(ftAtom("c"),NIL))))),"unification_arity");
+    h:=ftVar("H"); t:=ftVar("T"); l:=ftCons(ftAtom("a"),ftCons(ftAtom("b"),ftCons(ftAtom("c"),ftNil())));
+    if ftCons(h,t)=l then check(h.identical(ftAtom("a")) & t.identical(ftCons(ftAtom("b"),ftCons(ftAtom("c"),ftNil()))),"unification_list")
+    else check(false,"unification_list");
+end;

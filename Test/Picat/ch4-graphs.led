@@ -1,0 +1,30 @@
+{ Explicit closure and shortest-path dynamic programming over a cycle.
+  There is no automatic table storage or answer subsumption. }
+include "std.led";
+include "check.led";
+type Matrix := array [3] of array [3] of integer;
+var reach,dist,hops:Matrix; i,j,k,c,h,n:integer;
+    good:boolean; keys,values,maxima:array[integer];
+begin
+    for i:=1 to 3 do for j:=1 to 3 do begin
+        reach[i][j]:=0; dist[i][j]:=999; hops[i][j]:=999;
+        if i=j then begin dist[i][j]:=0; hops[i][j]:=0; end;
+    end;
+    reach[1][2]:=1; reach[2][3]:=1; reach[3][1]:=1;
+    dist[1][2]:=5; dist[2][3]:=3; dist[3][1]:=9;
+    hops[1][2]:=1; hops[2][3]:=1; hops[3][1]:=1;
+    for k:=1 to 3 do for i:=1 to 3 do for j:=1 to 3 do begin
+        if reach[i][k]=1 & reach[k][j]=1 then reach[i][j]:=1;
+        c:=dist[i][k]+dist[k][j]; h:=hops[i][k]+hops[k][j];
+        if c<dist[i][j] | (c=dist[i][j] & h<hops[i][j]) then begin
+            dist[i][j]:=c; hops[i][j]:=h;
+        end;
+    end;
+    n:=0; for i:=1 to 3 do for j:=1 to 3 do n:=n+reach[i][j];
+    check(n=9,"edge_tabled_closure");
+    check(dist[1][3]=8 & hops[1][3]=2,"sp1_and_sp2");
+    keys:=[1,1,1,2,2]; values:=[2,1,3,3,4]; maxima:=[0,0];
+    for i:=1 to keys.size() do
+        if values.at(i)>maxima.at(keys.at(i)) then maxima.atPut(keys.at(i),values.at(i));
+    check(maxima.at(1)=3 & maxima.at(2)=4,"table_mode_explicit_max");
+end;

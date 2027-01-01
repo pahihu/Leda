@@ -26,6 +26,13 @@ lc$(EXE):
 test: lc$(EXE)
 	$M $(MAKE) -C Test
 
+.PHONY: test-picat test-picat-native
+test-picat: lc$(EXE)
+	$M $(MAKE) -C Test picat-regression
+
+test-picat-native: lc$(EXE)
+	$M $(MAKE) -C Test picat-native-regression
+
 .PHONY: native-runtime test-native test-native-sanitize
 native-runtime: lc$(EXE)
 
@@ -78,7 +85,8 @@ pack:
 	    Doc/trouble.tex Papers/*.pdf \
 	    Lib/*.led Lib/README.md \
 	    Test/README.md Test/Makefile Test/*.led Test/*.ref Test/*.sh Test/*.py Test/*.c \
-	    Test/chap17input Test/concordanceInput Test/ref Test/ref64
+	    Test/chap17input Test/concordanceInput Test/ref Test/ref64 \
+	    Test/Picat/*.led Test/Picat/*.md Test/Picat/*.py
 
 
 .PHONY: clean

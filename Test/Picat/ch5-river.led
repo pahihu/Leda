@@ -1,0 +1,38 @@
+{ Explicit breadth-first search, not a general Picat planner.
+  State (missionaries left, cannibals left, boat left=1). }
+include "std.led";
+include "check.led";
+function code(m,c,b:integer)->integer;
+begin return (m*4+c)*2+b; end;
+function safe(m,c:integer)->boolean;
+begin return m>=0 & m<=3 & c>=0 & c<=3 & (m=0 | m>=c) & (m=3 | 3-m>=3-c); end;
+var queue,dist,parent,pm,pc:array[integer]; head,tail,i,x,y,m,c,b,d,a,z,n:integer;
+    valid:boolean;
+begin
+    queue:=newArray[integer](0,31); dist:=newArray[integer](0,31);
+    parent:=newArray[integer](0,31);
+    for i:=0 to 31 do begin dist.atPut(i,-1); parent.atPut(i,-1); end;
+    pm:=[1,2,0,0,1]; pc:=[0,0,1,2,1];
+    head:=0; tail:=1; x:=code(3,3,1); queue.atPut(0,x); dist.atPut(x,0);
+    while head<tail & dist.at(0)<0 do begin
+        x:=queue.at(head); head:=head+1;
+        m:=x/8; c:=(x/2)%4; b:=x%2; d:=1-2*b;
+        for i:=1 to 5 do begin
+            a:=m+d*pm.at(i); z:=c+d*pc.at(i);
+            if safe(a,z) then begin
+                y:=code(a,z,1-b);
+                if dist.at(y)<0 then begin
+                    dist.atPut(y,dist.at(x)+1); parent.atPut(y,x);
+                    queue.atPut(tail,y); tail:=tail+1;
+                end;
+            end;
+        end;
+    end;
+    n:=0; x:=0; valid:=true;
+    while parent.at(x)>=0 do begin
+        y:=parent.at(x); n:=n+1;
+        if y%2=x%2 | ~safe(x/8,(x/2)%4) then valid:=false;
+        x:=y;
+    end;
+    check(valid & x=code(3,3,1) & n=11 & dist.at(0)=11,"missionaries_and_cannibals");
+end;

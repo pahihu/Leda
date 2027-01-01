@@ -1,0 +1,31 @@
+{ Explicit shortest-path search in a bounded integer state space.
+  The original target is 10; output is an additional final action. }
+include "std.led";
+include "check.led";
+var q,dist,parent:array[integer]; head,tail,x,y,i,n,target:integer;
+    action:array[character]; plan:string;
+function push(y:integer,a:character);
+begin
+    if y>=0 & y<=81 then if dist.at(y)<0 then begin
+        dist.atPut(y,dist.at(x)+1); parent.atPut(y,x); action.atPut(y,a);
+        q.atPut(tail,y); tail:=tail+1;
+    end;
+end;
+begin
+    target:=10; q:=newArray[integer](0,81); dist:=newArray[integer](0,81);
+    parent:=newArray[integer](0,81); action:=newArray[character](0,81);
+    for i:=0 to 81 do dist.atPut(i,-1);
+    head:=0; tail:=1; q.atPut(0,0); dist.atPut(0,0);
+    while head<tail & dist.at(target)<0 do begin
+        x:=q.at(head); head:=head+1;
+        if x<target then push(x+1,'i');
+        if x>0 then push(x-1,'d');
+        if x>1 & x<target then push(x*x,'s');
+    end;
+    x:=target; n:=0; plan:="o";
+    while x<>0 & dist.at(x)>0 do begin
+        plan:=""+action.at(x)+plan; n:=n+1; x:=parent.at(x);
+    end;
+    print(plan+"\n");
+    check(x=0 & n=5 & dist.at(target)=5,"deadfish");
+end;

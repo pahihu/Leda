@@ -1,0 +1,23 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-search.led";
+include "check.led";
+include "fd-support.led";
+{ Bounded integer alternative to MIP, same original coefficients. }
+var s:FDStore; x:array[FDInt]; z:FDInt; best:integer;
+begin
+    s:=newFDStore(); x:=variables(s,4,0,10); z:=fdInt(s,0,1800);
+    if linear(s,x,[400,200,150,500])>=fdConst(s,500)
+        & linear(s,x,[3,2,0,0])>=fdConst(s,6)
+        & linear(s,x,[2,2,4,4])>=fdConst(s,10)
+        & linear(s,x,[2,4,1,5])>=fdConst(s,8)
+        & linear(s,x,[50,20,30,80])=fdExpr(z) then begin
+        best:=fdBranchBoundValue(s,fdVars(x),z,true);
+        if fdBind(z,best) & fdLabel(s,fdVars(x),true,false) then begin
+            showFD(x); check(best=90 & x.at(1).value()=0 & x.at(2).value()=3 &
+               x.at(3).value()=1 & x.at(4).value()=0,"diet_and_diet2");
+        end else check(false,"diet_and_diet2");
+    end else check(false,"diet_and_diet2");
+end;

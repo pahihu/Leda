@@ -1,0 +1,40 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-search.led";
+include "clp-fd-schedule.led";
+include "check.led";
+include "fd-support.led";
+{ Reduced instance: shelf, bed, piano, chair. Units of five original
+  minutes; strict precedence shelf -> bed -> piano. }
+var s:FDStore; x:array[FDInt]; finish:FDInt; tasks:FDTask; best,i,t,load:integer;
+    d,u:array[integer]; ok:boolean;
+function model()->boolean;
+var i:integer;
+begin
+    for i:=1 to 4 do
+        if fdExpr(x.at(i))+fdConst(s,d.at(i))<=fdExpr(finish) then begin end else return false;
+    return fdCumulative(s,tasks,4) & fdExpr(x.at(1))+fdConst(s,d.at(1))<fdExpr(x.at(2))
+        & fdExpr(x.at(2))+fdConst(s,d.at(2))<fdExpr(x.at(3));
+end;
+begin
+    s:=newFDStore(); x:=variables(s,4,0,15); finish:=fdInt(s,0,21);
+    d:=[3,4,6,2]; u:=[2,3,3,1];
+    for i:=4 downto 1 do tasks:=FDTask(x.at(i),d.at(i),u.at(i),tasks);
+    if model() then begin
+        best:=fdBranchBoundValue(s,fdVars(x),finish,true);
+        if fdBind(finish,best) & fdLabel(s,fdVars(x),true,false) then begin
+            ok:=true;
+            for t:=0 to best-1 do begin
+                load:=0;
+                for i:=1 to 4 do if x.at(i).value()<=t & t<x.at(i).value()+d.at(i)
+                    then load:=load+u.at(i);
+                if load>4 then ok:=false;
+            end;
+            check(best=15 & ok & x.at(1).value()+3<x.at(2).value()
+                & x.at(2).value()+4<x.at(3).value()
+                & x.at(3).value()+6<=best & x.at(4).value()+2<=best,"furniture_small");
+        end else check(false,"furniture_small");
+    end else check(false,"furniture_small");
+end;

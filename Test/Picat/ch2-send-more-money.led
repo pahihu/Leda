@@ -1,0 +1,19 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "check.led";
+include "fd-support.led";
+var s:FDStore; x:array[FDInt]; v:FDVars; n,send,more,money:integer;
+begin
+    s:=newFDStore(); x:=variables(s,8,0,9); v:=fdVars(x); n:=0;
+    for fdAllDifferent(s,v) & fdRestrict(x.at(1),1,9) & fdRestrict(x.at(5),1,9)
+        & linear(s,x,[1000,91,-90,1,-9000,-900,10,-1])=fdConst(s,0)
+        & fdLabel(s,v,true,false) do begin
+        n:=n+1;
+        send:=1000*x.at(1).value()+100*x.at(2).value()+10*x.at(3).value()+x.at(4).value();
+        more:=1000*x.at(5).value()+100*x.at(6).value()+10*x.at(7).value()+x.at(2).value();
+        money:=10000*x.at(5).value()+1000*x.at(6).value()+100*x.at(3).value()+10*x.at(2).value()+x.at(8).value();
+        check(send=9567 & more=1085 & money=10652,"send_more_money_solution");
+    end; check(n=1,"send_more_money_unique");
+end;

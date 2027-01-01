@@ -12,6 +12,12 @@ dynamic heap. Its output is compared with `amd64.ref` (32-bit) or `amd64-64.ref`
 chapter reference is `ref` on 32-bit or `ref64` on 64-bit; the latter reflects double precision
 formatting.
 
+## Picat-derived CLEDA examples
+
+See [Picat/README.md](Picat/README.md) for a chapter-by-chapter port inventory,
+limitations and model descriptions. Run `make test-picat` or
+`make test-picat-native` from the repository root.
+
 ## Sanitizer checks
 
 From the repository root, run `make test-sanitize` to build with ASan and UBSan, compare all

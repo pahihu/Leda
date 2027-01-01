@@ -1,0 +1,39 @@
+{ Adapted from Constraint Solving and Planning with Picat, Zhou,
+  Kjellerstrand and Fruhman (Springer), chapter 1. }
+include "std.led";
+include "check.led";
+class Rect;
+var w,h:integer;
+    function area()->integer;
+    begin return w*h; end;
+end;
+function fib(n:integer)->integer;
+var a,b,t,i:integer;
+begin a:=0; b:=1; for i:=1 to n do begin t:=a+b; a:=b; b:=t; end; return a; end;
+function gen(var x:integer)->boolean;
+var p:integer;
+begin return x<-1 | (gen(p) & x<-p+1); end;
+function edge(var a,b:character)->boolean;
+begin return (a<-'a' & b<-'b') | (a<-'a' & b<-'c') | (a<-'b' & b<-'c') | (a<-'c' & b<-'b'); end;
+function fromA(var b,c:character)->boolean;
+var x,y,z:character;
+begin return edge(x,y) & x='a' & edge(z,c) & z=y & b<-y; end;
+var x,n,i,mn,mx,score,count,sum:integer; grade,a,b:character; r:Rect; data:array[integer];
+begin
+    x:=0; x:=x+1; x:=x+2; check(x=3,"assign");
+    score:=74;
+    if score>=90 then grade:='a' else if score>=80 then grade:='b'
+    else if score>=70 then grade:='c' else if score>=60 then grade:='d' else grade:='f';
+    check(grade='c' & score>=60,"if_then_else");
+    data:=[17,3,41,25,8,1,6,40]; mn:=data.at(1); mx:=mn;
+    for i:=2 to data.size() do begin x:=data.at(i); if x<mn then mn:=x else if x>mx then mx:=x; end;
+    check(mn=1 & mx=41,"min_max");
+    data:=[1,2,3]; sum:=0; for i:=1 to data.size() do sum:=sum+data.at(i); check(sum=6,"var_scope");
+    sum:=0; for i:=1 to 2 do sum:=sum+i+(i+2); check(sum=10,"zip");
+    check(fib(40)=102334155,"fib_explicit_iteration");
+    count:=0; sum:=0; for gen(n) to n=100 do begin count:=count+1; sum:=sum+n; end;
+    check(n=100 & count=100 & sum=5050,"gen_first_100");
+    count:=0; for fromA(a,b) do begin count:=count+1; print(""+a+" "+b+"\n"); end;
+    check(count=2,"edge_two_steps");
+    r:=Rect(100,100); check(r.area()=10000,"rect_test_rect");
+end;

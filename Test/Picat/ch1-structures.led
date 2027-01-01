@@ -1,0 +1,54 @@
+{ Typed data representations replace Picat array/map/list terms. }
+include "std.led";
+include "check.led";
+class IntNode;
+var item:integer; next:IntNode;
+end;
+function listOf(a:array[integer])->IntNode;
+var i:integer; p:IntNode;
+begin for i:=a.size() downto 1 do p:=IntNode(a.at(i),p); return p; end;
+function concat(a,b:IntNode)->IntNode;
+begin if ~defined(a) then return b; return IntNode(a.item,concat(a.next,b)); end;
+function qsort(a:IntNode)->IntNode;
+var p,lo,hi:IntNode; pivot:integer;
+begin
+    if ~defined(a) then return NIL;
+    pivot:=a.item; p:=a.next;
+    while defined(p) do begin
+        if p.item<=pivot then lo:=IntNode(p.item,lo) else hi:=IntNode(p.item,hi); p:=p.next;
+    end;
+    return concat(qsort(lo),IntNode(pivot,qsort(hi)));
+end;
+class Entry;
+var key:string; value:integer; next:Entry;
+end;
+function get(p:Entry,key:string,default:integer)->integer;
+begin
+    while defined(p) do begin if p.key=key then return p.value; p:=p.next; end; return default;
+end;
+type MatA := array [2] of array [3] of integer;
+     MatB := array [3] of array [3] of integer;
+     MatT := array [3] of array [2] of integer;
+var a,c:MatA; b:MatB; t:MatT; x,y:array[integer]; p,q:IntNode; m:Entry; i,j,k,n:integer; good:boolean;
+begin
+    x:=newArray[integer](1,5); check(~defined(x.at(1)),"array_new");
+    x:=[1,2,3]; y:=[4,5,6]; p:=concat(listOf(x),listOf(y)); n:=0; good:=true;
+    while defined(p) do begin n:=n+1; if p.item<>n then good:=false; p:=p.next; end;
+    check(good & n=6,"array_list_concat");
+    n:=0; p:=NIL; for i:=10 downto 0 do if i%2=0 then p:=IntNode(i,p);
+    while defined(p) do begin n:=n+p.item; p:=p.next; end; check(n=30,"list_even_comprehension");
+    m:=Entry("one",1,Entry("two",2,NIL)); m:=Entry("three",3,m);
+    check(get(m,"one",0)=1 & get(m,"three",0)=3 & get(m,"missing",0)=0,"map_lookup");
+    for i:=1 to 2 do for j:=1 to 3 do a[i][j]:=(i-1)*3+j;
+    check(a[2][1]=4,"matrix_index");
+    for i:=1 to 2 do for j:=1 to 3 do t[j][i]:=a[i][j];
+    check(t[1][1]=1 & t[1][2]=4 & t[3][2]=6,"transpose");
+    a[1][1]:=1; a[1][2]:=-1; a[1][3]:=3; a[2][1]:=3; a[2][2]:=-4; a[2][3]:=5;
+    for j:=1 to 3 do begin b[1][j]:=3; b[2][j]:=-4; end;
+    b[3][1]:=-2; b[3][2]:=3; b[3][3]:=-4;
+    for i:=1 to 2 do for j:=1 to 3 do begin n:=0; for k:=1 to 3 do n:=n+a[i][k]*b[k][j]; c[i][j]:=n; end;
+    check(c[1][1]=1 & c[1][2]=16 & c[1][3]=-5 & c[2][1]=15 & c[2][2]=40 & c[2][3]=5,"matrix_multi");
+    p:=qsort(listOf([17,3,41,25,8,1,6,40])); q:=listOf([1,3,6,8,17,25,40,41]); good:=true;
+    while defined(p) & defined(q) do begin if p.item<>q.item then good:=false; p:=p.next; q:=q.next; end;
+    check(good & ~defined(p) & ~defined(q),"qsort");
+end;

@@ -1,0 +1,35 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-search.led";
+include "clp-fd-graph.led";
+include "check.led";
+include "fd-support.led";
+{ Closed 6x6 tour using successor domains and a single circuit. }
+var s:FDStore; x:array[FDInt]; i,j,k:integer; allowed:FDValue;
+    seen:array[integer]; ok:boolean;
+function legal(i,j:integer)->boolean;
+var a,b:integer;
+begin
+    a:=absInt((i-1)/6-(j-1)/6); b:=absInt((i-1)%6-(j-1)%6);
+    return a*b=2;
+end;
+begin
+    s:=newFDStore(); x:=newArray[FDInt](1,36);
+    for i:=1 to 36 do begin
+        allowed:=NIL;
+        for j:=36 downto 1 do if legal(i,j) then allowed:=FDValue(j,allowed);
+        x.atPut(i,fdFromValues(s,allowed));
+    end;
+    if fdBind(x.at(1),9) & fdBind(x.at(14),1) & fdCircuit(s,fdVars(x)) & fdSplitLabel(s,fdVars(x),false) then begin
+        seen:=newArray[integer](1,36); for i:=1 to 36 do seen.atPut(i,0);
+        i:=1; ok:=true;
+        for k:=1 to 36 do begin
+            j:=x.at(i).value();
+            if seen.at(i)<>0 | ~legal(i,j) then ok:=false;
+            seen.atPut(i,1); i:=j;
+        end;
+        check(ok & i=1,"knight_tour");
+    end else check(false,"knight_tour");
+end;

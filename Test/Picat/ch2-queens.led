@@ -1,0 +1,51 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "check.led";
+include "fd-support.led";
+{ Reduced benchmark sizes: 8 for column models, 4 for Boolean grid. }
+var s:FDStore; q:array[FDInt]; a,b,vs:FDVars; i,j,n,k,count:integer;
+    grid:array[array[FDInt]]; ok:boolean;
+function pairwise()->boolean;
+var i,j:integer;
+begin
+    for i:=1 to q.size() do for j:=i+1 to q.size() do
+        if q.at(i)<>q.at(j) & q.at(i)-i<>q.at(j)-j & q.at(i)+i<>q.at(j)+j then begin end else return false;
+    return true;
+end;
+function validQueens(q:array[FDInt])->boolean;
+var i,j,d:integer;
+begin for i:=1 to q.size() do for j:=i+1 to q.size() do begin
+    d:=absInt(q.at(i).value()-q.at(j).value()); if d=0 | d=j-i then return false; end; return true;
+end;
+function booleanModel()->boolean;
+var i,j,k:integer; row,col,d:FDExpr;
+begin
+    for i:=1 to 4 do begin
+        row:=fdConst(s,0); col:=fdConst(s,0);
+        for j:=1 to 4 do begin row:=row+fdExpr(grid.at(i).at(j)); col:=col+fdExpr(grid.at(j).at(i)); end;
+        if row=fdConst(s,1) & col=fdConst(s,1) then begin end else return false;
+    end;
+    for k:=-3 to 3 do begin
+        d:=fdConst(s,0); for i:=1 to 4 do for j:=1 to 4 do if i-j=k then d:=d+fdExpr(grid.at(i).at(j));
+        if d<=fdConst(s,1) then begin end else return false;
+    end;
+    for k:=2 to 8 do begin
+        d:=fdConst(s,0); for i:=1 to 4 do for j:=1 to 4 do if i+j=k then d:=d+fdExpr(grid.at(i).at(j));
+        if d<=fdConst(s,1) then begin end else return false;
+    end; return true;
+end;
+begin
+    s:=newFDStore(); q:=variables(s,8,1,8); count:=0; ok:=true;
+    for pairwise() & fdLabel(s,fdVars(q),true,false) do begin count:=count+1; if ~validQueens(q) then ok:=false; end;
+    check(ok & count=92,"nqueens1_pairwise");
+    s:=newFDStore(); q:=variables(s,8,1,8);
+    for i:=8 downto 1 do begin a:=FDVars(q.at(i)-i,a); b:=FDVars(q.at(i)+i,b); end;
+    if fdAllDifferent(s,fdVars(q)) & fdAllDifferent(s,a) & fdAllDifferent(s,b) & fdLabel(s,fdVars(q),true,false)
+    then check(validQueens(q),"nqueens2_global") else check(false,"nqueens2_global");
+    s:=newFDStore(); grid:=newArray[array[FDInt]](1,4);
+    for i:=4 downto 1 do begin grid.atPut(i,variables(s,4,0,1)); for j:=4 downto 1 do vs:=FDVars(grid.at(i).at(j),vs); end;
+    count:=0; for booleanModel() & fdLabel(s,vs,true,false) do count:=count+1;
+    check(count=2,"nqueens3_boolean");
+end;

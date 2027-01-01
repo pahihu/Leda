@@ -1,0 +1,26 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "check.led";
+include "fd-support.led";
+var s:FDStore; pos:array[FDInt]; seq:array[integer]; i,n,canonical:integer;
+function model()->boolean;
+var k:integer;
+begin
+    for k:=1 to 4 do
+        if fdExpr(pos.at(4+k))=fdExpr(pos.at(k))+fdConst(s,k+1) then begin end else return false;
+    return fdAllDifferent(s,fdVars(pos));
+end;
+begin
+    s:=newFDStore(); pos:=variables(s,8,1,8); seq:=newArray[integer](1,8);
+    n:=0; canonical:=0;
+    for model() & fdLabel(s,fdVars(pos),true,false) do begin
+        for i:=1 to 4 do begin
+            seq.atPut(pos.at(i).value(),i); seq.atPut(pos.at(i+4).value(),i);
+        end;
+        n:=n+1;
+        if seq.at(1)<seq.at(8) then canonical:=canonical+1;
+    end;
+    check(n=2,"langford"); check(canonical=1,"langford2_symmetry");
+end;

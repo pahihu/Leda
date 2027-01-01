@@ -22,6 +22,10 @@ not include their own dependencies. Increase `-s` for larger combinations
 (e.g. 18000 for scheduling/sequence search); `-m` controls the dynamic heap.
 The example programs in Test and their reference outputs are executable
 specifications; use the compiler options in [Test/Makefile](../Test/Makefile).
+The [Picat-derived examples](../Test/Picat/README.md) show finite-domain modeling,
+optimization, scheduling, automata and graph constraints in complete programs;
+their inventory also distinguishes explicit procedural solutions from facilities
+that CLEDA does not provide. Run `make test-picat` or `make test-picat-native`.
 
 ### Modeling conventions
 

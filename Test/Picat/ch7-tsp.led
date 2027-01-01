@@ -1,0 +1,41 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-search.led";
+include "clp-fd-graph.led";
+include "check.led";
+include "fd-support.led";
+{ Same six-city sparse symmetric graph as the Picat examples. }
+var s:FDStore; next,cost:array[FDInt]; prices:array[array[integer]];
+    objective:FDInt; best,i,j,k,total:integer; seen:array[integer]; ok:boolean;
+function model()->boolean;
+var i,j:integer; allowed:FDValue;
+begin
+    for i:=1 to 6 do begin
+        allowed:=NIL;
+        for j:=6 downto 1 do if prices.at(i).at(j)>0 then allowed:=FDValue(j,allowed);
+        next.atPut(i,fdFromValues(s,allowed));
+        if fdElement(s,next.at(i),cost.at(i),integerList(prices.at(i))) then begin end else return false;
+    end;
+    return fdCircuit(s,fdVars(next)) & linear(s,cost,[1,1,1,1,1,1])=fdExpr(objective);
+end;
+begin
+    prices:=[[0,6,1,5,0,0],[6,0,5,0,3,0],[1,5,0,5,6,4],
+             [5,0,5,0,0,2],[0,3,6,0,0,6],[0,0,4,2,6,0]];
+    s:=newFDStore(); next:=newArray[FDInt](1,6); cost:=variables(s,6,1,6);
+    objective:=fdInt(s,6,36);
+    if model() then begin
+        best:=fdBranchBoundValue(s,fdVars(next),objective,true);
+        if fdBind(objective,best) & fdLabel(s,fdVars(next),true,false) then begin
+            seen:=[0,0,0,0,0,0]; i:=1; total:=0; ok:=true;
+            for k:=1 to 6 do begin
+                j:=next.at(i).value();
+                if seen.at(i)<>0 | prices.at(i).at(j)=0 then ok:=false;
+                seen.atPut(i,1); total:=total+prices.at(i).at(j); i:=j;
+            end;
+            print("minimum "+best+"\n");
+            check(ok & i=1 & total=best & best=22,"tsp_cp");
+        end else check(false,"tsp_cp");
+    end else check(false,"tsp_cp");
+end;

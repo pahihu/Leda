@@ -1,0 +1,35 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-cardinality.led";
+include "clp-fd-graph.led";
+include "check.led";
+include "fd-support.led";
+var s:FDStore; x:array[FDInt]; vs:FDVars; n:integer; tr:FDTransition;
+function exceptZero()->boolean;
+var i,j:integer;
+begin
+    for i:=1 to x.size() do for j:=i+1 to x.size() do
+        if fdGlobal(s,FDVars(x.at(i),FDVars(x.at(j),NIL)),NIL,
+            function(p:FDValue)->boolean;
+            begin return p.number=0 | p.next.number=0 | p.number<>p.next.number; end)
+        then begin end else return false;
+    return true;
+end;
+begin
+    s:=newFDStore(); x:=variables(s,4,0,4); n:=0;
+    for exceptZero() & fdLabel(s,fdVars(x),true,false) do n:=n+1;
+    check(n=209,"alldifferent_except_0");
+    s:=newFDStore(); x:=variables(s,6,0,1); n:=0;
+    tr:=FDTransition(1,0,1,FDTransition(1,1,2,FDTransition(2,0,3,
+        FDTransition(2,1,2,FDTransition(3,0,3,NIL)))));
+    for fdRegular(s,fdVars(x),1,integerList([1,2,3]),tr)
+        & fdLabel(s,fdVars(x),true,false) do n:=n+1;
+    check(n=22,"global_contiguity");
+    s:=newFDStore(); x:=variables(s,4,0,3); vs:=fdVars(x); n:=0;
+    for linear(s,x,[1,1,1,1])=fdConst(s,4) & linear(s,x,[0,1,2,3])=fdConst(s,4)
+        & fdCardinalityVars(s,vs,integerList([0,1,2,3]),vs)
+        & fdLabel(s,vs,true,false) do begin showFD(x); n:=n+1; end;
+    check(n=2,"magic_sequence_small");
+end;

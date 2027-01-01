@@ -1,0 +1,16 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "check.led";
+include "fd-support.led";
+var s:FDStore; x:array[FDInt]; n:integer;
+function line(a,b,c:integer)->boolean;
+begin return fdExpr(x.at(a))+fdExpr(x.at(b))+fdExpr(x.at(c))=fdConst(s,15); end;
+begin
+    s:=newFDStore(); x:=variables(s,9,1,9); n:=0;
+    for fdAllDifferent(s,fdVars(x)) & line(1,2,3) & line(4,5,6) & line(7,8,9)
+        & line(1,4,7) & line(2,5,8) & line(3,6,9) & line(1,5,9) & line(3,5,7)
+        & fdLabel(s,fdVars(x),true,false) do n:=n+1;
+    check(n=8,"magic_square_small");
+end;

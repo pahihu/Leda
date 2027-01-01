@@ -844,3 +844,10 @@ TOCLEAN += clp-fd-seqprojection.log clp-fd-seqprojection-stress.log clp-fd-seqpr
 TOCLEAN += clp-fd-seqchain.log clp-fd-seqchain-stress.log clp-fd-seqchain-stress-result.log clp-fd-seqchain-stress-expected.log
 
 TOCLEAN += clp-fd-large-energy.log clp-fd-large-energy-stress.log clp-fd-large-energy-stress-result.log clp-fd-large-energy-stress-expected.log
+
+.PHONY: picat-regression picat-native-regression
+picat-regression: $(OBJDIR)/lc$(EXE)
+	$(PYTHON) Picat/run.py -- $(LC)
+
+picat-native-regression: $(OBJDIR)/lc$(EXE)
+	$(NATIVE_ENV) $(PYTHON) Picat/run.py -- sh ./native-run.sh

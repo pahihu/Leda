@@ -1,0 +1,5 @@
+{ Example-only assertion. The test runner rejects FAIL lines. }
+function check(ok:boolean, name:string);
+begin
+    if ok then print("PASS "+name+"\n") else print("FAIL "+name+"\n");
+end;

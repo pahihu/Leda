@@ -1,0 +1,29 @@
+{ Example-local helpers, not library interfaces. }
+function variables(s:FDStore,n,lo,hi:integer)->array[FDInt];
+var a:array[FDInt]; i:integer;
+begin
+    a:=newArray[FDInt](1,n);
+    for i:=1 to n do a.atPut(i,fdInt(s,lo,hi));
+    return a;
+end;
+function integerList(a:array[integer])->FDValue;
+var p:FDValue; i:integer;
+begin
+    for i:=a.higherBound downto a.lowerBound do p:=FDValue(a.at(i),p);
+    return p;
+end;
+function linear(s:FDStore,a:array[FDInt],coeff:array[integer])->FDExpr;
+var e:FDExpr; i:integer;
+begin
+    e:=fdConst(s,0);
+    for i:=1 to a.size() do e:=e+fdExpr(a.at(i))*coeff.at(i);
+    return e;
+end;
+function showFD(a:array[FDInt]);
+var i:integer;
+begin
+    for i:=1 to a.size() do print(""+a.at(i).value()+" ");
+    print("\n");
+end;
+function absInt(n:integer)->integer;
+begin if n<0 then return -n; return n; end;

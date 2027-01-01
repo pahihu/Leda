@@ -1,0 +1,30 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "check.led";
+include "fd-support.led";
+type Board := array [4] of array [4] of FDInt;
+var s:FDStore; b:Board; vs:FDVars; i,j:integer;
+function model()->boolean;
+var i,j,r,c,k,l:integer; row,col,block:FDVars;
+begin
+    for i:=1 to 4 do begin
+        row:=NIL; col:=NIL;
+        for j:=4 downto 1 do begin row:=FDVars(b[i][j],row); col:=FDVars(b[j][i],col); end;
+        if fdAllDifferent(s,row) & fdAllDifferent(s,col) then begin end else return false;
+    end;
+    for r:=0 to 1 do for c:=0 to 1 do begin
+        block:=NIL; for k:=1 to 2 do for l:=1 to 2 do block:=FDVars(b[2*r+k][2*c+l],block);
+        if fdAllDifferent(s,block) then begin end else return false;
+    end;
+    return fdBind(b[1][1],4) & fdBind(b[2][2],1) & fdBind(b[3][4],1) & fdBind(b[4][4],2);
+end;
+begin
+    s:=newFDStore();
+    for i:=4 downto 1 do for j:=4 downto 1 do begin b[i][j]:=fdInt(s,1,4); vs:=FDVars(b[i][j],vs); end;
+    if model() & fdLabel(s,vs,true,false) then begin
+        for i:=1 to 4 do begin for j:=1 to 4 do print(""+b[i][j].value()+" "); print("\n"); end;
+        check(b[1][1].value()=4 & b[2][2].value()=1 & b[3][4].value()=1 & b[4][4].value()=2,"sudoku");
+    end else check(false,"sudoku");
+end;

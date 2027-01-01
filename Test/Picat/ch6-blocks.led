@@ -1,0 +1,34 @@
+{ Three named blocks, represented by supports: 0 is the table, 1=a,
+  2=b, 3=c. A legal action moves a clear block onto the table or
+  another clear block. Explicit BFS replaces the generic planner. }
+include "std.led";
+include "check.led";
+var q,dist,parent,power,support,clear:array[integer];
+    head,tail,x,y,i,j,k,start,goal,n:integer;
+begin
+    power:=[1,4,16]; start:=32; goal:=14;
+    q:=newArray[integer](0,63); dist:=newArray[integer](0,63);
+    parent:=newArray[integer](0,63); support:=newArray[integer](1,3);
+    clear:=newArray[integer](0,3);
+    for i:=0 to 63 do dist.atPut(i,-1);
+    head:=0; tail:=1; q.atPut(0,start); dist.atPut(start,0);
+    while head<tail & dist.at(goal)<0 do begin
+        x:=q.at(head); head:=head+1;
+        for i:=0 to 3 do clear.atPut(i,1);
+        for i:=1 to 3 do begin
+            support.atPut(i,(x/power.at(i))%4);
+            if support.at(i)>0 then clear.atPut(support.at(i),0);
+        end;
+        for i:=1 to 3 do if clear.at(i)=1 then for j:=0 to 3 do
+            if j<>i & j<>support.at(i) & clear.at(j)=1 then begin
+                y:=x+(j-support.at(i))*power.at(i);
+                if dist.at(y)<0 then begin
+                    dist.atPut(y,dist.at(x)+1); parent.atPut(y,x);
+                    q.atPut(tail,y); tail:=tail+1;
+                end;
+            end;
+    end;
+    n:=0; x:=goal;
+    while dist.at(x)>0 do begin x:=parent.at(x); n:=n+1; end;
+    check(x=start & n=3 & dist.at(goal)=3,"blocks_world");
+end;

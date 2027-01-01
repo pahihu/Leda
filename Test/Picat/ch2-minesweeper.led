@@ -1,0 +1,36 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "check.led";
+include "fd-support.led";
+type Mines := array [6] of array [6] of FDInt;
+     Hints := array [6] of array [6] of integer;
+var s:FDStore; b:Mines; h:Hints; all:FDVars; i,j,r,c,n:integer; ok:boolean;
+function model()->boolean;
+var i,j,r,c:integer; e:FDExpr;
+begin
+    for i:=1 to 6 do for j:=1 to 6 do if defined(h[i][j]) then begin
+        e:=fdConst(s,0);
+        for r:=i-1 to i+1 do for c:=j-1 to j+1 do if r>=1 & r<=6 & c>=1 & c<=6 then e:=e+fdExpr(b[r][c]);
+        if fdBind(b[i][j],0) & e=fdConst(s,h[i][j]) then begin end else return false;
+    end; return true;
+end;
+begin
+    s:=newFDStore(); h[1][3]:=2; h[1][5]:=3; h[2][1]:=2; h[3][3]:=2; h[3][4]:=4;
+    h[3][6]:=3; h[4][1]:=1; h[4][3]:=3; h[4][4]:=4; h[5][6]:=3; h[6][2]:=3; h[6][4]:=3;
+    for i:=6 downto 1 do for j:=6 downto 1 do begin b[i][j]:=fdInt(s,0,1); all:=FDVars(b[i][j],all); end;
+    if model() & fdLabel(s,all,true,false) then begin
+        ok:=true;
+        for i:=1 to 6 do begin
+            for j:=1 to 6 do begin
+                print(""+b[i][j].value()+" ");
+                if defined(h[i][j]) then begin
+                    n:=0; for r:=i-1 to i+1 do for c:=j-1 to j+1 do
+                        if r>=1 & r<=6 & c>=1 & c<=6 then n:=n+b[r][c].value();
+                    if n<>h[i][j] | b[i][j].value()<>0 then ok:=false;
+                end;
+            end; print("\n");
+        end; check(ok,"minesweeper");
+    end else check(false,"minesweeper");
+end;
