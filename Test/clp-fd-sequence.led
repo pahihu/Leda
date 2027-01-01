@@ -1,0 +1,160 @@
+{ Single-machine sequences with directed setup delays.
+  Include after clp-fd-schedule and clp-fd-graph.
+  Vertex 1 is the dummy depot; vertices 2..n represent mandatory jobs.
+  The circuit through the depot encodes a path, not a time cycle.
+  Missing real-to-real setup arcs are forbidden. Depot arcs have no delay. }
+
+class FDSetupArc;
+var source : integer;
+    target : integer;
+    delay : integer;
+    next : FDSetupArc;
+end;
+
+class FDSetupJob;
+var start : FDInt;
+    duration : integer;
+end;
+
+function fdSetupDelay(setups : FDSetupArc, i,j : integer)->integer;
+begin
+    while defined(setups) do begin
+        if setups.source = i & setups.target = j then return setups.delay;
+        setups := setups.next;
+    end;
+    return NIL;
+end;
+
+function fdSetupValid(setups : FDSetupArc, n : integer)->boolean;
+var d : integer;
+begin
+    while defined(setups) do begin
+        if setups.source < 2 | setups.source > n | setups.target < 2 |
+           setups.target > n | setups.source = setups.target | setups.delay < 0 then return false;
+        d := fdSetupDelay(setups.next,setups.source,setups.target);
+        if defined(d) & d <> setups.delay then return false;
+        setups := setups.next;
+    end;
+    return true;
+end;
+
+{ Test local support for a real job's outgoing arc, including aliases
+  between either start, this successor and the globally fixed cell.
+  Independent target starts need only their maximum valid value;
+  aliased starts must be tested with the same base assignment. }
+function fdSetupTimePossible(left,right : FDSetupJob, delay : integer,
+                             choices : FDChoice)->boolean;
+var a,b : FDValue;
+    start,ready,target,maximum : integer;
+    aliased : boolean;
+begin
+    aliased := false;
+    if defined(right) then begin
+        aliased := left.start.cell == right.start.cell;
+        if ~aliased then begin
+            b := fdResourceRaw(right.start,choices);
+            while defined(b) do begin
+                target := b.number+right.start.offset;
+                if defined(fdCheckedAdd(target,right.duration)) then
+                    if ~defined(maximum) | target > maximum then maximum := target;
+                b := b.next;
+            end;
+            if ~defined(maximum) then return false;
+        end;
+    end;
+    a := fdResourceRaw(left.start,choices);
+    while defined(a) do begin
+        start := a.number+left.start.offset;
+        ready := fdCheckedAdd(start,left.duration);
+        if defined(ready) then begin
+            if ~defined(right) then return true;
+            ready := fdCheckedAdd(ready,delay);
+            if defined(ready) then begin
+                target := maximum;
+                if aliased then begin
+                    target := a.number+right.start.offset;
+                    if ~defined(fdCheckedAdd(target,right.duration)) then target := NIL;
+                end;
+                if defined(target) & ready <= target then return true;
+            end;
+        end;
+        a := a.next;
+    end;
+    return false;
+end;
+
+function fdSequencePossible(jobs : array[FDSetupJob], successors : FDVars,
+                            setups : FDSetupArc, n : integer,
+                            fixed : FDCell, base : integer)->boolean;
+var arcs : array[FDValue];
+    owners : array[integer];
+    p,row : FDValue;
+    choices,b : FDChoice;
+    right : FDSetupJob;
+    i,j,delay : integer;
+    ok : boolean;
+begin
+    if n = 1 then return fdContains(fdActualDomain(successors.item,fixed,base),1);
+    arcs := fdCircuitBuild(successors,n,false,fixed,base);
+    if ~defined(arcs) then return false;
+    if defined(fixed) then choices := FDChoice(fixed,base,NIL);
+    { The dummy depot has no time; every real job must fit its own
+      interval even when it is last. }
+    successors := successors.next;
+    for i := 2 to n do begin
+        p := arcs.at(i); row := NIL;
+        while defined(p) do begin
+            j := p.number; right := NIL; delay := 0;
+            if j <> 1 then begin
+                right := jobs.at(j);
+                delay := fdSetupDelay(setups,i,j);
+            end;
+            if defined(delay) then begin
+                b := fdResourceBind(successors.item,j,choices);
+                if defined(b) then
+                    if fdSetupTimePossible(jobs.at(i),right,delay,b) then row := FDValue(j,row);
+            end;
+            p := p.next;
+        end;
+        if ~defined(row) then return false;
+        arcs.atPut(i,row); successors := successors.next;
+    end;
+    return fdCircuitFilter(arcs,n,false,owners);
+end;
+
+function fdSequenceSetup(s : FDStore, starts : FDVars, durations : FDValue,
+                         successors : FDVars, setups : FDSetupArc)->boolean;
+var n,i : integer;
+    jobs : array[FDSetupJob];
+    vars,p : FDVars;
+begin
+    if ~fdValidVars(s,starts) | ~fdValidVars(s,successors) then return false;
+    n := fdArity(successors);
+    if n = 0 | n-1 <> fdArity(starts) | n-1 <> fdTupleSize(durations) then return false;
+    if ~fdSetupValid(setups,n) then return false;
+    if n = 1 then begin
+        s.hooks <- FDHook(function(var changed:boolean)->boolean;
+            begin return fdCandidatePass(successors,
+                function(fixed:FDCell,base:integer)->boolean;
+                begin return fdContains(fdActualDomain(successors.item,fixed,base),1); end,
+                changed); end,s.hooks);
+        return fdPropagate(s);
+    end;
+    jobs := newArray[FDSetupJob](1,n);
+    for i := 2 to n do begin
+        if durations.number < 0 then return false;
+        jobs.atPut(i,FDSetupJob(starts.item,durations.number));
+        vars := fdScheduleAddVar(s,vars,starts.item);
+        starts := starts.next; durations := durations.next;
+    end;
+    p := successors;
+    while defined(p) do begin
+        vars := fdScheduleAddVar(s,vars,p.item); p := p.next;
+    end;
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdCandidatePass(vars,
+            function(fixed:FDCell,base:integer)->boolean;
+            begin return fdSequencePossible(jobs,successors,setups,n,fixed,base); end,
+            changed); end,s.hooks);
+    return fdPropagate(s);
+end;

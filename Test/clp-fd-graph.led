@@ -79,6 +79,137 @@ begin
     return marks;
 end;
 
+{ Deletion-only SCC snapshots. Raw rows and labels are immutable;
+  mapping is NIL for the directed graph, or a perfect matching's
+  value-to-owner permutation for the alternating graph. }
+class FDSCCState;
+var rows : array[FDValue];
+    labels : array[integer];
+    mapping : array[integer];
+end;
+
+{ The ordinary DFS stays on the hot path for both full recomputation
+  and refinements. When only some old components are dirty, mark
+  every other vertex already visited and build the transpose only
+  for the affected induced subgraph. Paths between distinct old
+  components cannot turn a deletion into a merge. }
+function fdSCCUpdate(arcs : array[FDValue], n : integer, mapping : array[integer],
+                     seed : FDSCCState)->FDSCCState;
+var reverse,rows,forward : array[FDValue];
+    marks,groups,dirty : array[integer];
+    order,discard,p,row : FDValue;
+    i,j,g,affected : integer;
+    same,split,single : boolean;
+begin
+    if defined(seed) & cfunction Leda_object_equals(seed.mapping,mapping)->boolean then begin
+        groups := seed.labels;
+        same := true; single := true; g := groups.at(1);
+        for i := 1 to n do begin
+            if groups.at(i) <> g then single := false;
+            if ~cfunction Leda_object_equals(arcs.at(i),seed.rows.at(i))->boolean then same := false;
+        end;
+        if same then return seed;
+        { A single SCC cannot be partially refined. Avoid examining
+          removed edges on dense connected graphs and recompute once. }
+        if single then groups := NIL;
+    end;
+    if defined(groups) then begin
+        dirty := newArray[integer](1,n);
+        for i := 1 to n do dirty.atPut(i,0);
+        split := false;
+        for i := 1 to n do begin
+            row := arcs.at(i); p := seed.rows.at(i);
+            if ~cfunction Leda_object_equals(row,p)->boolean then begin
+                g := groups.at(i);
+                if dirty.at(g) = 0 then begin
+                    while defined(p) do begin
+                        j := p.number;
+                        if defined(mapping) then j := mapping.at(j);
+                        if groups.at(j) = g & ~fdContains(row,p.number) then begin
+                            dirty.atPut(g,1); split := true; p := NIL;
+                        end else p := p.next;
+                    end;
+                end;
+            end;
+        end;
+    end;
+    rows := newArray[FDValue](1,n);
+    for i := 1 to n do rows.atPut(i,arcs.at(i));
+    { Cross-component deletions leave all SCC labels unchanged. }
+    if defined(groups) & ~split then return FDSCCState(rows,groups,mapping);
+    if defined(groups) then begin
+        affected := 0;
+        for i := 1 to n do
+            if dirty.at(groups.at(i)) <> 0 then affected := affected+1;
+        if affected = n then groups := NIL;
+    end;
+    { For a changed matching the old partition cannot be used.
+      Contract value vertices only for rows actually visited. }
+    if defined(mapping) then begin
+        forward := newArray[FDValue](1,n);
+        for i := 1 to n do begin
+            row := NIL;
+            if ~defined(groups) | dirty.at(groups.at(i)) <> 0 then begin
+                p := arcs.at(i);
+                while defined(p) do begin
+                    row := FDValue(mapping.at(p.number),row); p := p.next;
+                end;
+            end;
+            forward.atPut(i,row);
+        end;
+    end else forward := arcs;
+    if ~defined(groups) then return FDSCCState(rows,fdGraphComponents(forward,n),mapping);
+    reverse := newArray[FDValue](1,n); marks := newArray[integer](1,n);
+    for i := 1 to n do begin
+        reverse.atPut(i,NIL);
+        if dirty.at(groups.at(i)) = 0 then marks.atPut(i,groups.at(i))
+        else marks.atPut(i,0);
+    end;
+    for i := 1 to n do
+        if dirty.at(groups.at(i)) <> 0 then begin
+            p := forward.at(i);
+            while defined(p) do begin
+                j := p.number;
+                if dirty.at(groups.at(j)) <> 0 then reverse.atPut(j,FDValue(i,reverse.at(j)));
+                p := p.next;
+            end;
+            if marks.at(i) = 0 then fdSCCVisit(forward,marks,i,1,order);
+        end;
+    for i := 1 to n do
+        if dirty.at(groups.at(i)) <> 0 then marks.atPut(i,0);
+    while defined(order) do begin
+        i := order.number;
+        if marks.at(i) = 0 then begin
+            discard := NIL; fdSCCVisit(reverse,marks,i,i,discard);
+        end;
+        order := order.next;
+    end;
+    return FDSCCState(rows,marks,mapping);
+end;
+
+{ A single connected component offers no partial-refinement benefit.
+  Circuit callers keep snapshots only for multi-component graphs;
+  full-circuit directed connectivity must in fact always have one
+  component. Avoid snapshot work on the dense common case. Small
+  circuit graphs also use ordinary DFS: copying a seed and detecting
+  the dirty components can outweigh the cost of a fresh traversal. }
+function fdSCCMultiple(labels : array[integer], n : integer)->boolean;
+var i,g : integer;
+begin
+    g := labels.at(1);
+    for i := 2 to n do if labels.at(i) <> g then return true;
+    return false;
+end;
+
+function fdSCCSnapshot(arcs : array[FDValue], n : integer, labels,mapping : array[integer])->FDSCCState;
+var rows : array[FDValue];
+    i : integer;
+begin
+    rows := newArray[FDValue](1,n);
+    for i := 1 to n do rows.atPut(i,arcs.at(i));
+    return FDSCCState(rows,labels,mapping);
+end;
+
 function fdCircuitOwners(arcs : array[FDValue], n : integer)->array[integer];
 var owners,marks : array[integer];
     i : integer;
@@ -124,9 +255,10 @@ end;
   iff it belongs to an alternating cycle, or is already matched.
   Contract value vertices onto their current owners and test reachability
   in that residual graph. This filters all rows with one matching. }
-function fdCircuitMatchingPruneSeed(arcs : array[FDValue], n : integer,
-                                    var owners : array[integer],
-                                    var changed : boolean)->boolean;
+function fdCircuitMatchingPruneCached(arcs : array[FDValue], n : integer,
+                                      var owners : array[integer],
+                                      var cache : FDSCCState,
+                                      var changed : boolean)->boolean;
 var components : array[integer];
     residual : array[FDValue];
     p,row : FDValue;
@@ -135,15 +267,21 @@ var components : array[integer];
 begin
     owners := fdCircuitOwnersRepair(arcs,n,owners);
     if ~defined(owners) then return false;
-    residual := newArray[FDValue](1,n);
-    for i := 1 to n do begin
-        p := arcs.at(i); row := NIL;
-        while defined(p) do begin
-            row := FDValue(owners.at(p.number),row); p := p.next;
+    if defined(cache) then begin
+        cache := fdSCCUpdate(arcs,n,owners,cache); components := cache.labels;
+        if ~fdSCCMultiple(components,n) then cache := NIL;
+    end else begin
+        residual := newArray[FDValue](1,n);
+        for i := 1 to n do begin
+            p := arcs.at(i); row := NIL;
+            while defined(p) do begin
+                row := FDValue(owners.at(p.number),row); p := p.next;
+            end;
+            residual.atPut(i,row);
         end;
-        residual.atPut(i,row);
+        components := fdGraphComponents(residual,n);
+        if n >= 24 & fdSCCMultiple(components,n) then cache := fdSCCSnapshot(arcs,n,components,owners);
     end;
-    components := fdGraphComponents(residual,n);
     for i := 1 to n do begin
         p := arcs.at(i); row := NIL; same := true;
         while defined(p) do begin
@@ -157,6 +295,12 @@ begin
     end;
     return true;
 end;
+
+function fdCircuitMatchingPruneSeed(arcs : array[FDValue], n : integer,
+                                    var owners : array[integer],
+                                    var changed : boolean)->boolean;
+var cache : FDSCCState;
+begin return fdCircuitMatchingPruneCached(arcs,n,owners,cache,changed); end;
 
 function fdCircuitMatchingPrune(arcs : array[FDValue], n : integer,
                                 var changed : boolean)->boolean;
@@ -176,15 +320,22 @@ end;
 { Every non-self arc of a circuit belongs to a strongly connected
   component. If a mandatory vertex exists, all mandatory vertices and
   all selected non-self arcs must lie in its component. }
-function fdCircuitConnectivityPrune(arcs : array[FDValue], n : integer,
-                                     optional : boolean, var changed : boolean)->boolean;
+function fdCircuitConnectivityCached(arcs : array[FDValue], n : integer,
+                                      optional : boolean, var cache : FDSCCState,
+                                      var changed : boolean)->boolean;
 var components : array[integer];
     mandatory,p,row : FDValue;
     i,j,root : integer;
     same,inComponent : boolean;
 begin
     mandatory := fdCircuitMandatory(arcs,n,optional);
-    components := fdGraphComponents(arcs,n);
+    if defined(cache) then begin
+        cache := fdSCCUpdate(arcs,n,NIL,cache); components := cache.labels;
+    end else begin
+        components := fdGraphComponents(arcs,n);
+        if n >= 24 & optional & fdSCCMultiple(components,n) then
+            cache := fdSCCSnapshot(arcs,n,components,NIL);
+    end;
     if defined(mandatory) then begin
         root := components.at(mandatory.number); p := mandatory;
         while defined(p) do begin
@@ -210,6 +361,11 @@ begin
     end;
     return true;
 end;
+
+function fdCircuitConnectivityPrune(arcs : array[FDValue], n : integer,
+                                     optional : boolean, var changed : boolean)->boolean;
+var cache : FDSCCState;
+begin return fdCircuitConnectivityCached(arcs,n,optional,cache,changed); end;
 
 function fdCircuitOutside(mandatory,chain : FDValue)->boolean;
 begin
@@ -281,19 +437,43 @@ begin
     return arcs;
 end;
 
-function fdCircuitFilter(arcs : array[FDValue], n : integer, optional : boolean,
-                         var owners : array[integer])->boolean;
+{ A filtered graph's immutable seeds can be shared by sibling probes.
+  A new matching or SCC snapshot is installed only in local variables. }
+class FDCircuitCache;
+var owners : array[integer];
+    alternating : FDSCCState;
+    directed : FDSCCState;
+end;
+
+function fdCircuitFilterCached(arcs : array[FDValue], n : integer, optional : boolean,
+                               var cache : FDCircuitCache)->boolean;
 var changed : boolean;
+    owners : array[integer];
+    alternating,directed : FDSCCState;
 begin
     if ~defined(arcs) then return false;
     if n = 1 then return true;
+    if defined(cache) then begin
+        owners := cache.owners; alternating := cache.alternating; directed := cache.directed;
+    end;
     changed := true;
     while changed do begin
         changed := false;
-        if ~fdCircuitMatchingPruneSeed(arcs,n,owners,changed) |
-           ~fdCircuitConnectivityPrune(arcs,n,optional,changed) |
+        if ~fdCircuitMatchingPruneCached(arcs,n,owners,alternating,changed) |
+           ~fdCircuitConnectivityCached(arcs,n,optional,directed,changed) |
            ~fdCircuitSubtourPrune(arcs,n,optional,changed) then return false;
     end;
+    cache := FDCircuitCache(owners,alternating,directed);
+    return true;
+end;
+
+function fdCircuitFilter(arcs : array[FDValue], n : integer, optional : boolean,
+                         var owners : array[integer])->boolean;
+var cache : FDCircuitCache;
+begin
+    cache := FDCircuitCache(owners,NIL,NIL);
+    if ~fdCircuitFilterCached(arcs,n,optional,cache) then return false;
+    owners := cache.owners;
     return true;
 end;
 
@@ -318,9 +498,9 @@ end;
 { A common filtered graph and its matching are immutable during each
   candidate probe. Share unchanged arc lists; intersect a row when
   its base domain has changed. A candidate fixes all aliased rows.
-  Every actual deletion still receives fresh SCC and subtour checks. }
+  SCC snapshots refine only components losing internal arcs. }
 function fdCircuitProbe(vars : FDVars, n : integer, optional : boolean,
-                        common,domains : array[FDValue], seed : array[integer],
+                        common,domains : array[FDValue], seed : FDCircuitCache,
                         fixed : FDCell, base : integer)->boolean;
 var arcs : array[FDValue];
     row,old : FDValue;
@@ -343,19 +523,19 @@ begin
         arcs.atPut(i,row); vars := vars.next;
     end;
     if same then return true;
-    return fdCircuitFilter(arcs,n,optional,seed);
+    return fdCircuitFilterCached(arcs,n,optional,seed);
 end;
 
 function fdCircuitPass(vars : FDVars, n : integer, optional : boolean,
                        var changed : boolean)->boolean;
 var arcs,domains : array[FDValue];
-    owners : array[integer];
+    cache : FDCircuitCache;
     p,unique,q : FDVars;
     d : FDValue;
     i : integer;
 begin
     arcs := fdCircuitBuild(vars,n,optional,NIL,0);
-    if ~fdCircuitFilter(arcs,n,optional,owners) then return false;
+    if ~fdCircuitFilterCached(arcs,n,optional,cache) then return false;
     if n = 1 then domains := newArray[FDValue](1,2)
     else domains := newArray[FDValue](1,n);
     p := vars;
@@ -381,7 +561,7 @@ begin
     while defined(q) do begin unique := FDVars(q.item,unique); q := q.next; end;
     return fdCandidatePass(unique,
         function(fixed:FDCell,base:integer)->boolean;
-        begin return fdCircuitProbe(vars,n,optional,arcs,domains,owners,fixed,base); end,
+        begin return fdCircuitProbe(vars,n,optional,arcs,domains,cache,fixed,base); end,
         changed);
 end;
 

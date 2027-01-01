@@ -400,13 +400,25 @@ subset. For general cumulative demands, energetic edge bounds reserve
 the minimum unavoidable energy of all other activities in each window.
 The residual energy divided by the tested demand bounds its overlap.
 If a start-domain extreme is in the forbidden overlap interval, the
-scratch start range is tightened to the corresponding edge. Two
-bounded sweeps use deduplicated endpoint snapshots, rebuilt when ranges
-change. This combines time-table bounds and general energetic filtering,
-not a complete time-table edge-finding algorithm or exact partial
-schedule feasibility.
+scratch start range is tightened to the corresponding edge. The
+time-table/energy sweeps also use the compulsory start and finish
+breakpoints as either window boundary. The minimum overlap reservation
+already contains compulsory energy and the minimum unavoidable
+free-part energy, including tasks that meet only part of the window:
+compulsory energy must not be added again. On a given window this
+reservation is at least as strong as counting the compulsory profile
+plus the entire free energy of activities contained in the window.
+Two bounded sweeps alternate energetic edge bounds with freshly built
+compulsory profiles. This is time-table edge-finding-style energetic
+filtering, not an implementation of the classical optimized TTEF
+algorithm or a claim of exact partial schedule feasibility. As before,
+unrepresentable window budgets are conservatively skipped.
 
-The fixed and flexible task propagators cache the unchanged task
+The fixed and flexible task propagators first apply the narrowed common
+mandatory start bounds to the actual base domains (including all affine
+aliases). Each cut is trailed, and projections are rebuilt if domains
+change before candidate probes. Possible absence prevents this
+unconditional start cut. The propagators then cache the unchanged task
 projections for one pass. Each candidate fixes every affine occurrence
 of its cell and recomputes only affected tasks; a capacity candidate
 affects all tasks. After a trailed domain change, the affected projections
@@ -515,10 +527,47 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   rows whose base domains have changed. A warm-start matching retains
   still-legal matched edges and augments just the displaced rows.
   Seeds are copied if repair is needed; successful and failed probes
-  cannot mutate the common seed. Fresh SCC labels are computed after
-  deletions, and no matching cache survives a propagation pass. The polynomial necessary tests are exact
+  cannot mutate the common seed. Both the directed and alternating
+  graphs retain immutable SCC snapshots for multi-component graphs
+  during a pass. Single-component graphs use the ordinary DFS, since
+  there is no unaffected component to reuse. Circuit graphs smaller
+  than 24 vertices also use fresh DFS traversals to avoid seed overhead. Deleting only
+  edges between previous components does not change any component;
+  deleting internal edges refines only the affected old components,
+  with the transpose built inside those components. A changed matching
+  invalidates the alternating snapshot, because value-to-owner mapping
+  may have changed. Common snapshots can be shared by sibling probes,
+  never across restored or expanded domains. No matching or SCC cache
+  survives a propagation pass. The polynomial necessary tests are exact
   on complete assignments, but do not promise global arc consistency
   for circuits. The extra filtering has a cost on dense graphs.
+- With =clp-fd-sequence.led= included after the scheduling and graph
+  libraries, =fdSequenceSetup(s,starts,durations,successors,setups)=
+  models a mandatory single-machine job sequence with asymmetric
+  transition delays. The starts and constant nonnegative durations
+  are in job order. Successors contain one extra vertex: vertex 1 is
+  a dummy depot, and job i (one-based) is vertex i+1. A full circuit
+  through the depot represents the path of jobs. =FDSetupArc(source,
+  target,delay,next)= lists permitted real-to-real transitions with
+  constant nonnegative delays; absent transitions are forbidden and
+  identical duplicate entries are allowed. Conflicting duplicates,
+  self transitions, depot entries, and wrong arities are invalid.
+  Depot arcs are automatically allowed without initial or final
+  setup delays. The empty job sequence requires the sole successor
+  to be 1. For a selected transition i->j between real jobs,
+  start(j) must be at least start(i)+duration(i)+delay(i,j), with
+  representable signed-word endpoints (no wrapping). Delays apply
+  only to adjacent jobs, even when the setup matrix is nonmetric.
+  Positive duration jobs cannot overlap; zero-duration jobs still
+  have a position in the sequence. A time-feasibility graph filters
+  unsupported transitions before matching, SCC and subtour propagation.
+  Each candidate fixes all affine aliases; local transition checks
+  also correlate the successor cell with either start. Correlations
+  between distinct transitions are relaxed until labeling; the
+  tests are exact on complete assignments. All domain writes are
+  trailed. This interface currently covers mandatory jobs, constant
+  durations, constant delays, and no initial/final setup time.
+
 - =FDTransition(source,symbol,target,next)= builds a list of deterministic
   automaton edges with signed integer state and symbol labels. Missing
   edges reject; conflicting targets for the same source and symbol
@@ -1487,3 +1536,12 @@ minimum supported duration/demand for unfixed and fixed-cell probes.
 The incremental regression checks forward/backward timetable bounds,
 conditional presence, cache refresh for aliases, immutable matching
 seeds after successful/failed repairs, and rollback under forced GC.
+
+
+=clp-fd-sequence-check.py= independently tests reachability partitions
+on deletion-only graph snapshots (including sibling restoration and
+matching remapping), validates the energetic scratch bounds against
+complete integer schedules, and enumerates setup-sequence assignments
+including affine aliases. The focused regression also tests
+nonmetric/forbidden transitions, empty sequences, endpoint overflow,
+and the small-heap combined scheduling/sequence rollback case.

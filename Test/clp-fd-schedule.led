@@ -180,6 +180,47 @@ begin
     return true;
 end;
 
+{ The compulsory part is included in fdEnergyMinimum, not added a
+  second time. For a window W, min(overlap at est, overlap at lst)
+  is its compulsory overlap plus an unavoidable free-part overlap.
+  This is at least the compulsory-profile plus contained-free-energy
+  lower bound used in time-table edge finding. Also consider the
+  compulsory breakpoints as window boundaries in both directions. }
+function fdTimeEnergyWindows(tasks : FDEnergyTask, backward : boolean)->FDValue;
+var points : FDValue;
+    finish,v : integer;
+begin
+    while defined(tasks) do begin
+        v := tasks.earliest;
+        if backward then v := tasks.latest+tasks.duration;
+        if ~fdContains(points,v) then points := FDValue(v,points);
+        finish := tasks.earliest+tasks.duration;
+        if tasks.latest < finish then begin
+            if ~fdContains(points,tasks.latest) then points := FDValue(tasks.latest,points);
+            if ~fdContains(points,finish) then points := FDValue(finish,points);
+        end;
+        tasks := tasks.next;
+    end;
+    return fdReverse(points);
+end;
+
+function fdTimeEnergySweep(tasks : FDEnergyTask, capacity : integer,
+                           var changed : boolean)->boolean;
+var lows,highs,p,q : FDValue;
+begin
+    lows := fdTimeEnergyWindows(tasks,false); highs := fdTimeEnergyWindows(tasks,true);
+    p := lows;
+    while defined(p) do begin
+        q := highs;
+        while defined(q) do begin
+            if ~fdEnergyEdgeWindow(tasks,capacity,p.number,q.number,changed) then return false;
+            q := q.next;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
 function fdEnergyEdgeBounds(tasks : FDEnergyTask, capacity : integer)->boolean;
 var lows,highs,p,q : FDValue;
     sweep : integer;
@@ -373,12 +414,15 @@ begin
     return true;
 end;
 
-{ Shared time-table, energetic and unary edge checks. The first
-  timetable pass can tighten ranges before energy reasoning; the
-  second catches new compulsory work after the energy sweeps. }
-function fdScheduleRangesPossible(tasks : FDEnergyTask, capacity : integer)->boolean;
+{ Alternate energetic edge updates with compulsory profiles. The
+  minimum-overlap reservation includes both timetable and free energy,
+  so it also reasons about tasks meeting only part of a window.
+  Keep a bounded number of scratch sweeps. Actual common-domain
+  changes trigger another store propagation pass. }
+function fdTimeTableEdgeBounds(tasks : FDEnergyTask, capacity : integer)->boolean;
 var p : FDEnergyTask;
-    fixed : boolean;
+    sweep : integer;
+    fixed,changed : boolean;
 begin
     fixed := true; p := tasks;
     while defined(p) do begin
@@ -388,8 +432,64 @@ begin
     end;
     if ~fdTimetableBounds(tasks,capacity) then return false;
     if fixed then return true;
-    if ~fdEnergyEdgeBounds(tasks,capacity) then return false;
-    return fdTimetableBounds(tasks,capacity) & fdEdgePossible(tasks,capacity);
+    for sweep := 1 to 2 do begin
+        changed := false;
+        if ~fdTimeEnergySweep(tasks,capacity,changed) then return false;
+        if ~changed then return fdTimetableBounds(tasks,capacity);
+        if ~fdTimetableBounds(tasks,capacity) then return false;
+    end;
+    return fdEnergyPossible(tasks,capacity);
+end;
+
+function fdScheduleRangesPossible(tasks : FDEnergyTask, capacity : integer)->boolean;
+var p : FDEnergyTask;
+begin
+    if ~fdTimeTableEdgeBounds(tasks,capacity) then return false;
+    p := tasks;
+    while defined(p) & p.earliest = p.latest do p := p.next;
+    if ~defined(p) then return true;
+    return fdEdgePossible(tasks,capacity);
+end;
+
+{ Intersect the actual start domain, not the affine view's raw
+  bounds (which may wrap). Keep the original raw values/order and
+  trail every changed domain. Zero duration/demand still requires
+  a representable endpoint, even though no energy is reserved. }
+function fdScheduleRestrictStart(start : FDInt, low,high : integer,
+                                 var changed : boolean)->boolean;
+var d,out : FDValue;
+    v : integer;
+    same : boolean;
+begin
+    d := start.cell.domain; same := true;
+    while defined(d) do begin
+        v := d.number+start.offset;
+        if low <= v & v <= high then out := FDValue(d.number,out)
+        else same := false;
+        d := d.next;
+    end;
+    if ~defined(out) then return false;
+    if ~same then begin start.cell.domain <- fdReverse(out); changed := true; end;
+    return true;
+end;
+
+{ Pair a mandatory task's projected start view with its own energy
+  scratch record. In a flexible model the duration and demand used
+  here are lower bounds; tasks that may be absent never enter it. }
+class FDScheduleCut;
+var start : FDInt;
+    range : FDEnergyTask;
+    next : FDScheduleCut;
+end;
+
+function fdScheduleCuts(cuts : FDScheduleCut, var changed : boolean)->boolean;
+begin
+    while defined(cuts) do begin
+        if ~fdScheduleRestrictStart(cuts.start,cuts.range.earliest,cuts.range.latest,changed) then
+            return false;
+        cuts := cuts.next;
+    end;
+    return true;
 end;
 
 function fdSchedulePossible(tasks : FDTask, capacity : integer,
@@ -448,15 +548,35 @@ begin
     return fdScheduleRangesPossible(energy,capacity);
 end;
 
+{ Apply tightened common projections once, before the value probes.
+  Aliased occurrences are intersected successively; all scratch
+  ranges were inferred from the same (weaker) domain snapshot. }
+function fdScheduleCommon(cache : FDTaskRangeCache, capacity : integer,
+                          var changed : boolean)->boolean;
+var energy,r : FDEnergyTask;
+    cuts : FDScheduleCut;
+begin
+    while defined(cache) do begin
+        if ~defined(cache.range) then return false;
+        if cache.task.duration > 0 & cache.task.demand > 0 then begin
+            r := FDEnergyTask(cache.range.low,cache.range.high,cache.task.duration,cache.task.demand,energy);
+            energy := r; cuts := FDScheduleCut(cache.task.start,r,cuts);
+        end;
+        cache := cache.next;
+    end;
+    return fdScheduleRangesPossible(energy,capacity) & fdScheduleCuts(cuts,changed);
+end;
+
 function fdSchedulePass(tasks : FDTask, capacity : integer, vars : FDVars,
                         var changed : boolean)->boolean;
 var p : FDVars;
     d,out : FDValue;
-    same : boolean;
+    same,commonChanged : boolean;
     cache,q : FDTaskRangeCache;
 begin
-    cache := fdScheduleCache(tasks);
-    if ~fdCachedSchedulePossible(cache,capacity,NIL,0) then return false;
+    cache := fdScheduleCache(tasks); commonChanged := false;
+    if ~fdScheduleCommon(cache,capacity,commonChanged) then return false;
+    if commonChanged then begin changed := true; cache := fdScheduleCache(tasks); end;
     p := vars;
     while defined(p) do begin
         d := p.item.cell.domain; out := NIL; same := true;
@@ -838,14 +958,35 @@ begin
     return fdScheduleRangesPossible(energy,cap);
 end;
 
+function fdResourceCommon(cache : FDResourceCache, capacity : FDInt,
+                          var changed : boolean)->boolean;
+var energy,r,bounds : FDEnergyTask;
+    cuts : FDScheduleCut;
+    cap : integer;
+begin
+    cap := fdScheduleMax(capacity,NIL,0);
+    if ~defined(cap) then return false;
+    while defined(cache) do begin
+        bounds := cache.bounds;
+        if ~defined(bounds) then return false;
+        if bounds.duration > 0 & bounds.demand > 0 then begin
+            r := FDEnergyTask(bounds.earliest,bounds.latest,bounds.duration,bounds.demand,energy);
+            energy := r; cuts := FDScheduleCut(cache.task.start,r,cuts);
+        end;
+        cache := cache.next;
+    end;
+    return fdScheduleRangesPossible(energy,cap) & fdScheduleCuts(cuts,changed);
+end;
+
 function fdResourcePass(tasks : FDResourceTask, capacity : FDInt, vars : FDVars,
                         var changed : boolean)->boolean;
 var cache,q : FDResourceCache;
     d,out : FDValue;
-    same : boolean;
+    same,commonChanged : boolean;
 begin
-    cache := fdResourceCache(tasks,capacity);
-    if ~fdCachedResourcePossible(cache,capacity,NIL,0) then return false;
+    cache := fdResourceCache(tasks,capacity); commonChanged := false;
+    if ~fdResourceCommon(cache,capacity,commonChanged) then return false;
+    if commonChanged then begin changed := true; cache := fdResourceCache(tasks,capacity); end;
     while defined(vars) do begin
         d := vars.item.cell.domain; out := NIL; same := true;
         while defined(d) do begin

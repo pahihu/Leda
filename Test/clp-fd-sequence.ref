@@ -1,0 +1,15 @@
+parse ok, starting execution
+compulsory window 6 7
+cross deletion reused labels
+split preserved unaffected components and seed
+sibling refined original seed
+large circuit caches created
+large circuit caches refined
+asymmetric sequences 4 restored 4 3
+adjacent setup path 2 3 4 1
+aliased start conflict
+empty sequence 1
+unrepresentable final endpoint rejected
+unrepresentable setup endpoint rejected
+
+execution ended normally
