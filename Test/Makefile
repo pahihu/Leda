@@ -107,6 +107,10 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-fd-flexible.ref clp-fd-flexible.log
 	@$(LC) --clp -s 10000 -m 10000 clp-fd-flexible-gc.led > clp-fd-flexible-gc.log
 	@diff --ignore-space-change clp-fd-flexible-gc.ref clp-fd-flexible-gc.log
+	@$(LC) --clp -s 12000 -m 100000 clp-fd-resource-test.led > clp-fd-resource.log
+	@diff --ignore-space-change clp-fd-resource.ref clp-fd-resource.log
+	@$(LC) --clp -s 12000 -m 10000 clp-fd-resource-gc.led > clp-fd-resource-gc.log
+	@diff --ignore-space-change clp-fd-resource-gc.ref clp-fd-resource-gc.log
 	@$(LC) --clp -m 10000 clp-fd-gc.led > clp-fd-gc-result.log
 	@diff --ignore-space-change clp-fd-gc.ref clp-fd-gc-result.log
 	@$(LC) --clp -m 1000 clp-syntax.led > clp-syntax.log
@@ -221,6 +225,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-flexible-stress.log > clp-fd-flexible-stress-result.log
 	@grep -Ev '^$$' clp-fd-flexible-gc.ref > clp-fd-flexible-stress-expected.log
 	@diff --ignore-space-change clp-fd-flexible-stress-expected.log clp-fd-flexible-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 12000 -m 10000 clp-fd-resource-gc.led > clp-fd-resource-stress.log 2>&1
+	@grep -q '^finished gc$$' clp-fd-resource-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-resource-stress.log > clp-fd-resource-stress-result.log
+	@grep -Ev '^$$' clp-fd-resource-gc.ref > clp-fd-resource-stress-expected.log
+	@diff --ignore-space-change clp-fd-resource-stress-expected.log clp-fd-resource-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-linear-gc.led > clp-linear-stress.log 2>&1
 	@grep -q '^finished gc$$' clp-linear-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-linear-stress.log > clp-linear-stress-result.log
@@ -441,6 +450,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-flexible-stress.log > clp-fd-flexible-stress-result.log
 	@grep -Ev '^$$' clp-fd-flexible-gc.ref > clp-fd-flexible-stress-expected.log
 	@diff --ignore-space-change clp-fd-flexible-stress-expected.log clp-fd-flexible-stress-result.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -s 12000 -m 10000 clp-fd-resource-gc.led > clp-fd-resource-stress.log
+	@grep -q '^finished gc$$' clp-fd-resource-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-resource-stress.log > clp-fd-resource-stress-result.log
+	@grep -Ev '^$$' clp-fd-resource-gc.ref > clp-fd-resource-stress-expected.log
+	@diff --ignore-space-change clp-fd-resource-stress-expected.log clp-fd-resource-stress-result.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 3000 clp-linear-gc.led > clp-linear-stress.log
 	@grep -q '^finished gc$$' clp-linear-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-linear-stress.log > clp-linear-stress-result.log
@@ -628,3 +642,4 @@ TOCLEAN += clp-fd-graph.log clp-fd-graph-gc.log clp-fd-graph-stress.log clp-fd-g
 
 TOCLEAN += clp-fd-propagation.log clp-fd-propagation-gc.log clp-fd-propagation-stress.log clp-fd-propagation-stress-result.log clp-fd-propagation-stress-expected.log
 TOCLEAN += clp-fd-flexible.log clp-fd-flexible-gc.log clp-fd-flexible-stress.log clp-fd-flexible-stress-result.log clp-fd-flexible-stress-expected.log
+TOCLEAN += clp-fd-resource.log clp-fd-resource-gc.log clp-fd-resource-stress.log clp-fd-resource-stress-result.log clp-fd-resource-stress-expected.log

@@ -1,0 +1,14 @@
+parse ok, starting execution
+general cumulative edge conflict
+capacity 5
+capacity restored 7
+empty capacity 0 or 1 or 2
+end 2 starts 0 or 1 durations 1 or 2
+end solutions 5 restored 4 3 2
+unsupported present 0 end 0 or 1
+presence capacity alias 1
+aliased endpoint 1
+overflow presence 0
+zero length at max
+
+execution ended normally

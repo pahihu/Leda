@@ -1,0 +1,69 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+
+var s,t : FDStore;
+    a,b,d,e,h,p,c : FDInt;
+    jobs : FDResourceTask;
+    ranges : FDEnergyTask;
+    n,minint,maxint : integer;
+begin
+    { Five jobs of demand 2 on capacity 4: no pair is incompatible.
+      The initial energy-window checks pass but chained bounds fail. }
+    ranges := FDEnergyTask(5,10,6,2,FDEnergyTask(4,7,3,2,FDEnergyTask(6,7,6,2,
+               FDEnergyTask(4,4,1,2,FDEnergyTask(3,6,6,2,NIL)))));
+    if fdEnergyPossible(ranges,4) & ~fdEdgePossible(ranges,4) then print("unexpected unary edge\n");
+    if fdEnergyPossible(ranges,4) & ~fdEnergyEdgeBounds(ranges,4) then
+        print("general cumulative edge conflict\n");
+
+    s := newFDStore(); c := fdInt(s,-1,5);
+    a := fdInt(s,0,0); b := fdInt(s,1,1); d := fdInt(s,2,2);
+    jobs := FDResourceTask(a,d,fdInt(s,2,2),NIL,NIL,
+              FDResourceTask(b,d,fdInt(s,3,3),NIL,NIL,NIL));
+    for fdCumulativeResource(s,jobs,c) do print("capacity " + c.asString() + "\n");
+    print("capacity restored " + c.size() + "\n");
+    s := newFDStore(); c := fdInt(s,-2,2);
+    for fdCumulativeResource(s,NIL,c) do print("empty capacity " + c.asString() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,3); d := fdInt(s,1,3);
+    e := fdFromValues(s,FDValue(2,FDValue(4,NIL))); c := fdInt(s,1,1);
+    jobs := FDResourceTask(a,d,c,NIL,e,NIL);
+    n := 0;
+    for fdCumulativeResource(s,jobs,c) do begin
+        for fdBind(e,2) do print("end 2 starts " + a.asString() + " durations " + d.asString() + "\n");
+        for fdLabel(s,FDVars(a,FDVars(d,FDVars(e,NIL))),true,false) do n := n+1;
+    end;
+    print("end solutions " + n + " restored " + a.size() + " " + d.size() + " " + e.size() + "\n");
+    if defined(s.hooks) then print("unexpected residual hook\n");
+
+    s := newFDStore(); a := fdInt(s,0,1); d := fdInt(s,2,2);
+    e := fdInt(s,0,1); p := fdInt(s,0,1); c := fdInt(s,1,1);
+    jobs := FDResourceTask(a,d,c,p,e,NIL);
+    if fdCumulativeResource(s,jobs,c) then
+        print("unsupported present " + p.asString() + " end " + e.asString() + "\n");
+
+    { Presence and capacity share a cell; zero presence cannot satisfy
+      nonnegative demand, so this is a mandatory resource activity. }
+    s := newFDStore(); a := fdInt(s,0,0); p := fdInt(s,0,1);
+    jobs := FDResourceTask(a,fdInt(s,1,1),p-1,p,a+1,NIL);
+    if fdCumulativeResource(s,jobs,p) then print("presence capacity alias " + p.value() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,2); c := fdInt(s,1,1);
+    jobs := FDResourceTask(a,a,c,NIL,a+1,NIL);
+    if fdCumulativeResource(s,jobs,c) then print("aliased endpoint " + a.value() + "\n");
+
+    minint := 1; while minint > 0 do minint := minint*2;
+    maxint := minint-1;
+    s := newFDStore(); a := fdInt(s,maxint,maxint); p := fdInt(s,0,1);
+    c := fdInt(s,0,0);
+    jobs := FDResourceTask(a,fdInt(s,1,1),c,p,fdInt(s,minint,minint),NIL);
+    if fdCumulativeResource(s,jobs,c) then print("overflow presence " + p.value() + "\n");
+    s := newFDStore(); a := fdInt(s,maxint,maxint); c := fdInt(s,0,0);
+    jobs := FDResourceTask(a,c,fdInt(s,maxint,maxint),NIL,a,NIL);
+    if fdCumulativeResource(s,jobs,c) then print("zero length at max\n");
+    t := newFDStore(); e := fdInt(t,0,1);
+    if fdCumulativeResource(s,FDResourceTask(a,c,c,NIL,e,NIL),c) then print("unexpected mixed store\n");
+end;

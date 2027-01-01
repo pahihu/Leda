@@ -392,17 +392,24 @@ mutually incompatible tasks in release/deadline order. Tasks demanding
 more than half the capacity form a unary resource; for each other task
 incompatible with every member of such a subset, the propagator checks
 whether it must precede or follow that subset. This includes the
-single-machine case. The checks are sound but are not general cumulative
-edge finding or exact partial schedule feasibility. No horizon-sized
-array is allocated.
+single-machine case. For general cumulative demands, energetic edge
+bounds reserve the minimum unavoidable energy of all other activities in
+each window. The residual energy divided by the tested demand bounds its
+overlap. If a start-domain extreme is in the forbidden overlap interval,
+the scratch start range is tightened to the corresponding edge.
+Two bounded sweeps (stopping early if unchanged) propagate consequences
+between windows before compulsory-load and unary edge tests. This is a
+general cumulative energetic bound filter, not a complete cumulative
+edge-finding algorithm or exact partial schedule feasibility.
+No horizon-sized array is allocated.
 
 =FDVarTask(start,duration,demand,presence,next)= supports finite-domain
 start, duration and demand, and an FDInt presence flag (0 absent,
 1 present); NIL presence means mandatory. Post the list with
 =fdCumulativeVars(s,tasks,capacity)=. For constant duration and demand,
 =fdOptionalTask(s,start,duration,demand,presence,next)= constructs a
-list node with singleton duration/demand cells. Capacity remains a
-nonnegative constant. All cells must belong to the same store, and
+list node with singleton duration/demand cells. The older predicates
+take a nonnegative constant capacity. All cells must belong to the same store, and
 duration and demand are constrained to nonnegative values even if
 the task is absent. An absent task has no resource or end-time
 restriction. For present tasks the existing interval semantics apply.
@@ -413,6 +420,23 @@ including presence, duration, demand and start aliases. Once all cells
 are singleton the checks are exact. All restrictions are trailed,
 including forced absence. Stronger filtering may change first-fail
 labeling order without changing the assignments.
+
+=fdCumulativeCapacity(s,tasks,capacity)= takes an FDVarTask list and
+a finite-domain capacity. =FDResourceTask(start,duration,demand,presence,
+finish,next)= adds an optional finite-domain end variable (NIL means
+implicit end), and =fdCumulativeResource(s,tasks,capacity)= posts that
+list with an FDInt capacity. Capacity is nonnegative even for an empty
+task list. A present task requires a representable mathematical end
+=start+duration= equal to its explicit finish if supplied; an absent
+task does not constrain its start or finish. Capacity candidates use
+the same mandatory-work test; other candidates relax capacity to its
+largest nonnegative possible value. For explicit ends or local affine
+aliases, exact local tuple support preserves correlations between
+presence, duration, demand, start, finish and capacity. If absence has
+no local support, the task contributes mandatory work even before the
+presence domain has been filtered. Local enumeration can be expensive
+for large domains. Global resource feasibility still uses safe
+minimum-duration/demand relaxations until labeling fixes every cell.
 
 ** Bounded and variable global cardinality
 
@@ -459,15 +483,18 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   self-loops. The remaining vertices must form exactly one nontrivial
   cycle; the all-self-loop assignment (and empty list) is allowed.
   Each feasibility probe filters invalid successor indices and uses a
-  perfect matching and alternating-cycle reachability to delete arcs
-  unsupported by any permutation. Directed reachability then deletes
+  perfect matching and alternating-cycle SCC labels to delete arcs
+  unsupported by any permutation. Directed SCC labels then delete
   nonself arcs not on a possible cycle and excludes cycles outside the
   mandatory strongly connected region. Forced successor paths cannot
   close prematurely if mandatory vertices remain outside; once a
   nontrivial cycle closes, all outside vertices must be omitted.
-  These scratch-graph checks iterate to a fixpoint. A candidate fixes
-  all affine occurrences of its base cell; matching and reachability
-  relax remaining aliases. The polynomial necessary tests are exact
+  These scratch-graph checks iterate to a fixpoint. Two depth-first
+  traversals (the graph and its transpose) compute SCC labels in
+  linear graph time rather than repeating reachability per vertex.
+  Common graph pruning is intersected with the trailed base domains
+  before candidate testing. A candidate fixes all affine occurrences
+  of its base cell; matching and SCC filtering relax remaining aliases. The polynomial necessary tests are exact
   on complete assignments, but do not promise global arc consistency
   for circuits. The extra filtering has a cost on dense graphs.
 - =FDTransition(source,symbol,target,next)= builds a list of deterministic
@@ -1423,3 +1450,11 @@ restoration. =clp-fd-flexible-check.py= independently enumerates small
 scheduling and circuit instances and compares every solution and
 restored domain size. The small-heap regression is also run under
 forced collection in both backends.
+
+=clp-fd-resource-check.py= independently enumerates variable-capacity,
+optional and explicit-end activities, including affine aliases, and
+checks complete solutions and rollback. =clp-fd-resource-bench.py=
+reports propagation-only wall times and verifies the retained domain
+counts for dense and sparse circuits and a cumulative workload. Run
+from Test/ with the interpreter or native-run.sh command as arguments;
+native timing includes translation and C compilation.

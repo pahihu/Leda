@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Compare propagation-only workloads; run from Test with lc or native-run.
+Timing includes frontend/compilation when the supplied command does."""
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
+
+header = [f'include "{lib}.led";' for lib in
+          ("std", "clp-fd", "clp-fd-global", "clp-fd-expr",
+           "clp-fd-schedule", "clp-fd-graph")]
+cases = [
+    ("dense circuit", 10, "dense", 90),
+    ("sparse circuit", 16, "sparse", 32),
+    ("cumulative", 10, "schedule", 80),
+]
+for label, n, kind, expected in cases:
+    src = header + ["var s : FDStore; vars,q : FDVars; x : FDInt;",
+                    "    tasks : FDTask; i,total : integer;", "begin",
+                    "    s := newFDStore();"]
+    if kind == "dense":
+        src += [f"for i := {n} downto 1 do vars := FDVars(fdInt(s,1,{n}),vars);"]
+    elif kind == "sparse":
+        for i in reversed(range(1, n+1)):
+            a, b = (i-2) % n + 1, i % n + 1
+            src += [f"vars := FDVars(fdFromValues(s,FDValue({a},FDValue({b},NIL))),vars);"]
+    else:
+        src += [f"for i := 1 to {n} do begin x := fdInt(s,0,7);",
+                "vars := FDVars(x,vars); tasks := FDTask(x,3,1,tasks); end;"]
+    goal = "fdCumulative(s,tasks,4)" if kind == "schedule" else "fdCircuit(s,vars)"
+    src += [f"if {goal} then begin total := 0; q := vars;",
+            "while defined(q) do begin total := total+q.item.size(); q := q.next; end;",
+            'print("domain values "+total+"\\n"); end;', "end;"]
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".led", dir=".", delete=False) as f:
+        f.write("\n".join(src)+"\n")
+        path = pathlib.Path(f.name)
+    try:
+        start = time.monotonic()
+        result = subprocess.run(sys.argv[1:]+["--clp","-s","12000","-m","100000",str(path)],
+                                capture_output=True, text=True, check=True)
+        elapsed = time.monotonic()-start
+        if f"domain values {expected}\n" not in result.stdout or "execution ended normally" not in result.stdout:
+            raise RuntimeError(result.stdout+result.stderr)
+        print(f"{label:16} {n:2} tasks/vertices  {expected:3} domain values  {elapsed:.3f}s", flush=True)
+    finally:
+        path.unlink()

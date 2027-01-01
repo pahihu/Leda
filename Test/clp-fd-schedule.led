@@ -101,6 +101,91 @@ begin
     return true;
 end;
 
+{ General cumulative energetic edge bounds. For each window, reserve
+  the minimum unavoidable load of every other task. The tested task
+  can overlap the window by at most floor(remaining / demand) time
+  units. If either extreme violates that allowance, move it past the
+  forbidden start interval. This works even for small demands that
+  do not form a unary clique. The ranges are private scratch objects. }
+function fdEnergyMinimum(t : FDEnergyTask, low,high : integer)->integer;
+var a,b : integer;
+begin
+    a := fdOverlap(t.earliest,t.duration,low,high);
+    b := fdOverlap(t.latest,t.duration,low,high);
+    if b < a then a := b;
+    return a;
+end;
+
+function fdEnergyEdgeWindow(tasks : FDEnergyTask, capacity,low,high : integer,
+                            var changed : boolean)->boolean;
+var width,budget,energy,allowance,lo,hi : integer;
+    t : FDEnergyTask;
+    cutLow,cutHigh : boolean;
+begin
+    if high <= low then return true;
+    width := high-low;
+    if width <= 0 then return true;
+    budget := fdCheckedMul(width,capacity);
+    if ~defined(budget) then return true;
+    t := tasks;
+    while defined(t) do begin
+        energy := fdCheckedMul(fdEnergyMinimum(t,low,high),t.demand);
+        if ~defined(energy) | energy > budget then return false;
+        budget := budget-energy; t := t.next;
+    end;
+    t := tasks;
+    while defined(t) do begin
+        { Each task has not yet been modified in this window; use its
+          original reserved energy. Other tasks may safely retain their
+          older, weaker reservations until the next window. }
+        allowance := budget/t.demand;
+        if allowance < t.duration & allowance < width then begin
+            energy := fdEnergyMinimum(t,low,high)*t.demand;
+            allowance := (budget+energy)/t.demand;
+        end;
+        if allowance < t.duration & allowance < width then begin
+            cutLow := fdOverlap(t.earliest,t.duration,low,high) > allowance;
+            cutHigh := fdOverlap(t.latest,t.duration,low,high) > allowance;
+            if cutLow & cutHigh then return false;
+            if cutLow then begin
+                lo := high-allowance; { >= low, representable }
+                if lo > t.latest then return false;
+                t.earliest := lo; changed := true;
+            end;
+            if cutHigh then begin
+                hi := fdCheckedAdd(low,-(t.duration-allowance));
+                if ~defined(hi) | hi < t.earliest then return false;
+                t.latest := hi; changed := true;
+            end;
+        end;
+        t := t.next;
+    end;
+    return true;
+end;
+
+function fdEnergyEdgeBounds(tasks : FDEnergyTask, capacity : integer)->boolean;
+var p,q : FDEnergyTask;
+    sweep : integer;
+    changed : boolean;
+begin
+    { Two bounded sweeps propagate consequences between windows without
+      iterating over potentially huge time horizons. The store itself
+      iterates domain filtering to a fixpoint. }
+    for sweep := 1 to 2 do begin
+        changed := false; p := tasks;
+        while defined(p) do begin
+            q := tasks;
+            while defined(q) do begin
+                if ~fdEnergyEdgeWindow(tasks,capacity,p.earliest,q.latest+q.duration,changed) then return false;
+                q := q.next;
+            end;
+            p := p.next;
+        end;
+        if ~changed then return true;
+    end;
+    return fdEnergyPossible(tasks,capacity);
+end;
+
 { Unary edge finding on mutually incompatible tasks. Every task with
   demand > half capacity conflicts with every other such task; include
   a tested task only when it also conflicts with every member of S.
@@ -209,6 +294,11 @@ begin
     p := tasks;
     while defined(p) do begin
         if p.demand > capacity then return false;
+        p := p.next;
+    end;
+    if ~fdEnergyEdgeBounds(tasks,capacity) then return false;
+    p := tasks;
+    while defined(p) do begin
         finish := p.earliest+p.duration;
         if p.latest < finish then intervals := FDCompulsory(p.latest,finish,p.demand,intervals);
         p := p.next;
@@ -225,7 +315,7 @@ begin
         end;
         q := q.next;
     end;
-    return fdEnergyPossible(tasks,capacity) & fdEdgePossible(tasks,capacity);
+    return fdEdgePossible(tasks,capacity);
 end;
 
 function fdSchedulePossible(tasks : FDTask, capacity : integer,
@@ -344,19 +434,101 @@ begin
     return low;
 end;
 
-{ Lower-duration/demand relaxation is necessary for every completion.
-  A candidate fixes ALL occurrences of a base cell; optional presence
-  is relaxed to absent only when zero is still possible. Singleton
-  assignments are checked exactly, including overflow and capacity. }
-function fdVarSchedulePossible(tasks : FDVarTask, capacity : integer,
-                               fixed : FDCell, base : integer)->boolean;
-var p : FDVarTask;
+{ Resource activities add an optional explicit end variable. A NIL
+  finish means the end is implicit; absent activities do not constrain
+  their start or finish. Capacity is a nonnegative FDInt. }
+class FDResourceTask;
+var start : FDInt;
+    duration : FDInt;
+    demand : FDInt;
+    presence : FDInt;
+    finish : FDInt;
+    next : FDResourceTask;
+end;
+
+function fdScheduleMax(x : FDInt, fixed : FDCell, base : integer)->integer;
+var d : FDValue;
+    high : integer;
+begin
+    d := fdActualDomain(x,fixed,base);
+    while defined(d) do begin
+        if d.number >= 0 then
+            if ~defined(high) | d.number > high then high := d.number;
+        d := d.next;
+    end;
+    return high;
+end;
+
+function fdResourceVars(t : FDResourceTask, capacity : FDInt)->FDVars;
+var vars : FDVars;
+begin
+    vars := FDVars(t.duration,FDVars(t.demand,FDVars(capacity,FDVars(t.start,NIL))));
+    if defined(t.finish) then vars := FDVars(t.finish,vars);
+    if defined(t.presence) then vars := FDVars(t.presence,vars);
+    return vars;
+end;
+
+{ Exact *local* support for aliased activities or explicit ends, not
+  whole-schedule enumeration. Fixing presence in the binding map
+  preserves aliases even with duration, demand, capacity or endpoints. }
+function fdResourceLocal(t : FDResourceTask, capacity : FDInt,
+                         fixed : FDCell, base : integer, present : boolean)->boolean;
+var choice,b : FDChoice;
+    vars : FDVars;
+    value,raw : integer;
+begin
+    if defined(fixed) then choice := FDChoice(fixed,base,NIL);
+    if defined(t.presence) then begin
+        value := 0; if present then value := 1;
+        raw := value-t.presence.offset;
+        b := fdLookup(choice,t.presence.cell);
+        if defined(b) & b.base <> raw then return false;
+        if ~fdContains(t.presence.cell.domain,raw) then return false;
+        if ~defined(b) then choice := FDChoice(t.presence.cell,raw,choice);
+    end else if ~present then return false;
+    vars := FDVars(t.duration,FDVars(t.demand,FDVars(capacity,NIL)));
+    if present then begin
+        vars := FDVars(t.duration,FDVars(t.demand,FDVars(capacity,FDVars(t.start,NIL))));
+        if defined(t.finish) then
+            vars := FDVars(t.duration,FDVars(t.demand,FDVars(capacity,FDVars(t.start,FDVars(t.finish,NIL)))));
+    end;
+    return fdSupport(vars,choice,NIL,
+        function(p:FDValue)->boolean;
+        var count : integer;
+        begin
+            count := fdTupleSize(p);
+            if count <= 2 then return p.number >= 0;
+            if count = 3 then
+                return p.number >= 0 & (~present | p.next.next.number = 0 | p.next.number <= p.number);
+            if count = 4 then return defined(fdCheckedAdd(p.number,p.next.next.next.number));
+            return p.number = fdCheckedAdd(p.next.number,p.next.next.next.next.number);
+        end,
+        function(p:FDValue)->boolean;
+        var duration,demand,cap,finish : integer;
+        begin
+            duration := p.number; p := p.next;
+            demand := p.number; p := p.next;
+            cap := p.number; p := p.next;
+            if duration < 0 | demand < 0 | cap < 0 then return false;
+            if ~present then return true;
+            if duration > 0 & demand > cap then return false;
+            finish := fdCheckedAdd(p.number,duration);
+            if ~defined(finish) then return false;
+            return ~defined(p.next) | p.next.number = finish;
+        end);
+end;
+
+function fdResourcePossible(tasks : FDResourceTask, capacity : FDInt,
+                            fixed : FDCell, base : integer)->boolean;
+var p : FDResourceTask;
     energyTasks : FDEnergyTask;
     range : FDInterval;
-    duration,demand : integer;
+    duration,demand,cap : integer;
     presence : FDValue;
-    absent : boolean;
+    absent,localCheck : boolean;
 begin
+    cap := fdScheduleMax(capacity,fixed,base);
+    if ~defined(cap) then return false;
     p := tasks;
     while defined(p) do begin
         duration := fdScheduleMin(p.duration,fixed,base);
@@ -368,7 +540,11 @@ begin
             absent := fdContains(presence,0);
             if ~absent & ~fdContains(presence,1) then return false;
         end;
+        localCheck := defined(p.finish) | ~fdIndependent(fdResourceVars(p,capacity));
+        if absent & localCheck then absent := fdResourceLocal(p,capacity,fixed,base,false);
         if ~absent then begin
+            if localCheck then
+                if ~fdResourceLocal(p,capacity,fixed,base,true) then return false;
             range := fdTaskRange(FDTask(p.start,duration,demand,NIL),fixed,base);
             if ~defined(range) then return false;
             if duration > 0 & demand > 0 then
@@ -376,33 +552,56 @@ begin
         end;
         p := p.next;
     end;
-    return fdScheduleRangesPossible(energyTasks,capacity);
+    return fdScheduleRangesPossible(energyTasks,cap);
 end;
 
-function fdCumulativeVars(s : FDStore, tasks : FDVarTask, capacity : integer)->boolean;
-var p : FDVarTask;
-    vars : FDVars;
+function fdCumulativeResource(s : FDStore, tasks : FDResourceTask, capacity : FDInt)->boolean;
+var p : FDResourceTask;
+    vars,q : FDVars;
 begin
-    if ~defined(s) | capacity < 0 then return false;
+    if ~fdValidVars(s,FDVars(capacity,NIL)) then return false;
+    vars := fdScheduleAddVar(s,NIL,capacity);
     p := tasks;
     while defined(p) do begin
-        if ~fdValidVars(s,FDVars(p.start,FDVars(p.duration,FDVars(p.demand,NIL)))) then return false;
-        vars := fdScheduleAddVar(s,vars,p.start);
-        vars := fdScheduleAddVar(s,vars,p.duration);
-        vars := fdScheduleAddVar(s,vars,p.demand);
-        if defined(p.presence) then begin
-            if ~fdValidVars(s,FDVars(p.presence,NIL)) then return false;
-            vars := fdScheduleAddVar(s,vars,p.presence);
+        q := fdResourceVars(p,capacity);
+        if ~fdValidVars(s,q) then return false;
+        while defined(q) do begin
+            vars := fdScheduleAddVar(s,vars,q.item); q := q.next;
         end;
         p := p.next;
     end;
-    if ~defined(tasks) then return true;
     s.hooks <- FDHook(function(var changed:boolean)->boolean;
         begin return fdCandidatePass(vars,
             function(fixed:FDCell,base:integer)->boolean;
-            begin return fdVarSchedulePossible(tasks,capacity,fixed,base); end,
+            begin return fdResourcePossible(tasks,capacity,fixed,base); end,
             changed); end,s.hooks);
     return fdPropagate(s);
+end;
+
+function fdResourceTasks(tasks : FDVarTask)->FDResourceTask;
+begin
+    if ~defined(tasks) then return NIL;
+    return FDResourceTask(tasks.start,tasks.duration,tasks.demand,tasks.presence,NIL,
+                          fdResourceTasks(tasks.next));
+end;
+
+function fdCumulativeCapacity(s : FDStore, tasks : FDVarTask, capacity : FDInt)->boolean;
+begin return fdCumulativeResource(s,fdResourceTasks(tasks),capacity); end;
+
+function fdVarSchedulePossible(tasks : FDVarTask, capacity : integer,
+                               fixed : FDCell, base : integer)->boolean;
+begin
+    if capacity < 0 then return false;
+    if ~defined(tasks) then return true;
+    return fdResourcePossible(fdResourceTasks(tasks),
+        fdInt(tasks.start.store,capacity,capacity),fixed,base);
+end;
+
+function fdCumulativeVars(s : FDStore, tasks : FDVarTask, capacity : integer)->boolean;
+begin
+    if ~defined(s) | capacity < 0 then return false;
+    if ~defined(tasks) then return true;
+    return fdCumulativeCapacity(s,tasks,fdInt(s,capacity,capacity));
 end;
 
 { Convenience for fixed duration/demand optional tasks, using the
