@@ -101,9 +101,31 @@ def wide():
                   "d.size() = 51"], [("d",50)])
 
 
+
+def fixed_interval(horizon):
+    return model(["x", "anchor"],
+                 [f"x := fdInt(s,0,{horizon});", "anchor := fdInt(s,10,10);"],
+                 ["fdCumulative(s,FDTask(x,2,1,FDTask(anchor,3,1,NIL)),1)",
+                  f"x.size() = {horizon-3}", "~x.contains(9)",
+                  "~x.contains(12)", "x.contains(13)"], [("x",0)])
+
+
+def resource_interval(horizon):
+    return model(["d", "a", "b", "one", "two", "cap"],
+                 [f"d := fdInt(s,0,{horizon});", "a := fdInt(s,0,0);",
+                  "b := fdInt(s,3,3);", "one := fdInt(s,1,1);",
+                  "two := fdInt(s,2,2);", "cap := fdInt(s,2,2);"],
+                 ["fdCumulativeResource(s,FDResourceTask(a,d,one,NIL,NIL,"
+                  "FDResourceTask(b,two,two,NIL,NIL,NIL)),cap)",
+                  "d.size() = 4", "d.contains(3)", "~d.contains(4)"], [("d",3)])
+
 cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
          ("routing 6 customers",routing(6)),("routing 8 customers",routing(8)),
-         ("wide duration 2001",wide())]
+         ("wide duration 2001",wide()),
+         ("fixed interval 1k",fixed_interval(1000)),
+         ("resource interval 1k",resource_interval(1000)),
+         ("fixed interval 1b",fixed_interval(1000000000)),
+         ("resource interval 1b",resource_interval(1000000000))]
 for label, source in cases:
     if os.environ.get("LEDA_BENCH_CASE","") not in label:
         continue

@@ -1863,9 +1863,69 @@ selected, is split in the improving direction.
 The resource-order heuristic intentionally does not infer disjunctions
 from flexible durations, optional activities, variable capacities or
 sequence setup times. These models can use the general interval search.
-The fixed-task cumulative propagator still has value-wise support
-filtering on large domains, so a logarithmic search depth does not imply
-a logarithmic total runtime. The job-shop example compares both search
+The fixed-task cumulative propagator now filters large start domains
+by compressed intervals (see below); the search depth alone still does
+not bound the total cost of scheduling propagation. The job-shop example compares both search
 strategies, and the schedule-search regression covers signed-word
 extrema, sparse domains, aliases, capacity enumeration, optimal ties,
 rollback and a wide time window.
+
+** Compressed wide scheduling propagation
+
+=fdDomainSubtract(p,q,shift)= removes the actual-view domain =q=
+from the raw domain =p=, preserving sorted disjoint runs, affine wrap
+and unchanged-domain identity. Both run lists are traversed without
+enumerating values.
+
+For a fixed task of positive duration D and demand exceeding the
+remaining capacity of a compulsory segment [L,H), the forbidden
+integer starts are [L-D+1,H-1]. The lower endpoint saturates at the
+signed minimum; starts whose finish would exceed the signed maximum
+are excluded separately, including zero-demand tasks. The task's
+original compulsory load is subtracted before computing remaining
+capacity. Other activities sharing its base cell keep their old
+compulsory loads, as in the previous point predicate. Overlapping and
+adjacent forbidden intervals are merged in descending segment order
+and subtracted in a single run sweep per activity. Every alias is
+filtered in its own shifted coordinates. On domains of more than 64
+values this is equivalent to the previous wide timetable predicate;
+the existing stronger small-domain candidate checks remain in use.
+
+For flexible resource activities, when all affected activities have
+independent fields and implicit ends, a wide cell is filtered by its
+role in each activity:
+
+- Start: the same compulsory-profile subtraction with minimum duration
+  and demand; independently absent tasks impose no start condition.
+- Duration or demand: nonnegative actual candidates form an accepted
+  prefix under the snapshot profile. Binary search finds the cutoff
+  with O(native-word-width) probes, retaining existing holes.
+- Capacity: intersect with the maximum of compulsory load and mandatory
+  positive-duration activity demands.
+- Presence: restrict to 0 and 1 before testing the two candidates.
+
+A shared raw cell may have different roles and offsets in different
+independent activities; intersect each role's restrictions in raw
+coordinates. Explicit-end and within-activity alias projections still
+use their general point predicate where necessary. Their local demand
+and capacity minima now use compressed nonnegative intersections,
+including when they share a cell. Absence only requires a feasible
+nonnegative witness for each duration/demand/capacity base cell under
+the selected presence binding; it no longer enumerates durations.
+
+The permanent schedule-interval regression compares compressed
+subtraction and both wide timetable paths with point-wise membership
+oracles, including shifted and wrapping views, and checks rollback,
+whole-signed-word starts and capacity, and billion-value duration and
+demand domains. The interval scheduling search regression now uses a
+billion-value start horizon. Both are run under GC stress on the
+interpreter and generated-C backend. There is no change to posting or
+search APIs. Explicit-end and coupled-variable wide local projections,
+and energetic filtering beyond the timetable relaxation, remain
+future optimization work.
+
+The optional =clp-fd-schedule-scale.py= benchmark also exercises the
+fixed-start and resource-duration models at 1,000 and 1,000,000,000
+upper bounds. Use =LEDA_BENCH_CASE=1k= for a before/after comparison
+with previous libraries and =LEDA_BENCH_CASE=1b= for the compressed
+wide cases; each verifies a known witness as well as the expected cuts.

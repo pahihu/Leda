@@ -1,0 +1,18 @@
+parse ok, starting execution
+compressed subtraction oracle
+subtraction identity
+fixed profile oracle
+resource profile oracle
+whole word fixed timetable
+timetable rollback
+wide duration 0 or 1 or 2 or 3
+wide demand 0 or 1
+wide capacity
+wide resource start
+wide presence 0 or 1
+wide shared demand capacity
+wide absent aliases
+incompatible absent aliases
+shared demand capacity oracle
+
+execution ended normally

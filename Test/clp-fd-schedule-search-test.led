@@ -71,7 +71,7 @@ begin
     if fdCumulative(s,tasks,1) then
         for fdScheduleLabel(s,NIL,resources) do n := n+1;
     print("aliased starts "+n+"\n");
-    s := newFDStore(); x := fdInt(s,0,1000); y := fdInt(s,0,1000);
+    s := newFDStore(); x := fdInt(s,0,1000000000); y := fdInt(s,0,1000000000);
     tasks := FDTask(x,2,1,FDTask(y,3,1,NIL));
     resources := FDSearchResource(tasks,1,NIL);
     if fdCumulative(s,tasks,1) & fdScheduleLabel(s,NIL,resources) then

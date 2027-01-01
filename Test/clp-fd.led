@@ -240,6 +240,32 @@ begin
     return fdDomainReverse(out);
 end;
 
+{ Subtract an ordered domain in actual view coordinates. Translate
+  the cuts to raw coordinates first (possibly splitting at signed
+  wrap). Walk both run lists without materializing values. }
+function fdDomainSubtract(p,q : FDDomain, shift : integer)->FDDomain;
+var a,out : FDDomain;
+    low : integer;
+    covered : boolean;
+begin
+    if ~defined(q) then return p;
+    a := p; q := fdDomainShift(q,-shift);
+    while defined(a) do begin
+        low := a.low; covered := false;
+        while defined(q) & q.high < low do q := q.next;
+        while defined(q) & q.low <= a.high & ~covered do begin
+            if q.low > low then out := fdDomainPush(out,low,q.low-1);
+            if q.high >= a.high then covered := true
+            else begin low := q.high+1; q := q.next; end;
+        end;
+        if ~covered then out := fdDomainPush(out,low,a.high);
+        a := a.next;
+    end;
+    out := fdDomainReverse(out);
+    if fdDomainSame(p,out) then return p;
+    return out;
+end;
+
 { Exact enumerating filters build compressed output directly. This
   still performs one predicate call per value, but uses O(runs) retained
   space and does not expand the input domain. }

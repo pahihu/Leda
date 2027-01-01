@@ -768,8 +768,8 @@ end;
 
 { Large explicit start domains use common energetic bounds and one
   compulsory profile per cell, instead of re-running all energetic
-  windows for every value. Every value is still checked for endpoint
-  overflow and timetable holes; aliases are checked against the same
+  windows for every value. Endpoint overflow and timetable holes
+  are filtered in compressed intervals; aliases are checked against the same
   snapshot. This is a relaxation, not a proof of candidate support. }
 function fdScheduleLargeProfile(cache : FDTaskRangeCache, capacity : integer)->FDTimeProfile;
 var energy : FDEnergyTask;
@@ -782,6 +782,57 @@ begin
         cache := cache.next;
     end;
     return fdBuildTimeProfile(energy,capacity);
+end;
+
+{ For a positive length d, overlap with [l,h) is equivalent to
+  l-d+1 <= start <= h-1. Clip the lower end at the signed minimum
+  and enforce representable finishes separately. Subtract each
+  overloaded segment's forbidden interval in the task's actual view.
+  The original compulsory contribution is removed exactly as in the
+  point predicate; other aliased activities keep their old loads. }
+function fdScheduleProfileDomain(d : FDDomain, offset,duration,demand,
+                                 earliest,latest,capacity : integer,
+                                 profile : FDTimeProfile)->FDDomain;
+var segment : FDTimeSegment;
+    cuts : FDDomain;
+    low,high,load,m : integer;
+begin
+    m := fdDomainMinWord();
+    d := fdDomainRestrict(d,offset,m,m-1-duration);
+    if duration = 0 | demand = 0 | ~defined(d) then return d;
+    segment := profile.segments;
+    while defined(segment) & defined(d) do begin
+        load := segment.load;
+        if latest <= segment.low & segment.high <= earliest+duration then load := load-demand;
+        if demand > capacity-load then begin
+            low := fdCheckedAdd(segment.low,-(duration-1));
+            if ~defined(low) then low := m;
+            high := segment.high-1;
+            { Profile segments are in descending time order. Their
+              translated overlap bands preserve that order. Merge
+              overlapping/adjacent cuts before one domain subtraction. }
+            if defined(cuts) & high+1 >= cuts.low then
+                cuts := FDDomain(low,cuts.high,cuts.next)
+            else cuts := FDDomain(low,high,cuts);
+        end;
+        segment := segment.next;
+    end;
+    return fdDomainSubtract(d,cuts,offset);
+end;
+
+function fdScheduleLargeDomain(cache : FDTaskRangeCache, capacity : integer,
+                               cell : FDCell, d : FDDomain,
+                               profile : FDTimeProfile)->FDDomain;
+var t : FDTask;
+begin
+    while defined(cache) & defined(d) do begin
+        t := cache.task;
+        if t.start.cell == cell then
+            d := fdScheduleProfileDomain(d,t.start.offset,t.duration,t.demand,
+                                cache.range.low,cache.range.high,capacity,profile);
+        cache := cache.next;
+    end;
+    return d;
 end;
 
 function fdScheduleProfilePossible(cache : FDTaskRangeCache, capacity : integer,
@@ -830,10 +881,9 @@ begin
         if large then begin
             profile := fdScheduleLargeProfile(cache,capacity);
             if ~defined(profile) then return false;
-        end;
-        out := fdDomainFilter(d,function(n:integer)->boolean;
-            begin return (large & fdScheduleProfilePossible(cache,capacity,p.item.cell,n,profile)) |
-                         (~large & fdCachedSchedulePossible(cache,capacity,p.item.cell,n)); end);
+            out := fdScheduleLargeDomain(cache,capacity,p.item.cell,d,profile);
+        end else out := fdDomainFilter(d,function(n:integer)->boolean;
+            begin return fdCachedSchedulePossible(cache,capacity,p.item.cell,n); end);
         if ~defined(out) then return false;
         if ~cfunction Leda_object_equals(out,d)->boolean then begin
             if fdSetDomain(p.item.cell,out) then begin end else return false;
@@ -969,59 +1019,71 @@ begin
     return fdDomainValues(x.cell.domain);
 end;
 
+{ A bound local cell has a singleton raw domain. Otherwise keep its
+  original immutable runs. }
+function fdResourceRawRanges(x : FDInt, choices : FDChoice)->FDDomain;
+var b : FDChoice;
+begin
+    b := fdLookup(choices,x.cell);
+    if defined(b) then return fdDomainRange(b.base,b.base);
+    return x.cell.domain;
+end;
+
 { Given duration/start/end/presence bindings, choose the minimum legal
-  demand without enumerating the demand x capacity Cartesian product.
-  A shared demand-capacity cell is scanned jointly. }
+  demand without enumerating demand or capacity. When both views share
+  a raw cell, intersect their nonnegative domains. Their actual signed
+  difference on that intersection equals the modular offset difference
+  (two nonnegative signed integers cannot differ outside the word). }
 function fdResourceDemandMin(t : FDResourceTask, capacity : FDInt,
                              choices : FDChoice, positive : boolean)->integer;
-var d : FDValue;
-    demand,cap,low,high : integer;
+var d,c : FDDomain;
+    low,high,m : integer;
 begin
-    d := fdResourceRaw(t.demand,choices);
+    m := fdDomainMinWord()-1;
+    d := fdDomainRestrict(fdResourceRawRanges(t.demand,choices),t.demand.offset,0,m);
+    if ~defined(d) then return NIL;
     if t.demand.cell == capacity.cell then begin
-        while defined(d) do begin
-            demand := d.number+t.demand.offset; cap := d.number+capacity.offset;
-            if demand >= 0 & cap >= 0 & (~positive | demand <= cap) then
-                if ~defined(low) | demand < low then low := demand;
-            d := d.next;
-        end;
-        return low;
+        if positive & capacity.offset-t.demand.offset < 0 then return NIL;
+        d := fdDomainRestrict(d,capacity.offset,0,m);
+        if ~defined(d) then return NIL;
+        return fdDomainShift(d,t.demand.offset).low;
     end;
-    while defined(d) do begin
-        demand := d.number+t.demand.offset;
-        if demand >= 0 then if ~defined(low) | demand < low then low := demand;
-        d := d.next;
-    end;
-    if ~defined(low) then return NIL;
-    d := fdResourceRaw(capacity,choices);
-    while defined(d) do begin
-        cap := d.number+capacity.offset;
-        if cap >= 0 then if ~defined(high) | cap > high then high := cap;
-        d := d.next;
-    end;
-    if ~defined(high) then return NIL;
+    c := fdDomainRestrict(fdResourceRawRanges(capacity,choices),capacity.offset,0,m);
+    if ~defined(c) then return NIL;
+    low := fdDomainShift(d,t.demand.offset).low;
+    high := fdDomainHigh(fdDomainShift(c,capacity.offset));
     if positive & low > high then return NIL;
     return low;
 end;
 
+{ Absence imposes no time equation. Nonnegative duration, demand
+  and capacity are independent per raw cell, but their affine views
+  must share a witness if they alias. Project all three restrictions
+  onto each tested cell, using the bound presence choice if present. }
+function fdResourceAbsentCell(x : FDInt, t : FDResourceTask, capacity : FDInt,
+                              choices : FDChoice)->boolean;
+var d : FDDomain;
+    m : integer;
+begin
+    m := fdDomainMinWord()-1;
+    d := fdResourceRawRanges(x,choices);
+    if t.duration.cell == x.cell then d := fdDomainRestrict(d,t.duration.offset,0,m);
+    if t.demand.cell == x.cell then d := fdDomainRestrict(d,t.demand.offset,0,m);
+    if capacity.cell == x.cell then d := fdDomainRestrict(d,capacity.offset,0,m);
+    return defined(d);
+end;
+
 function fdResourceAbsent(t : FDResourceTask, capacity : FDInt,
                           fixed : FDCell, base : integer)->boolean;
-var choices,b : FDChoice;
-    d : FDValue;
+var choices : FDChoice;
 begin
     if ~defined(t.presence) then return false;
     if defined(fixed) then choices := FDChoice(fixed,base,NIL);
     choices := fdResourceBind(t.presence,0,choices);
     if ~defined(choices) then return false;
-    d := fdResourceRaw(t.duration,choices);
-    while defined(d) do begin
-        if d.number+t.duration.offset >= 0 then begin
-            b := FDChoice(t.duration.cell,d.number,choices);
-            if defined(fdResourceDemandMin(t,capacity,b,false)) then return true;
-        end;
-        d := d.next;
-    end;
-    return false;
+    return fdResourceAbsentCell(t.duration,t,capacity,choices) &
+           fdResourceAbsentCell(t.demand,t,capacity,choices) &
+           fdResourceAbsentCell(capacity,t,capacity,choices);
 end;
 
 { Project locally feasible PRESENT combinations onto start extremes,
@@ -1102,7 +1164,7 @@ function fdResourceTaskBounds(p : FDResourceTask, capacity : FDInt,
                                localCheck : boolean)->FDEnergyTask;
 var range : FDInterval;
     duration,demand : integer;
-    presence : FDValue;
+    presence : FDDomain;
     absent : boolean;
 begin
     duration := fdScheduleMin(p.duration,fixed,base);
@@ -1110,9 +1172,9 @@ begin
     if ~defined(duration) | ~defined(demand) then return NIL;
     absent := false;
     if defined(p.presence) then begin
-        presence := fdActualDomain(p.presence,fixed,base);
-        absent := fdContains(presence,0);
-        if ~absent & ~fdContains(presence,1) then return NIL;
+        presence := fdActualRanges(p.presence,fixed,base);
+        absent := fdDomainContains(presence,0);
+        if ~absent & ~fdDomainContains(presence,1) then return NIL;
     end;
     if absent & localCheck then absent := fdResourceAbsent(p,capacity,fixed,base);
     if absent then return FDEnergyTask(0,0,0,0,NIL);
@@ -1218,7 +1280,8 @@ end;
 { Wide flexible domains retain the common energetic bounds and use
   a single compulsory profile per cell. Recompute the local projection
   for every affected activity, including explicit end and presence
-  aliases. An old compulsory contribution is a lower bound even when
+  aliases, when the compressed independent path is not applicable.
+  An old compulsory contribution is a lower bound even when
   duration, demand or capacity is narrowed. Remove only the tested
   activity's original contribution before checking its new compulsory
   part. Other candidate-induced loads are relaxed, not double counted. }
@@ -1253,12 +1316,41 @@ begin
     return fdResourceTaskBounds(t,capacity,fixed,base,node.localCheck);
 end;
 
+function fdResourceNodeProfilePossible(node : FDResourceCache, capacity : FDInt,
+                                        fixed : FDCell, base,cap : integer,
+                                        profile : FDTimeProfile)->boolean;
+var bounds,old : FDEnergyTask;
+    segment : FDTimeSegment;
+    load,finish : integer;
+begin
+    old := node.bounds;
+    bounds := fdResourceWideBounds(node,capacity,fixed,base);
+    if ~defined(bounds) then return false;
+    if bounds.duration > 0 & bounds.demand > 0 then begin
+        if bounds.demand > cap then return false;
+        finish := bounds.earliest+bounds.duration;
+        if bounds.latest < finish then begin
+            segment := profile.segments;
+            while defined(segment) do begin
+                if bounds.latest < segment.high & segment.low < finish then begin
+                    load := segment.load;
+                    if old.duration > 0 & old.demand > 0 &
+                       old.latest <= segment.low &
+                       segment.high <= old.earliest+old.duration then load := load-old.demand;
+                    if bounds.demand > cap-load then return false;
+                end;
+                segment := segment.next;
+            end;
+        end;
+    end;
+    return true;
+end;
+
 function fdResourceProfilePossible(cache : FDResourceCache, capacity : FDInt,
                                     fixed : FDCell, base,commonCap : integer,
                                     profile : FDTimeProfile)->boolean;
-var bounds,old : FDEnergyTask;
-    segment : FDTimeSegment;
-    cap,load,finish : integer;
+var segment : FDTimeSegment;
+    cap : integer;
 begin
     cap := commonCap;
     if capacity.cell == fixed then begin
@@ -1271,31 +1363,95 @@ begin
         end;
     end;
     while defined(cache) do begin
-        if fdResourceAffected(cache.task,capacity,fixed) then begin
-            old := cache.bounds;
-            bounds := fdResourceWideBounds(cache,capacity,fixed,base);
-            if ~defined(bounds) then return false;
-            if bounds.duration > 0 & bounds.demand > 0 then begin
-                if bounds.demand > cap then return false;
-                finish := bounds.earliest+bounds.duration;
-                if bounds.latest < finish then begin
-                    segment := profile.segments;
-                    while defined(segment) do begin
-                        if bounds.latest < segment.high & segment.low < finish then begin
-                            load := segment.load;
-                            if old.duration > 0 & old.demand > 0 &
-                               old.latest <= segment.low &
-                               segment.high <= old.earliest+old.duration then load := load-old.demand;
-                            if bounds.demand > cap-load then return false;
-                        end;
-                        segment := segment.next;
-                    end;
-                end;
-            end;
-        end;
+        if fdResourceAffected(cache.task,capacity,fixed) then
+            if ~fdResourceNodeProfilePossible(cache,capacity,fixed,base,cap,profile) then return false;
         cache := cache.next;
     end;
     return true;
+end;
+
+{ A cell may occur in multiple independent activities, even in
+  different roles and shifted views. Each occurrence is filtered
+  separately in its own coordinates. Explicit ends and aliases within
+  an affected activity retain the general point predicate. }
+function fdResourceWideIndependent(cache : FDResourceCache, capacity : FDInt,
+                                   fixed : FDCell)->boolean;
+begin
+    while defined(cache) do begin
+        if cache.localCheck & fdResourceAffected(cache.task,capacity,fixed) then return false;
+        cache := cache.next;
+    end;
+    return true;
+end;
+
+{ For an independent duration/demand view, nonnegative candidates
+  satisfying the profile form a prefix. Increasing duration can only
+  shrink feasible starts and enlarge compulsory time; increasing demand
+  cannot reduce load. An independently absent task has no load. Probe
+  the two extrema, then bisect at most one native word's worth of times.
+  The original sparse domain is intersected with the resulting bound. }
+function fdResourceWidePrefix(d : FDDomain, x : FDInt, node : FDResourceCache,
+                              capacity : FDInt, cap : integer,
+                              profile : FDTimeProfile)->FDDomain;
+var actual : FDDomain;
+    low,high,mid,m : integer;
+begin
+    m := fdDomainMinWord()-1;
+    d := fdDomainRestrict(d,x.offset,0,m);
+    if ~defined(d) then return NIL;
+    actual := fdDomainShift(d,x.offset);
+    low := actual.low; high := fdDomainHigh(actual);
+    if fdResourceNodeProfilePossible(node,capacity,x.cell,high-x.offset,cap,profile) then return d;
+    if ~fdResourceNodeProfilePossible(node,capacity,x.cell,low-x.offset,cap,profile) then return NIL;
+    while low+1 < high do begin
+        mid := low+(high-low)/2;
+        if fdResourceNodeProfilePossible(node,capacity,x.cell,mid-x.offset,cap,profile) then low := mid
+        else high := mid;
+    end;
+    return fdDomainRestrict(d,x.offset,0,low);
+end;
+
+function fdResourceIndependentDomain(cache : FDResourceCache, capacity : FDInt,
+                                     fixed : FDCell, d : FDDomain, cap : integer,
+                                     profile : FDTimeProfile)->FDDomain;
+var t : FDResourceTask;
+    old : FDEnergyTask;
+    segment : FDTimeSegment;
+    low : integer;
+begin
+    if capacity.cell == fixed then begin
+        low := 0; segment := profile.segments;
+        while defined(segment) do begin
+            if segment.load > low then low := segment.load;
+            segment := segment.next;
+        end;
+        while defined(cache) do begin
+            old := cache.bounds;
+            if old.duration > 0 & old.demand > low then low := old.demand;
+            cache := cache.next;
+        end;
+        return fdDomainRestrict(d,capacity.offset,low,fdDomainMinWord()-1);
+    end;
+    while defined(cache) & defined(d) do begin
+        t := cache.task; old := cache.bounds;
+        if t.start.cell == fixed then begin
+            { Independent absent activities impose no start condition. }
+            if ~defined(t.presence) | ~t.presence.contains(0) then
+                d := fdScheduleProfileDomain(d,t.start.offset,old.duration,old.demand,
+                                old.earliest,old.latest,cap,profile);
+        end else if t.duration.cell == fixed then
+            d := fdResourceWidePrefix(d,t.duration,cache,capacity,cap,profile)
+        else if t.demand.cell == fixed then
+            d := fdResourceWidePrefix(d,t.demand,cache,capacity,cap,profile)
+        else if defined(t.presence) then
+            if t.presence.cell == fixed then begin
+                d := fdDomainRestrict(d,t.presence.offset,0,1);
+                d := fdDomainFilter(d,function(n:integer)->boolean;
+                    begin return fdResourceNodeProfilePossible(cache,capacity,fixed,n,cap,profile); end);
+            end;
+        cache := cache.next;
+    end;
+    return d;
 end;
 
 function fdResourcePass(tasks : FDResourceTask, capacity : FDInt, vars : FDVars,
@@ -1316,10 +1472,12 @@ begin
             if ~defined(cap) then return false;
             profile := fdResourceLargeProfile(cache,cap);
             if ~defined(profile) then return false;
-        end;
-        out := fdDomainFilter(d,function(n:integer)->boolean;
-            begin return (large & fdResourceProfilePossible(cache,capacity,vars.item.cell,n,cap,profile)) |
-                         (~large & fdCachedResourcePossible(cache,capacity,vars.item.cell,n)); end);
+            if fdResourceWideIndependent(cache,capacity,vars.item.cell) then
+                out := fdResourceIndependentDomain(cache,capacity,vars.item.cell,d,cap,profile)
+            else out := fdDomainFilter(d,function(n:integer)->boolean;
+                begin return fdResourceProfilePossible(cache,capacity,vars.item.cell,n,cap,profile); end);
+        end else out := fdDomainFilter(d,function(n:integer)->boolean;
+            begin return fdCachedResourcePossible(cache,capacity,vars.item.cell,n); end);
         if ~defined(out) then return false;
         if ~cfunction Leda_object_equals(out,d)->boolean then begin
             if fdSetDomain(vars.item.cell,out) then begin end else return false;

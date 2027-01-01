@@ -1,0 +1,147 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+
+var s : FDStore;
+    x,y,z,dur,dem,cap,pr : FDInt;
+    p,q,r,old,want : FDDomain;
+    m,h,i,j,k,n,a,b,expected,actual : integer;
+    ok,positive : boolean;
+    tasks : FDTask;
+    resource : FDResourceTask;
+    fixedCache : FDTaskRangeCache;
+    resourceCache : FDResourceCache;
+    profile : FDTimeProfile;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    { Independent membership oracle, including signed wrap and sparse cuts. }
+    ok := true;
+    p := FDDomain(-9,-5,FDDomain(-2,3,FDDomain(7,12,NIL)));
+    for i := -4 to 4 do begin
+        q := FDDomain(-7,i,FDDomain(8,10,NIL));
+        for j := -2 to 2 do begin
+            k := h+j;
+            r := fdDomainSubtract(fdDomainShift(p,k),q,-k);
+            for n := -12 to 15 do
+                if fdDomainContains(r,n+k) then begin
+                    if ~fdDomainContains(p,n) | fdDomainContains(q,n) then ok := false;
+                end else if fdDomainContains(p,n) & ~fdDomainContains(q,n) then ok := false;
+        end;
+    end;
+    p := fdDomainRange(m,h);
+    r := fdDomainSubtract(p,fdDomainRange(-1,1),-h);
+    if ~fdDomainContains(r,h) & ~fdDomainContains(r,m) &
+       ~fdDomainContains(r,h-1) & fdDomainContains(r,m+1) &
+       fdDomainContains(r,h-2) & ok then print("compressed subtraction oracle\n");
+    q := fdDomainRange(-2,2);
+    if cfunction Leda_object_equals(p,fdDomainSubtract(p,NIL,0))->boolean &
+       cfunction Leda_object_equals(q,fdDomainSubtract(q,fdDomainRange(4,8),0))->boolean &
+       ~defined(fdDomainSubtract(q,p,0)) then print("subtraction identity\n");
+
+    { Compare the new run-based fixed-task filter directly against the
+      original point predicate over several profiles, including wrapping
+      aliases, zero length and clipped arithmetic near both word limits. }
+    ok := true;
+    for i := 1 to 5 do begin
+        s := newFDStore(); x := fdInt(s,-40,40);
+        y := fdInt(s,i-3,i-3); z := fdInt(s,m+2,m+2);
+        tasks := FDTask(x,i,1,FDTask(x+h,2,1,FDTask(y,4,2,FDTask(z,2,2,
+                   FDTask(fdInt(s,i+2,i+2),3,2,FDTask(fdInt(s,h-3,h-3),2,2,NIL))))));
+        fixedCache := fdScheduleCache(tasks);
+        profile := fdScheduleLargeProfile(fixedCache,2);
+        r := fdScheduleLargeDomain(fixedCache,2,x.cell,x.cell.domain,profile);
+        want := fdDomainFilter(x.cell.domain,function(v:integer)->boolean;
+            begin return fdScheduleProfilePossible(fixedCache,2,x.cell,v,profile); end);
+        if ~fdDomainSame(r,want) then ok := false;
+    end;
+    if ok then print("fixed profile oracle\n");
+
+    { Independent resource projections in every field and mixed shifted
+      roles across activities. Compare the entire output run chain. }
+    ok := true;
+    for i := 1 to 7 do begin
+        s := newFDStore(); x := fdInt(s,-40,80);
+        cap := fdInt(s,3,3);
+        y := fdInt(s,0,0); dur := fdInt(s,3,3); dem := fdInt(s,2,2);
+        resource := FDResourceTask(y,dur,dem,NIL,NIL,NIL);
+        if i = 1 then resource := FDResourceTask(x,fdInt(s,2,2),fdInt(s,2,2),NIL,NIL,resource)
+        else if i = 2 then resource := FDResourceTask(fdInt(s,-2,-2),x,fdInt(s,2,2),NIL,NIL,resource)
+        else if i = 3 then resource := FDResourceTask(fdInt(s,1,1),fdInt(s,1,1),x,NIL,NIL,resource)
+        else if i = 4 then cap := x
+        else if i = 5 then resource := FDResourceTask(fdInt(s,1,1),fdInt(s,1,1),fdInt(s,2,2),x,NIL,resource)
+        else if i = 6 then begin
+            resource := FDResourceTask(x+h,fdInt(s,2,2),fdInt(s,1,1),NIL,NIL,resource);
+            resource := FDResourceTask(fdInt(s,-2,-2),x+1,fdInt(s,2,2),NIL,NIL,resource);
+        end else resource := FDResourceTask(x,fdInt(s,2,2),fdInt(s,2,2),fdInt(s,0,1),NIL,resource);
+        resourceCache := fdResourceCache(resource,cap);
+        k := fdScheduleMax(cap,NIL,0);
+        profile := fdResourceLargeProfile(resourceCache,k);
+        r := fdResourceIndependentDomain(resourceCache,cap,x.cell,x.cell.domain,k,profile);
+        want := fdDomainFilter(x.cell.domain,function(v:integer)->boolean;
+            begin return fdResourceProfilePossible(resourceCache,cap,x.cell,v,k,profile); end);
+        if ~fdDomainSame(r,want) then ok := false;
+    end;
+    if ok then print("resource profile oracle\n");
+
+    { Billion-scale and whole-word regressions cannot be passed by a
+      value-wise loop. Check holes, actual shifted bounds and undo. }
+    s := newFDStore(); x := fdInt(s,m,h); old := x.cell.domain;
+    y := fdInt(s,0,0);
+    for fdCumulative(s,FDTask(x,2,1,FDTask(y,3,1,NIL)),1) do begin
+        if x.contains(-2) & ~x.contains(-1) & ~x.contains(2) &
+           x.contains(3) & x.contains(m) & x.contains(h-2) &
+           ~x.contains(h-1) then print("whole word fixed timetable\n");
+    end;
+    if cfunction Leda_object_equals(x.cell.domain,old)->boolean then print("timetable rollback\n");
+    s := newFDStore(); x := fdInt(s,0,1000000000); cap := fdInt(s,2,2);
+    resource := FDResourceTask(fdInt(s,0,0),x,fdInt(s,1,1),NIL,NIL,
+                  FDResourceTask(fdInt(s,3,3),fdInt(s,2,2),fdInt(s,2,2),NIL,NIL,NIL));
+    if fdCumulativeResource(s,resource,cap) then print("wide duration "+x.asString()+"\n");
+    s := newFDStore(); x := fdInt(s,0,1000000000); cap := fdInt(s,2,2);
+    resource := FDResourceTask(fdInt(s,0,0),fdInt(s,2,2),x,NIL,NIL,
+                  FDResourceTask(fdInt(s,1,1),fdInt(s,1,1),fdInt(s,1,1),NIL,NIL,NIL));
+    if fdCumulativeResource(s,resource,cap) then print("wide demand "+x.asString()+"\n");
+    s := newFDStore(); cap := fdInt(s,m,h); x := fdInt(s,0,1000000000);
+    resource := FDResourceTask(x,fdInt(s,2,2),fdInt(s,2,2),NIL,NIL,
+                  FDResourceTask(fdInt(s,0,0),fdInt(s,2,2),fdInt(s,3,3),NIL,NIL,NIL));
+    if fdCumulativeResource(s,resource,cap) &
+       cap.contains(3) & ~cap.contains(2) & cap.contains(h) then print("wide capacity\n");
+    if fdBind(cap,3) & x.contains(2) & ~x.contains(0) then print("wide resource start\n");
+    s := newFDStore(); pr := fdInt(s,m,h);
+    resource := FDResourceTask(fdInt(s,0,0),fdInt(s,1,1),fdInt(s,1,1),pr,NIL,NIL);
+    if fdCumulativeResource(s,resource,fdInt(s,1,1)) then print("wide presence "+pr.asString()+"\n");
+    { Shared demand-capacity difference on nonnegative actual views,
+      and absent aliases, without materializing the full word. }
+    s := newFDStore(); x := fdInt(s,m,h); pr := fdInt(s,0,0);
+    resource := FDResourceTask(fdInt(s,0,0),fdInt(s,1,1),x,pr,NIL,NIL);
+    if fdResourceDemandMin(resource,x+1,NIL,true) = 0 &
+       ~defined(fdResourceDemandMin(resource,x-1,NIL,true)) &
+       fdResourceAbsent(resource,x+1,NIL,0) then print("wide shared demand capacity\n");
+    resource := FDResourceTask(fdInt(s,0,0),x+h,x,pr,NIL,NIL);
+    if fdResourceAbsent(resource,x+1,NIL,0) then print("wide absent aliases\n");
+    resource := FDResourceTask(fdInt(s,0,0),x+m,x,pr,NIL,NIL);
+    if ~fdResourceAbsent(resource,x,NIL,0) then print("incompatible absent aliases\n");
+    { Signed wrap-aware local demand/capacity comparison against a
+      direct raw-value oracle, both with and without a load condition. }
+    ok := true;
+    s := newFDStore(); x := fdInt(s,-4,4);
+    for i := -3 to 3 do
+        for j := -3 to 3 do
+            for k := 0 to 1 do begin
+                positive := k = 1; expected := NIL;
+                resource := FDResourceTask(fdInt(s,0,0),fdInt(s,1,1),x+(h+i),NIL,NIL,NIL);
+                cap := x+(h+j);
+                for n := -4 to 4 do begin
+                    a := n+h+i; b := n+h+j;
+                    if a >= 0 & b >= 0 & (~positive | a <= b) then
+                        if ~defined(expected) | a < expected then expected := a;
+                end;
+                actual := fdResourceDemandMin(resource,cap,NIL,positive);
+                if defined(expected) then begin
+                    if ~defined(actual) | actual <> expected then ok := false;
+                end else if defined(actual) then ok := false;
+            end;
+    if ok then print("shared demand capacity oracle\n");
+end;
