@@ -690,6 +690,183 @@ begin
     return true;
 end;
 
+{ Additional energy cuts on a SMALL immutable common projection.
+  Keep the quadratic TTEF path for large task sets. Each window
+  reserves the minimum overlap at the two start extrema, then gives
+  the residual budget back to the tested activity. All updates are
+  to actual raw-cell domains, not to the snapshot. }
+class FDEnergyField;
+var range : FDEnergyTask;
+    start : FDInt;
+    duration : FDInt;
+    demand : FDInt;
+    finish : FDInt;
+    next : FDEnergyField;
+end;
+
+function fdEnergyFieldDomain(x : FDInt,d : FDDomain,var changed : boolean)->boolean;
+begin
+    if ~defined(d) then return false;
+    if ~fdDomainSame(d,x.cell.domain) then begin
+        if fdSetDomain(x.cell,d) then begin end else return false;
+        changed := true;
+    end;
+    return true;
+end;
+
+{ A window of width w allows at most a time units of overlap.
+  If a < duration and a < w, the impossible integer starts are
+  [low-duration+a+1, high-a-1]. Clip only the mathematical lower
+  endpoint at MIN; the upper endpoint is inside the window. }
+function fdEnergyStartDomain(d : FDDomain,offset,duration,allowance,low,high : integer)->FDDomain;
+var first,last : integer;
+begin
+    if allowance >= duration | allowance >= high-low then return d;
+    first := fdCheckedAdd(low,-(duration-allowance-1));
+    if ~defined(first) then first := fdDomainMinWord();
+    last := high-allowance-1;
+    return fdDomainSubtract(d,fdDomainRange(first,last),offset);
+end;
+
+function fdEnergyPartialWindow(fields : FDEnergyField,capacity : FDInt,cap,low,high : integer,
+                               var changed : boolean)->boolean;
+var width,budget,remaining,own,overlap,allowance,limit,k,m,h,used : integer;
+    f : FDEnergyField;
+    t : FDEnergyTask;
+    d : FDDomain;
+begin
+    if high <= low then return true;
+    width := high-low;
+    if width <= 0 then return true;
+    budget := fdCheckedMul(width,cap);
+    if ~defined(budget) then return true;
+    remaining := budget; f := fields; m := fdDomainMinWord(); h := m-1;
+    while defined(f) do begin
+        t := f.range;
+        own := fdCheckedMul(fdEnergyMinimum(t,low,high),t.demand);
+        if ~defined(own) | own > remaining then return false;
+        remaining := remaining-own; f := f.next;
+    end;
+    if defined(capacity) then begin
+        used := budget-remaining; k := used/width;
+        if used-k*width > 0 then k := k+1;
+        if fdScheduleRestrictStart(capacity,k,h,changed) then begin end else return false;
+    end;
+    f := fields;
+    while defined(f) do begin
+        t := f.range; overlap := fdEnergyMinimum(t,low,high);
+        own := overlap*t.demand; allowance := (remaining+own)/t.demand;
+        if allowance < t.duration & allowance < width then begin
+            d := fdEnergyStartDomain(f.start.cell.domain,f.start.offset,t.duration,allowance,low,high);
+            if fdEnergyFieldDomain(f.start,d,changed) then begin end else return false;
+        end;
+        if defined(f.demand) & overlap > 0 then
+            if fdScheduleRestrictStart(f.demand,0,(remaining+own)/overlap,changed) then begin end else return false;
+        { If even the latest possible start has > allowance time
+          before the window's end, the task must finish before
+          max(start,low)+allowance. This yields necessary ceilings
+          on duration and explicit finish; a mathematical ceiling
+          above MAX is harmless and must not wrap. }
+        if allowance < width & t.latest < high-allowance then begin
+            if defined(f.duration) then begin
+                limit := allowance;
+                if t.earliest < low then begin
+                    k := low-t.earliest;
+                    if k < 0 then limit := NIL
+                    else limit := fdCheckedAdd(k,allowance);
+                end;
+                if defined(limit) then
+                    if fdScheduleRestrictStart(f.duration,0,limit,changed) then begin end else return false;
+            end;
+            if defined(f.finish) then begin
+                k := low; if t.latest > k then k := t.latest;
+                limit := fdCheckedAdd(k,allowance);
+                if defined(limit) then
+                    if fdScheduleRestrictStart(f.finish,m,limit,changed) then begin end else return false;
+            end;
+        end;
+        f := f.next;
+    end;
+    return true;
+end;
+
+{ Include all four endpoints even for activities WITHOUT a compulsory
+  part. For very small sets, also consider the interior breakpoint
+  where ect-low = high-lst: while one boundary is fixed, the minimum
+  overlap switches between the earliest and latest placements there.
+  Reflect the breakpoint construction for fixed right boundaries.
+  This finite family is not an exhaustive energetic separation oracle. }
+function fdEnergyPartial(fields : FDEnergyField,capacity : FDInt,cap : integer,
+                         var changed : boolean)->boolean;
+var f : FDEnergyField;
+    t : FDEnergyTask;
+    points,p,q,ends : FDValue;
+    count,k,l,h,v : integer;
+    live : boolean;
+begin
+    count := 0; f := fields; live := false;
+    if defined(capacity) then if capacity.size() > 1 then live := true;
+    while defined(f) do begin
+        count := count+1;
+        if count >= 16 then return true;
+        if f.start.size() > 1 then live := true;
+        if defined(f.duration) then if f.duration.size() > 1 then live := true;
+        if defined(f.demand) then if f.demand.size() > 1 then live := true;
+        if defined(f.finish) then if f.finish.size() > 1 then live := true;
+        f := f.next;
+    end;
+    if ~live | count < 2 then return true;
+    f := fields;
+    while defined(f) do begin
+        t := f.range;
+        for k := 1 to 4 do begin
+            if k = 1 then v := t.earliest
+            else if k = 2 then v := t.latest
+            else if k = 3 then v := t.earliest+t.duration
+            else v := t.latest+t.duration;
+            if ~fdContains(points,v) then points := FDValue(v,points);
+        end;
+        f := f.next;
+    end;
+    p := points;
+    while defined(p) do begin
+        l := p.number; ends := points;
+        if count <= 8 then begin
+            f := fields;
+            while defined(f) do begin
+                t := f.range;
+                if t.earliest <= l & l < t.earliest+t.duration then begin
+                    { Difference is <= duration, so addition is <= lct. }
+                    v := t.latest+(t.earliest+t.duration-l);
+                    if ~fdContains(ends,v) then ends := FDValue(v,ends);
+                end;
+                f := f.next;
+            end;
+        end;
+        q := ends;
+        while defined(q) do begin
+            if fdEnergyPartialWindow(fields,capacity,cap,l,q.number,changed) then begin end else return false;
+            q := q.next;
+        end;
+        if count <= 8 then begin
+            h := p.number; ends := points; f := fields;
+            while defined(f) do begin
+                t := f.range;
+                if t.latest < h & h <= t.latest+t.duration then begin
+                    v := t.earliest+t.duration-(h-t.latest);
+                    if ~fdContains(ends,v) then begin
+                        if fdEnergyPartialWindow(fields,capacity,cap,v,h,changed) then begin end else return false;
+                        ends := FDValue(v,ends);
+                    end;
+                end;
+                f := f.next;
+            end;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
 function fdSchedulePossible(tasks : FDTask, capacity : integer,
                             fixed : FDCell, base : integer)->boolean;
 var p : FDTask;
@@ -753,6 +930,7 @@ function fdScheduleCommon(cache : FDTaskRangeCache, capacity : integer,
                           var changed : boolean)->boolean;
 var energy,r : FDEnergyTask;
     cuts : FDScheduleCut;
+    fields : FDEnergyField;
 begin
     while defined(cache) do begin
         if ~defined(cache.range) then return false;
@@ -760,10 +938,12 @@ begin
         cuts := FDScheduleCut(cache.task.start,r,cuts);
         if r.duration > 0 & r.demand > 0 then begin
             r.next := energy; energy := r;
+            fields := FDEnergyField(r,cache.task.start,NIL,NIL,NIL,fields);
         end;
         cache := cache.next;
     end;
-    return fdScheduleRangesPossible(energy,capacity) & fdScheduleCuts(cuts,changed);
+    return fdScheduleRangesPossible(energy,capacity) & fdScheduleCuts(cuts,changed) &
+           fdEnergyPartial(fields,NIL,capacity,changed);
 end;
 
 { Large explicit start domains use common energetic bounds and one
@@ -1560,6 +1740,7 @@ function fdResourceCommon(cache : FDResourceCache, capacity : FDInt,
                           var changed : boolean)->boolean;
 var energy,r,bounds : FDEnergyTask;
     cuts : FDScheduleCut;
+    fields : FDEnergyField;
     cap : integer;
 begin
     cap := fdScheduleMax(capacity,NIL,0);
@@ -1570,10 +1751,13 @@ begin
         if bounds.duration > 0 & bounds.demand > 0 then begin
             r := FDEnergyTask(bounds.earliest,bounds.latest,bounds.duration,bounds.demand,energy);
             energy := r; cuts := FDScheduleCut(cache.task.start,r,cuts);
+            fields := FDEnergyField(r,cache.task.start,cache.task.duration,
+                                     cache.task.demand,cache.task.finish,fields);
         end;
         cache := cache.next;
     end;
-    return fdScheduleRangesPossible(energy,cap) & fdScheduleCuts(cuts,changed);
+    return fdScheduleRangesPossible(energy,cap) & fdScheduleCuts(cuts,changed) &
+           fdEnergyPartial(fields,capacity,cap,changed);
 end;
 
 { Wide flexible domains retain the common energetic bounds and use

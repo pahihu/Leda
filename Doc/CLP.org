@@ -1921,8 +1921,8 @@ whole-signed-word starts and capacity, and billion-value duration and
 demand domains. The interval scheduling search regression now uses a
 billion-value start horizon. Both are run under GC stress on the
 interpreter and generated-C backend. There is no change to posting or
-search APIs. Additional energetic filtering beyond the timetable
-relaxation remains future optimization work.
+search APIs. Additional common partial-overlap energetic filtering is described
+below. Large sets still use the timetable/TTEF relaxation.
 
 The optional =clp-fd-schedule-scale.py= benchmark also exercises the
 fixed-start and resource-duration models at 1,000 and 1,000,000,000
@@ -1985,7 +1985,7 @@ aliases. The exhaustive resource oracle also covers six new wide
 coupled models. The scale benchmark includes explicit and
 coupled models at 1,000 and 1,000,000,000 upper bounds. Specialized flexible scheduling search is described below.
 Variable-setup search and additional partial-overlap energetic
-rules remain future development stages.
+rules are described below.
 
 
 ** Flexible resource scheduling search
@@ -2094,3 +2094,60 @@ assignments and both directions of optimization with
 from =Test=. The sequence propagator's general coupled time-field
 filter still uses point-wise support; interval search does not remove
 that propagation cost.
+
+
+** Additional partial-overlap energetic projection
+
+The common fixed-resource and flexible-resource passes now apply a
+bounded family of additional energy windows after the existing
+timetable/edge checks, before per-cell filtering. Each window reserves
+the minimum unavoidable overlap of every mandatory positive-resource
+activity, including those without a compulsory part. The immutable
+scratch projection is shared by all window cuts; an earlier cut never
+increases the reservation used by a later window.
+
+For at most 15 contributing activities, consider *all four* start and
+completion extrema as both possible window boundaries, whether or not
+an activity has a compulsory part. For at most eight activities also
+include the balance breakpoint =ect - left = right - lst= for each
+fixed left or right endpoint, whenever the opposite endpoint falls
+inside the activity's feasible execution envelope. These windows
+capture changes of the minimum overlap between the earliest/latest
+placements and can expose cuts missed by endpoint-only sweeps. This is
+a bounded family, not a complete energetic separation algorithm. Larger
+activity sets retain the existing quadratic directional TTEF and
+timetable paths; their complexity is not changed.
+
+For a window of width w, subtract the other activities' reservations
+from its capacity budget. Let a be the resulting residual budget divided
+by the tested activity's minimum positive demand (rounded down), and d
+its minimum positive duration. If a is less than both d and w, no start
+in the inclusive interval =[left-d+a+1,right-a-1]= is possible. Subtract
+the entire interval from the actual affine view, including interior
+holes, not just its extreme values. All cuts use compressed domains,
+clip mathematical lower endpoints at MIN, and preserve shifted/wrapping
+raw coordinates. The wide-domain work is independent of horizon length.
+
+The same reservation bounds variable capacity from below by the
+ceiling of total minimum energy divided by window width, and bounds a
+mandatory activity's demand from above by its residual budget divided
+by its own positive minimum overlap. If the latest possible start
+precedes =right-a= and a is less than w, the activity must finish by
+=max(start,left)+a=. This yields a duration ceiling
+=max(0,left-est)+a= and an explicit finish ceiling
+=max(left,lst)+a=. Intermediate lengths and time ceilings are checked
+for signed overflow. Unrepresentable window widths or budgets are
+skipped as before. No positive-energy cut is made for a possibly
+absent or zero-minimum-resource activity. Shared raw fields receive
+all necessary cuts through the same trailed domain; exact singleton
+validation and the existing small-domain support checks remain in use.
+
+=clp-fd-partial-energy-test.led= checks balanced-window holes,
+a billion-scale shifted start domain with no compulsory load, variable
+capacity/duration/demand/finish cuts, absence and rollback, signed
+clipping and overflowing budgets. The independent Python oracle
+=python3 clp-fd-partial-energy-check.py ../platforms/linux/opt/lc=
+(from =Test=) compares 144 models against exhaustive per-window
+candidate support and checks complete feasible schedules including
+explicit finishes. The focused regression also runs under interpreter
+and generated-C GC stress.
