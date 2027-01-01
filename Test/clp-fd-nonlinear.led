@@ -2,6 +2,110 @@
   clp-fd-expr.led. Expressions are immutable trees; no intermediate
   FD variables or machine-width assumptions are introduced. }
 
+{ A NIL interval means unknown, not impossible. Fall back to the
+  exact modular evaluator whenever checked arithmetic cannot prove
+  that an interval encloses every possible value. }
+function fdNLCheckedSub(a,b : integer)->integer;
+var c : integer;
+begin
+    c := a-b;
+    if (b > 0 & c > a) | (b < 0 & c < a) then return NIL;
+    return c;
+end;
+
+function fdNLEvalOp(op,a,b : integer)->integer;
+begin
+    if op = 2 then return a+b;
+    if op = 3 then return a-b;
+    if op = 4 then return a*b;
+    if b = 0 then return NIL;
+    if b = -1 & a < 0 & -a = a then return NIL;
+    if op = 5 then return a/b;
+    return a.remainder(b);
+end;
+
+function fdNLHull(a,b,c,d : integer)->FDInterval;
+var low,high : integer;
+begin
+    if ~defined(a) | ~defined(b) | ~defined(c) | ~defined(d) then return NIL;
+    low := a; high := a;
+    if b < low then low := b;
+    if c < low then low := c;
+    if d < low then low := d;
+    if b > high then high := b;
+    if c > high then high := c;
+    if d > high then high := d;
+    return FDInterval(low,high);
+end;
+
+function fdNLInterval(op : integer, a,b : FDInterval, square : boolean)->FDInterval;
+var lo,hi,c,d : integer;
+begin
+    if ~defined(a) | ~defined(b) then return NIL;
+    if a.low = a.high & b.low = b.high then begin
+        lo := fdNLEvalOp(op,a.low,b.low);
+        if ~defined(lo) then return NIL;
+        return FDInterval(lo,lo);
+    end;
+    if op = 2 then begin
+        lo := fdCheckedAdd(a.low,b.low); hi := fdCheckedAdd(a.high,b.high);
+    end else if op = 3 then begin
+        lo := fdNLCheckedSub(a.low,b.high); hi := fdNLCheckedSub(a.high,b.low);
+    end else if op = 4 then begin
+        if square then begin
+            lo := fdCheckedMul(a.low,a.low); hi := fdCheckedMul(a.high,a.high);
+            if ~defined(lo) | ~defined(hi) then return NIL;
+            c := lo; d := hi;
+            if c > d then begin c := hi; d := lo; end;
+            if a.low <= 0 & a.high >= 0 then c := 0;
+            return FDInterval(c,d);
+        end;
+        return fdNLHull(fdCheckedMul(a.low,b.low),fdCheckedMul(a.low,b.high),
+                        fdCheckedMul(a.high,b.low),fdCheckedMul(a.high,b.high));
+    end else if op = 5 then begin
+        if b.low <= 0 & b.high >= 0 then return NIL;
+        return fdNLHull(fdNLEvalOp(op,a.low,b.low),fdNLEvalOp(op,a.low,b.high),
+                        fdNLEvalOp(op,a.high,b.low),fdNLEvalOp(op,a.high,b.high));
+    end else return NIL; { remainder: exact search unless both operands fixed }
+    if ~defined(lo) | ~defined(hi) then return NIL;
+    return FDInterval(lo,hi);
+end;
+
+{ Exact support search with a bound test on the current partial
+  assignment, including the candidate fixed before search starts.
+  This preserves GAC, unlike replacing support enumeration by bounds
+  alone. Cells in vars are distinct and in evaluator tuple order. }
+function fdNLSupport(vars : FDVars, bindings : FDChoice, values : FDValue,
+                     possible : function(FDChoice)->boolean,
+                     accept : function(FDValue)->boolean)->boolean;
+var b : FDChoice;
+    d : FDValue;
+begin
+    if ~defined(vars) then return accept(fdReverse(values));
+    if ~possible(bindings) then return false;
+    b := fdLookup(bindings,vars.item.cell);
+    if defined(b) then
+        return fdNLSupport(vars.next,bindings,FDValue(b.base,values),possible,accept);
+    d := vars.item.cell.domain;
+    while defined(d) do begin
+        if fdNLSupport(vars.next,FDChoice(vars.item.cell,d.number,bindings),
+                       FDValue(d.number,values),possible,accept) then return true;
+        d := d.next;
+    end;
+    return false;
+end;
+
+function fdNLPass(vars : FDVars, possible : function(FDChoice)->boolean,
+                  accept : function(FDValue)->boolean, var changed : boolean)->boolean;
+begin
+    return fdCandidatePass(vars,function(fixed:FDCell,base:integer)->boolean;
+        var bindings : FDChoice;
+        begin
+            if defined(fixed) then bindings := FDChoice(fixed,base,NIL);
+            return fdNLSupport(vars,bindings,NIL,possible,accept);
+        end,changed);
+end;
+
 class FDNonlinear;
 var store : FDStore;
     op : integer; { 0 constant, 1 view, 2 add, 3 subtract, 4 multiply,
@@ -27,6 +131,32 @@ var store : FDStore;
         return right.variables(left.variables(vars));
     end;
 
+    function bounds(bindings : FDChoice)->FDInterval;
+    var b : FDChoice;
+        d : FDValue;
+        v,low,high : integer;
+    begin
+        if op = 0 then return FDInterval(number,number);
+        if op = 1 then begin
+            b := fdLookup(bindings,cell);
+            if defined(b) then begin
+                v := b.base+number; return FDInterval(v,v);
+            end;
+            d := cell.domain;
+            { An affine offset can wrap: scan actual signed values. }
+            while defined(d) do begin
+                v := d.number+number;
+                if ~defined(low) | v < low then low := v;
+                if ~defined(high) | v > high then high := v;
+                d := d.next;
+            end;
+            if ~defined(low) then return NIL;
+            return FDInterval(low,high);
+        end;
+        return fdNLInterval(op,left.bounds(bindings),right.bounds(bindings),
+                            left == right);
+    end;
+
     function evaluate(vars : FDVars, values : FDValue)->integer;
     var a,b : integer;
     begin
@@ -34,14 +164,7 @@ var store : FDStore;
         if op = 1 then return fdLinLookup(vars,values,cell)+number;
         a := left.evaluate(vars,values); b := right.evaluate(vars,values);
         if ~defined(a) | ~defined(b) then return NIL;
-        if op = 2 then return a+b;
-        if op = 3 then return a-b;
-        if op = 4 then return a*b;
-        if b = 0 then return NIL;
-        { Division of signed minimum by -1 is not representable. }
-        if b = -1 & a < 0 & -a = a then return NIL;
-        if op = 5 then return a/b;
-        return a.remainder(b);
+        return fdNLEvalOp(op,a,b);
     end;
 
     function combine(other : FDNonlinear, operation : integer)->FDNonlinear;
@@ -79,8 +202,22 @@ var store : FDStore;
             while defined(p) & ~(p.item.cell == truth.cell) do p := p.next;
             if ~defined(p) then vars := FDVars(FDInt(store,truth.cell,0),vars);
         end;
+        if ~fdValidVars(store,vars) then return false;
         lhs := self;
-        return fdGlobal(store,vars,NIL,function(values:FDValue)->boolean;
+        store.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdNLPass(vars,
+            function(bindings:FDChoice)->boolean;
+            var a,b : FDInterval;
+                t : FDChoice;
+            begin
+                a := lhs.bounds(bindings); b := other.bounds(bindings);
+                if defined(truth) then begin
+                    t := fdLookup(bindings,truth.cell);
+                    if defined(t) then return fdLinPossible(a,b,rel,truth,t.cell,t.base);
+                end;
+                return fdLinPossible(a,b,rel,truth,NIL,0);
+            end,
+            function(values:FDValue)->boolean;
             var a,b,t : integer;
             begin
                 a := lhs.evaluate(vars,values); b := other.evaluate(vars,values);
@@ -89,7 +226,8 @@ var store : FDStore;
                 t := fdLinLookup(vars,values,truth.cell)+truth.offset;
                 return (t = 1 & fdCompare(a,b,rel)) |
                        (t = 0 & fdCompare(a,b,fdOpposite(rel)));
-            end);
+            end,changed); end,store.hooks);
+        return fdPropagate(store);
     end;
     function post(other : FDNonlinear, rel : integer)->boolean;
     begin return constrain(other,rel,NIL); end;

@@ -392,6 +392,40 @@ schedule feasibility. There is no horizon-sized array, optional task
 presence or variable duration/demand yet. Stronger filtering may change
 first-fail labeling order without changing the assignments.
 
+** Bounded and variable global cardinality
+
+Include =clp-fd-cardinality.led= after =clp-fd-global.led=.
+The existing =fdCardinality(s,vars,keys,counts)= with constant counts
+is unchanged.
+
+- =fdCardinalityBounds(s,vars,keys,lower,upper)= requires the occurrence
+  count of each unique key to belong to its corresponding inclusive
+  constant interval. Lists must have equal lengths; lower bounds must
+  be nonnegative and upper bounds at least their lower bounds. Values
+  outside the key list are forbidden. Upper bounds larger than the
+  number of positions are harmless.
+- =fdCardinalityVars(s,vars,keys,counts)= takes an FDVars list of count
+  variables in key order. All variables must belong to the same store;
+  the actual count values are constrained to 0 through the number of
+  input positions. Count domains can be sparse or shifted.
+- For independent cells, each key supplies required and optional unit
+  occurrence slots, capped by the number of positions that admit it.
+  Augmenting paths match the required slots first and then enough
+  optional slots to cover all positions, without losing any already
+  matched required slot. Testing each candidate gives exact domain
+  support for constant intervals. A contiguous legal count domain is
+  represented by its lower/upper capacities; disjoint count domains
+  branch only over their legal counts before flow, not over input
+  tuples. Thus arbitrary sparse counts remain exact, even when their
+  Cartesian product makes the search expensive.
+- Repeated or shifted input/count aliases fall back to exact joint tuple
+  support. Every successful domain write and constraint post is trailed.
+
+For example, with keys 1 and 2, three input variables and two FDInt
+counts, =fdCardinalityVars= simultaneously restricts the inputs to
+the keys, restricts each count to its actual number of occurrences,
+and enforces that their sum is three.
+
 ** Circuit, subcircuit and regular-language constraints
 
 Include =clp-fd-graph.led= after =clp-fd-global.led=.
@@ -415,9 +449,13 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   =fdRegular(s,vars,initial,finals,transitions)= and its synonym
   =fdAutomaton= require the input word to end in one of the states in
   the FDValue finals list. Empty words are accepted iff initial is final.
-  Layered reachability with each candidate fixed yields generalized arc
-  consistency for independent cells; affine aliases use exact tuple
-  support rather than treating occurrences as independent.
+  A forward reachability pass records states reachable before each
+  position. A backward pass follows transitions into suffix-accepting
+  states and intersects each position with the symbols on complete
+  accepting paths. This shares the work across all candidates and
+  obtains generalized arc consistency for independent cells. Affine
+  aliases use exact tuple support rather than treating occurrences as
+  independent.
 
 ** Nonlinear finite-domain expressions
 
@@ -442,8 +480,16 @@ divisors and the unrepresentable signed minimum divided by -1 reject
 that assignment (including when reified), instead of trapping.
 The expression tree collects distinct base cells and evaluates the
 exact expression on candidate tuples, preserving aliases and offsets.
-This is generalized arc consistency for each posted relation, but
-may be exponential in the number of distinct cells and domain sizes.
+Candidate search fixes the tested base cell before exploring any other
+cell, using checked interval bounds on every partial assignment to
+reject impossible extensions. Bounds support addition, subtraction,
+multiplication (including tighter square bounds), and division when
+the divisor interval excludes zero. Sparse shifted domains are scanned
+in actual signed value order. Remainder and potentially wrapping
+intervals conservatively fall back to exact evaluation; a fixed
+operation uses native-word semantics. Reified comparisons also test
+the available truth values. This retains generalized arc consistency
+for each relation, but worst-case cost may still be exponential.
 Use =FDExpr= for scalable linear bounds propagation. There is no
 nonlinear real solver or automatic conversion of arbitrary Leda syntax.
 
@@ -457,6 +503,14 @@ rollback for combined constraints. An independent exhaustive oracle
 generates 60 graph, cardinality, nonlinear/reified and scheduling
 models and compares solution sets:
 =python3 clp-fd-graph-check.py ../platforms/linux/opt/lc= from =Test/=.
+
+The additional propagation suite includes =clp-fd-propagation-test.led=
+and =clp-fd-propagation-gc.led= (use =--clp -s 10000=). The independent
+=clp-fd-propagation-check.py= oracle tests 64 bounded/variable
+cardinality, automaton and nested nonlinear models against Python
+exhaustive enumeration, comparing both the projected supported
+domains and every labeled assignment. Run from =Test/= with
+=python3 clp-fd-propagation-check.py ../platforms/linux/opt/lc=.
 
 ** Branch-and-bound optimization
 

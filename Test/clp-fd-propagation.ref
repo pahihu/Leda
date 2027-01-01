@@ -1,0 +1,22 @@
+parse ok, starting execution
+lower capacity 2
+restored 1 or 2 or 3 or 4
+failed bounds restored
+aliased bounds 2
+singleton flow 2
+required slot rerouted 2
+sparse counts 2 1
+count solutions 3 restored 0 or 2 : 1 or 2
+count/value alias 1 2
+count/count alias 1
+empty count 0
+regular path 2 3 1
+regular restored 5 5 5
+large infeasible interval rejected
+exact sparse support -3 or 3
+shifted count wraparound 0
+wraparound support
+shifted interval wraparound
+division support 4 -1
+
+execution ended normally

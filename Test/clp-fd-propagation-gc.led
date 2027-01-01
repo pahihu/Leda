@@ -1,0 +1,31 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-cardinality.led";
+include "clp-fd-expr.led";
+include "clp-fd-graph.led";
+include "clp-fd-nonlinear.led";
+var s : FDStore;
+    a,b,x,y : FDInt;
+    vars,counts,all : FDVars;
+    keys : FDValue;
+    transitions : FDTransition;
+    n : integer;
+begin
+    s := newFDStore();
+    a := fdInt(s,1,2); b := fdInt(s,1,2); x := fdInt(s,0,2); y := fdInt(s,0,2);
+    vars := FDVars(a,FDVars(b,NIL)); counts := FDVars(x,FDVars(y,NIL));
+    all := fdJoinVars(vars,counts); keys := FDValue(1,FDValue(2,NIL));
+    transitions := FDTransition(0,1,1,FDTransition(0,2,2,
+                   FDTransition(1,2,3,FDTransition(2,1,3,NIL))));
+    n := 0;
+    for fdCardinalityVars(s,vars,keys,counts) &
+        fdRegular(s,vars,0,FDValue(3,NIL),transitions) &
+        fdNonlinear(x)*fdNonlinear(y) = fdNonlinearConst(s,1) &
+        fdLabel(s,all,true,false) do begin
+        n := n+1;
+        print("word " + a.value() + " " + b.value() + " counts " + x.value() + " " + y.value() + "\n");
+    end;
+    print("solutions " + n + " restored " + a.size() + " " + b.size() + " " + x.size() + " " + y.size() + "\n");
+    if defined(s.hooks) then print("unexpected residual hook\n");
+end;

@@ -1,0 +1,209 @@
+{ Closed global cardinality with bounded and variable occurrence counts.
+  Include after clp-fd-global. }
+
+function fdJoinVars(a,b : FDVars)->FDVars;
+begin
+    if ~defined(a) then return b;
+    return FDVars(a.item,fdJoinVars(a.next,b));
+end;
+
+function fdKeyListValid(keys : FDValue)->boolean;
+begin
+    while defined(keys) do begin
+        if fdContains(keys.next,keys.number) then return false;
+        keys := keys.next;
+    end;
+    return true;
+end;
+
+{ A row denotes one occurrence slot of a key; its arcs are the input
+  positions admitting the key. Required rows are matched first. Then
+  augment optional rows until every input position is matched. An
+  augmenting path relocates owners but never unmatches an already
+  matched row, so all lower capacities remain satisfied. }
+class FDFlowRows;
+var arcs : FDValue;
+    next : FDFlowRows;
+end;
+
+function fdBoundedFlow(required,extra : FDFlowRows, n,m : integer)->boolean;
+var arcs : array[FDValue];
+    owners,marks : array[integer];
+    p : FDFlowRows;
+    i,j,r,sz : integer;
+begin
+    if n = 0 then return ~defined(required);
+    if m < n then return false;
+    sz := m; if sz < 2 then sz := 2;
+    arcs := newArray[FDValue](1,sz);
+    sz := n; if sz < 2 then sz := 2;
+    owners := newArray[integer](1,sz); marks := newArray[integer](1,sz);
+    for i := 1 to n do begin owners.atPut(i,0); marks.atPut(i,0); end;
+    i := 1; p := required;
+    while defined(p) do begin arcs.atPut(i,p.arcs); i := i+1; p := p.next; end;
+    r := i-1; p := extra;
+    while defined(p) do begin arcs.atPut(i,p.arcs); i := i+1; p := p.next; end;
+    j := 0;
+    for i := 1 to m do begin
+        if fdSlotAugment(i,i,arcs,owners,marks) then j := j+1
+        else if i <= r then return false;
+        if j = n then return true;
+    end;
+    return false;
+end;
+
+function fdCardinalityBoundsFlow(vars : FDVars, keys,lower,upper : FDValue,
+                               n : integer, fixed : FDCell, base : integer)->boolean;
+var p : FDVars;
+    row : FDValue;
+    required,extra : FDFlowRows;
+    i,j,c,lo,hi,m,remaining : integer;
+begin
+    m := 0; remaining := n;
+    while defined(keys) do begin
+        lo := lower.number; hi := upper.number;
+        if lo > remaining then return false;
+        remaining := remaining-lo;
+        row := NIL; c := 0; i := 1; p := vars;
+        while defined(p) do begin
+            if (p.item.cell == fixed & base+p.item.offset = keys.number) |
+               (~(p.item.cell == fixed) & p.item.contains(keys.number)) then begin
+                row := FDValue(i,row); c := c+1;
+            end;
+            i := i+1; p := p.next;
+        end;
+        if hi > c then hi := c;
+        if lo > hi then return false;
+        for j := 1 to lo do required := FDFlowRows(row,required);
+        for j := lo+1 to hi do extra := FDFlowRows(row,extra);
+        m := m+hi;
+        keys := keys.next; lower := lower.next; upper := upper.next;
+    end;
+    return fdBoundedFlow(required,extra,n,m);
+end;
+
+function fdOccurrence(values : FDValue, key : integer)->integer;
+var n : integer;
+begin
+    n := 0;
+    while defined(values) do begin
+        if values.number = key then n := n+1;
+        values := values.next;
+    end;
+    return n;
+end;
+
+function fdClosedValues(values,keys : FDValue)->boolean;
+begin
+    while defined(values) do begin
+        if ~fdContains(keys,values.number) then return false;
+        values := values.next;
+    end;
+    return true;
+end;
+
+function fdCardinalityBounds(s : FDStore, vars : FDVars,
+                             keys,lower,upper : FDValue)->boolean;
+var k,l,h : FDValue;
+    n : integer;
+begin
+    if ~fdValidVars(s,vars) | ~fdKeyListValid(keys) then return false;
+    n := fdArity(vars); k := keys; l := lower; h := upper;
+    while defined(k) & defined(l) & defined(h) do begin
+        if l.number < 0 | h.number < l.number | l.number > n then return false;
+        k := k.next; l := l.next; h := h.next;
+    end;
+    if defined(k) | defined(l) | defined(h) then return false;
+    if fdIndependent(vars) then begin
+        s.hooks <- FDHook(function(var changed:boolean)->boolean;
+            begin return fdCandidatePass(vars,
+                function(fixed:FDCell,base:integer)->boolean;
+                begin return fdCardinalityBoundsFlow(vars,keys,lower,upper,n,fixed,base); end,
+                changed); end,s.hooks);
+        return fdPropagate(s);
+    end;
+    return fdGlobal(s,vars,
+        function(p:FDValue)->boolean;
+        begin return fdContains(keys,p.number); end,
+        function(values:FDValue)->boolean;
+        var k,l,h : FDValue;
+            count : integer;
+        begin
+            k := keys; l := lower; h := upper;
+            while defined(k) do begin
+                count := fdOccurrence(values,k.number);
+                if count < l.number | count > h.number then return false;
+                k := k.next; l := l.next; h := h.next;
+            end;
+            return true;
+        end);
+end;
+
+{ Count domains can be sparse. A contiguous legal domain is represented
+  exactly by lower/upper capacities. Branch only over domains with
+  holes, never over the input tuples, in the independent-cell path. }
+function fdCardinalityCountFlow(vars,counts : FDVars, keys : FDValue,
+                                n : integer, fixed : FDCell, base : integer,
+                                lower,upper : FDValue)->boolean;
+var d,legal : FDValue;
+    lo,hi,c : integer;
+begin
+    if ~defined(counts) then
+        return fdCardinalityBoundsFlow(vars,keys,fdReverse(lower),fdReverse(upper),
+                                      n,fixed,base);
+    d := fdActualDomain(counts.item,fixed,base); c := 0;
+    while defined(d) do begin
+        if d.number >= 0 & d.number <= n then begin
+            legal := FDValue(d.number,legal); c := c+1;
+            if ~defined(lo) | d.number < lo then lo := d.number;
+            if ~defined(hi) | d.number > hi then hi := d.number;
+        end;
+        d := d.next;
+    end;
+    if c = 0 then return false;
+    if hi-lo = c-1 then
+        return fdCardinalityCountFlow(vars,counts.next,keys,n,fixed,base,
+                                      FDValue(lo,lower),FDValue(hi,upper));
+    while defined(legal) do begin
+        if fdCardinalityCountFlow(vars,counts.next,keys,n,fixed,base,
+             FDValue(legal.number,lower),FDValue(legal.number,upper)) then return true;
+        legal := legal.next;
+    end;
+    return false;
+end;
+
+function fdCardinalityVars(s : FDStore, vars : FDVars, keys : FDValue,
+                           counts : FDVars)->boolean;
+var all : FDVars;
+    n,k : integer;
+begin
+    if ~fdValidVars(s,vars) | ~fdValidVars(s,counts) | ~fdKeyListValid(keys) then return false;
+    k := fdTupleSize(keys);
+    if fdArity(counts) <> k then return false;
+    n := fdArity(vars);
+    all := fdJoinVars(counts,vars);
+    if fdIndependent(all) then begin
+        s.hooks <- FDHook(function(var changed:boolean)->boolean;
+            begin return fdCandidatePass(all,
+                function(fixed:FDCell,base:integer)->boolean;
+                begin return fdCardinalityCountFlow(vars,counts,keys,n,fixed,base,NIL,NIL); end,
+                changed); end,s.hooks);
+        return fdPropagate(s);
+    end;
+    { Count/value aliases, including shifted views, require exact
+      joint tuple support; the first k positions are count variables. }
+    return fdGlobal(s,all,NIL,function(values:FDValue)->boolean;
+        var q,p,key : FDValue;
+            i : integer;
+        begin
+            q := values;
+            for i := 1 to k do q := q.next;
+            if ~fdClosedValues(q,keys) then return false;
+            p := values; key := keys;
+            while defined(key) do begin
+                if p.number <> fdOccurrence(q,key.number) then return false;
+                p := p.next; key := key.next;
+            end;
+            return true;
+        end);
+end;

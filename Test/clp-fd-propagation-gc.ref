@@ -1,0 +1,6 @@
+parse ok, starting execution
+word 1 2 counts 1 1
+word 2 1 counts 1 1
+solutions 2 restored 2 2 3 3
+
+execution ended normally

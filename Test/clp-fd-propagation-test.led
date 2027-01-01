@@ -1,0 +1,100 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-cardinality.led";
+include "clp-fd-expr.led";
+include "clp-fd-graph.led";
+include "clp-fd-nonlinear.led";
+
+var s,t : FDStore;
+    a,b,c,d,e,f,x,y : FDInt;
+    vars,counts : FDVars;
+    keys : FDValue;
+    transitions : FDTransition;
+    minint,maxint,n : integer;
+begin
+    keys := FDValue(1,FDValue(2,FDValue(3,NIL)));
+    s := newFDStore(); a := fdInt(s,1,1); b := fdInt(s,1,1); c := fdInt(s,1,4);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    for fdCardinalityBounds(s,vars,keys,FDValue(0,FDValue(1,FDValue(0,NIL))),
+                                        FDValue(2,FDValue(3,FDValue(3,NIL)))) do
+        print("lower capacity " + c.value() + "\n");
+    print("restored " + c.asString() + "\n");
+    if fdCardinalityBounds(s,vars,keys,FDValue(2,FDValue(2,FDValue(0,NIL))),
+                                       FDValue(3,FDValue(3,FDValue(3,NIL)))) then print("unexpected lower sum\n");
+    if fdCardinalityBounds(s,vars,keys,FDValue(0,FDValue(0,FDValue(0,NIL))),
+                                       FDValue(1,FDValue(1,FDValue(0,NIL)))) then print("unexpected upper sum\n");
+    if ~defined(s.hooks) then print("failed bounds restored\n");
+
+    s := newFDStore(); a := fdInt(s,1,3);
+    if fdCardinalityBounds(s,FDVars(a,FDVars(a+1,NIL)),keys,
+         FDValue(0,FDValue(0,FDValue(1,NIL))),FDValue(2,FDValue(2,FDValue(2,NIL)))) then
+        print("aliased bounds " + a.value() + "\n");
+
+    s := newFDStore(); a := fdInt(s,1,3);
+    if fdCardinalityBounds(s,FDVars(a,NIL),FDValue(2,NIL),FDValue(0,NIL),FDValue(1,NIL)) then
+        print("singleton flow " + a.value() + "\n");
+
+    keys := FDValue(1,FDValue(2,NIL));
+    s := newFDStore(); a := fdInt(s,1,1); b := fdInt(s,1,2);
+    if fdCardinalityBounds(s,FDVars(a,FDVars(b,NIL)),keys,
+         FDValue(1,FDValue(0,NIL)),FDValue(1,FDValue(1,NIL))) then
+        print("required slot rerouted " + b.value() + "\n");
+    s := newFDStore(); a := fdInt(s,1,2); b := fdInt(s,1,2); c := fdInt(s,1,2);
+    x := fdFromValues(s,FDValue(0,FDValue(2,NIL))); y := fdInt(s,1,2);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL))); counts := FDVars(x,FDVars(y,NIL));
+    n := 0;
+    for fdCardinalityVars(s,vars,keys,counts) do begin
+        print("sparse counts " + x.value() + " " + y.value() + "\n");
+        for fdLabel(s,vars,true,false) do n := n+1;
+    end;
+    print("count solutions " + n + " restored " + x.asString() + " : " + y.asString() + "\n");
+    if defined(s.hooks) then print("unexpected count hook\n");
+
+    s := newFDStore(); a := fdInt(s,1,2); b := fdInt(s,1,2);
+    if fdCardinalityVars(s,FDVars(a,FDVars(b,NIL)),keys,FDVars(a,FDVars(b-1,NIL))) then
+        print("count/value alias " + a.value() + " " + b.value() + "\n");
+    s := newFDStore(); a := fdInt(s,1,2); b := fdInt(s,1,2); x := fdInt(s,0,2);
+    if fdCardinalityVars(s,FDVars(a,FDVars(b,NIL)),keys,FDVars(x,FDVars(x,NIL))) then
+        print("count/count alias " + x.value() + "\n");
+    s := newFDStore(); x := fdInt(s,-1,1);
+    if fdCardinalityVars(s,NIL,FDValue(7,NIL),FDVars(x,NIL)) then
+        print("empty count " + x.value() + "\n");
+    t := newFDStore(); y := fdInt(t,0,2);
+    if fdCardinalityVars(s,NIL,FDValue(7,NIL),FDVars(y,NIL)) then print("unexpected mixed store\n");
+
+    s := newFDStore(); a := fdInt(s,0,4); b := fdInt(s,0,4); c := fdInt(s,0,4);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    transitions := FDTransition(-4,2,8,FDTransition(8,3,7,FDTransition(7,1,99,NIL)));
+    for fdRegular(s,vars,-4,FDValue(99,NIL),transitions) do
+        print("regular path " + a.value() + " " + b.value() + " " + c.value() + "\n");
+    print("regular restored " + a.size() + " " + b.size() + " " + c.size() + "\n");
+    if fdRegular(s,vars,-4,FDValue(7,NIL),transitions) then print("unexpected suffix\n");
+
+    s := newFDStore();
+    a := fdInt(s,0,30); b := fdInt(s,0,30); c := fdInt(s,0,30);
+    d := fdInt(s,0,30); e := fdInt(s,0,30); f := fdInt(s,0,30);
+    if fdNonlinear(a).square()+fdNonlinear(b).square()+fdNonlinear(c).square()+
+       fdNonlinear(d).square()+fdNonlinear(e).square()+fdNonlinear(f).square() =
+       fdNonlinearConst(s,-1) then print("unexpected negative square sum\n");
+    if ~defined(s.hooks) then print("large infeasible interval rejected\n");
+
+    s := newFDStore(); a := fdFromValues(s,FDValue(-3,FDValue(3,NIL)));
+    if fdNonlinear(a).square() = fdNonlinearConst(s,4) then print("unexpected sparse square\n");
+    if fdNonlinear(a).square() = fdNonlinearConst(s,9) then
+        print("exact sparse support " + a.asString() + "\n");
+    minint := 1; while minint > 0 do minint := minint*2;
+    maxint := minint-1;
+    s := newFDStore(); a := fdInt(s,7,7); x := fdFromValues(s,FDValue(0,FDValue(maxint,NIL)));
+    if fdCardinalityVars(s,FDVars(a,NIL),FDValue(7,NIL),FDVars(x+1,NIL)) then
+        print("shifted count wraparound " + x.value() + "\n");
+    s := newFDStore(); a := fdFromValues(s,FDValue(maxint-1,FDValue(maxint,NIL)));
+    if fdNonlinear(a)*fdNonlinearConst(s,2) = fdNonlinearConst(s,-2) then
+        if a.value() = maxint then print("wraparound support\n");
+    s := newFDStore(); a := fdFromValues(s,FDValue(0,FDValue(maxint,NIL)));
+    if fdNonlinear(a+1) = fdNonlinearConst(s,minint) then
+        if a.value() = maxint then print("shifted interval wraparound\n");
+    s := newFDStore(); a := fdFromValues(s,FDValue(minint,FDValue(4,NIL))); b := fdInt(s,-1,1);
+    if fdNonlinear(a)/fdNonlinear(b) = fdNonlinearConst(s,-4) then
+        print("division support " + a.value() + " " + b.value() + "\n");
+end;

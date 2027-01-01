@@ -136,6 +136,8 @@ begin
     return out;
 end;
 
+{ Candidate feasibility helper retained for callers needing a single
+  reachability probe. fdRegular now uses the shared two-pass filter. }
 function fdDFAPossible(vars : FDVars, initial : integer, finals : FDValue,
                        transitions : FDTransition, fixed : FDCell, base : integer)->boolean;
 var states : FDValue;
@@ -153,6 +155,56 @@ begin
     return false;
 end;
 
+{ One forward pass records prefix-reachable states at each position.
+  A backward pass follows only arcs into suffix-accepting states,
+  obtaining all supported symbols without probing each candidate. }
+class FDDFAFrame;
+var item : FDInt;
+    prefix : FDValue;
+    next : FDDFAFrame;
+end;
+
+function fdDFAPass(vars : FDVars, initial : integer, finals : FDValue,
+                   transitions : FDTransition, var changed : boolean)->boolean;
+var frames : FDDFAFrame;
+    states,suffix,previous,symbols,allowed,d : FDValue;
+    edge : FDTransition;
+begin
+    states := FDValue(initial,NIL);
+    while defined(vars) do begin
+        frames := FDDFAFrame(vars.item,states,frames);
+        states := fdDFAStep(states,fdActualDomain(vars.item,NIL,0),transitions);
+        if ~defined(states) then return false;
+        vars := vars.next;
+    end;
+    while defined(states) do begin
+        if fdContains(finals,states.number) then suffix := FDValue(states.number,suffix);
+        states := states.next;
+    end;
+    if ~defined(suffix) then return false;
+    while defined(frames) do begin
+        previous := NIL; allowed := NIL;
+        symbols := fdActualDomain(frames.item,NIL,0); edge := transitions;
+        while defined(edge) do begin
+            if fdContains(frames.prefix,edge.source) &
+               fdContains(symbols,edge.symbol) &
+               fdContains(suffix,edge.target) then begin
+                if ~fdContains(previous,edge.source) then previous := FDValue(edge.source,previous);
+                if ~fdContains(allowed,edge.symbol) then allowed := FDValue(edge.symbol,allowed);
+            end;
+            edge := edge.next;
+        end;
+        if ~defined(previous) then return false;
+        d := fdIntersect(frames.item.cell.domain,allowed,frames.item.offset);
+        if ~defined(d) then return false;
+        if ~cfunction Leda_object_equals(d,frames.item.cell.domain)->boolean then begin
+            frames.item.cell.domain <- d; changed := true;
+        end;
+        suffix := previous; frames := frames.next;
+    end;
+    return true;
+end;
+
 function fdDFAAccept(values : FDValue, initial : integer, finals : FDValue,
                      transitions : FDTransition)->boolean;
 var states : FDValue;
@@ -166,7 +218,7 @@ begin
     return fdContains(finals,states.number);
 end;
 
-{ Layered automaton reachability under each candidate gives exact
+{ Forward/backward automaton reachability gives exact
   supports for independent positions. Repeated cells require the
   full alias-aware support search. States and symbols are signed words. }
 function fdRegular(s : FDStore, vars : FDVars, initial : integer, finals : FDValue,
@@ -178,10 +230,7 @@ begin
         return fdGlobal(s,vars,NIL,function(values:FDValue)->boolean;
             begin return fdDFAAccept(values,initial,finals,transitions); end);
     s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdCandidatePass(vars,
-            function(fixed:FDCell,base:integer)->boolean;
-            begin return fdDFAPossible(vars,initial,finals,transitions,fixed,base); end,
-            changed); end,s.hooks);
+        begin return fdDFAPass(vars,initial,finals,transitions,changed); end,s.hooks);
     return fdPropagate(s);
 end;
 
