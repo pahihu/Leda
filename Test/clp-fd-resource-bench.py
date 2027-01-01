@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare propagation-only workloads; run from Test with lc or native-run.
 Timing includes frontend/compilation when the supplied command does."""
+import os
 import pathlib
 import subprocess
 import sys
@@ -18,10 +19,17 @@ cases = [
     ("wide flexible", 6, "wide_resource", 1200),
     ("energy sweep", 32, "energy", 32),
     ("energy sweep", 64, "energy", 64),
+    ("partial sweep", 32, "partial", 32),
+    ("partial sweep", 64, "partial", 64),
+    ("partial sweep", 128, "partial", 128),
+    ("partial sweep", 256, "partial", 256),
 ]
 for label, n, kind, expected in cases:
+    if os.environ.get("LEDA_BENCH_CASE", "") not in label:
+        continue
     src = header + ["var s : FDStore; vars,q : FDVars; x : FDInt;",
                     "    tasks : FDTask; resources : FDResourceTask; energy,t : FDEnergyTask;",
+                    "    fields,f : FDEnergyField; changed : boolean;",
                     "    i,total : integer;", "begin",
                     "    s := newFDStore();"]
     if kind == "dense":
@@ -34,6 +42,11 @@ for label, n, kind, expected in cases:
         # Distinct dates exercise the quadratic window sweep without
         # unary edge packing or per-value candidate propagation.
         src += [f"for i := 1 to {n} do energy := FDEnergyTask(i,i+20,3,1,energy);"]
+    elif kind == "partial":
+        # Distinct dates and a known feasible witness (start i). Isolate
+        # the new common sweep, not unary packing or candidate probes.
+        src += [f"for i := 1 to {n} do begin x := fdInt(s,i,i+20);",
+                "fields := FDEnergyField(FDEnergyTask(i,i+20,3,1,NIL),x,NIL,NIL,NIL,fields); end;"]
     else:
         horizon = 199 if kind in ("wide_schedule", "wide_resource") else 7
         src += [f"for i := 1 to {n} do begin x := fdInt(s,0,{horizon});",
@@ -45,6 +58,11 @@ for label, n, kind, expected in cases:
     if kind == "energy":
         src += ["if fdTimeTableEdgeBounds(energy,4) then begin total := 0; t := energy;",
                 "while defined(t) do begin if t.earliest+20 = t.latest then total := total+1; t := t.next; end;",
+                'print("domain values "+total+"\\n"); end;', "end;"]
+    elif kind == "partial":
+        src += ["changed := false; if fdEnergyLargePartial(fields,NIL,4,changed) then begin",
+                "total := 0; f := fields; while defined(f) do begin",
+                "if f.start.contains(f.range.earliest) then total := total+1; f := f.next; end;",
                 'print("domain values "+total+"\\n"); end;', "end;"]
     else:
         goal = "fdCumulative(s,tasks,4)" if kind in ("schedule", "wide_schedule") else "fdCircuit(s,vars)"

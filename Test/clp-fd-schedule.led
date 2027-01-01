@@ -690,8 +690,8 @@ begin
     return true;
 end;
 
-{ Additional energy cuts on a SMALL immutable common projection.
-  Keep the quadratic TTEF path for large task sets. Each window
+{ Additional energy cuts on an immutable common projection.
+  Each window
   reserves the minimum overlap at the two start extrema, then gives
   the residual budget back to the tested activity. All updates are
   to actual raw-cell domains, not to the snapshot. }
@@ -728,25 +728,17 @@ begin
     return fdDomainSubtract(d,fdDomainRange(first,last),offset);
 end;
 
-function fdEnergyPartialWindow(fields : FDEnergyField,capacity : FDInt,cap,low,high : integer,
-                               var changed : boolean)->boolean;
-var width,budget,remaining,own,overlap,allowance,limit,k,m,h,used : integer;
+{ Apply one window's residual budget using an immutable task
+  projection. The large sweep already integrated its reservations;
+  the small-window path obtains the same slack by direct summation. }
+function fdEnergyResidualWindow(fields : FDEnergyField,capacity : FDInt,low,high,budget,remaining : integer,
+                                var changed : boolean)->boolean;
+var width,own,overlap,allowance,limit,k,m,h,used : integer;
     f : FDEnergyField;
     t : FDEnergyTask;
     d : FDDomain;
 begin
-    if high <= low then return true;
-    width := high-low;
-    if width <= 0 then return true;
-    budget := fdCheckedMul(width,cap);
-    if ~defined(budget) then return true;
-    remaining := budget; f := fields; m := fdDomainMinWord(); h := m-1;
-    while defined(f) do begin
-        t := f.range;
-        own := fdCheckedMul(fdEnergyMinimum(t,low,high),t.demand);
-        if ~defined(own) | own > remaining then return false;
-        remaining := remaining-own; f := f.next;
-    end;
+    width := high-low; m := fdDomainMinWord(); h := m-1;
     if defined(capacity) then begin
         used := budget-remaining; k := used/width;
         if used-k*width > 0 then k := k+1;
@@ -754,40 +746,305 @@ begin
     end;
     f := fields;
     while defined(f) do begin
-        t := f.range; overlap := fdEnergyMinimum(t,low,high);
-        own := overlap*t.demand; allowance := (remaining+own)/t.demand;
-        if allowance < t.duration & allowance < width then begin
-            d := fdEnergyStartDomain(f.start.cell.domain,f.start.offset,t.duration,allowance,low,high);
-            if fdEnergyFieldDomain(f.start,d,changed) then begin end else return false;
-        end;
-        if defined(f.demand) & overlap > 0 then
-            if fdScheduleRestrictStart(f.demand,0,(remaining+own)/overlap,changed) then begin end else return false;
-        { If even the latest possible start has > allowance time
-          before the window's end, the task must finish before
-          max(start,low)+allowance. This yields necessary ceilings
-          on duration and explicit finish; a mathematical ceiling
-          above MAX is harmless and must not wrap. }
-        if allowance < width & t.latest < high-allowance then begin
-            if defined(f.duration) then begin
-                limit := allowance;
-                if t.earliest < low then begin
-                    k := low-t.earliest;
-                    if k < 0 then limit := NIL
-                    else limit := fdCheckedAdd(k,allowance);
-                end;
-                if defined(limit) then
-                    if fdScheduleRestrictStart(f.duration,0,limit,changed) then begin end else return false;
+        t := f.range;
+        { For fixed-resource fields, a residual budget sufficient for
+          any placement of the activity cannot produce a start cut. }
+        allowance := remaining/t.demand;
+        if defined(f.duration) | defined(f.demand) | defined(f.finish) |
+           (allowance < t.duration & allowance < width) then begin
+            overlap := fdEnergyMinimum(t,low,high);
+            own := overlap*t.demand; allowance := (remaining+own)/t.demand;
+            if allowance < t.duration & allowance < width then begin
+                d := fdEnergyStartDomain(f.start.cell.domain,f.start.offset,t.duration,allowance,low,high);
+                if fdEnergyFieldDomain(f.start,d,changed) then begin end else return false;
             end;
-            if defined(f.finish) then begin
-                k := low; if t.latest > k then k := t.latest;
-                limit := fdCheckedAdd(k,allowance);
-                if defined(limit) then
-                    if fdScheduleRestrictStart(f.finish,m,limit,changed) then begin end else return false;
+            if defined(f.demand) & overlap > 0 then
+                if fdScheduleRestrictStart(f.demand,0,(remaining+own)/overlap,changed) then begin end else return false;
+            { If even the latest possible start has > allowance time
+              before the window's end, the task must finish before
+              max(start,low)+allowance. This yields necessary ceilings
+              on duration and explicit finish; a mathematical ceiling
+              above MAX is harmless and must not wrap. }
+            if allowance < width & t.latest < high-allowance then begin
+                if defined(f.duration) then begin
+                    limit := allowance;
+                    if t.earliest < low then begin
+                        k := low-t.earliest;
+                        if k < 0 then limit := NIL
+                        else limit := fdCheckedAdd(k,allowance);
+                    end;
+                    if defined(limit) then
+                        if fdScheduleRestrictStart(f.duration,0,limit,changed) then begin end else return false;
+                end;
+                if defined(f.finish) then begin
+                    k := low; if t.latest > k then k := t.latest;
+                    limit := fdCheckedAdd(k,allowance);
+                    if defined(limit) then
+                        if fdScheduleRestrictStart(f.finish,m,limit,changed) then begin end else return false;
+                end;
             end;
         end;
         f := f.next;
     end;
     return true;
+end;
+
+function fdEnergyPartialWindow(fields : FDEnergyField,capacity : FDInt,cap,low,high : integer,
+                               var changed : boolean)->boolean;
+var width,budget,remaining,own,used,k : integer;
+    f : FDEnergyField;
+    t : FDEnergyTask;
+begin
+    if high <= low then return true;
+    width := high-low;
+    if width <= 0 then return true;
+    budget := fdCheckedMul(width,cap);
+    if ~defined(budget) then begin
+        { As in the ramp sweep, a capacity lower bound may still be
+          representable even when the maximum-capacity budget is not.
+          Do not use the overflowing residual for any other field. }
+        if ~defined(capacity) then return true;
+        used := 0; f := fields;
+        while defined(f) do begin
+            t := f.range; own := fdCheckedMul(fdEnergyMinimum(t,low,high),t.demand);
+            if ~defined(own) then return true;
+            used := fdCheckedAdd(used,own);
+            if ~defined(used) then return true;
+            f := f.next;
+        end;
+        k := used/width; if used-k*width > 0 then k := k+1;
+        return fdScheduleRestrictStart(capacity,k,fdDomainMinWord()-1,changed);
+    end;
+    remaining := budget; f := fields;
+    while defined(f) do begin
+        t := f.range;
+        own := fdCheckedMul(fdEnergyMinimum(t,low,high),t.demand);
+        if ~defined(own) | own > remaining then return false;
+        remaining := remaining-own; f := f.next;
+    end;
+    return fdEnergyResidualWindow(fields,capacity,low,high,budget,remaining,changed);
+end;
+
+{ For a fixed left boundary l, the minimum overlap over all starts
+  is max(0,min(min(duration,ect-l), high-max(l,lst))). Thus each
+  activity contributes a ramp of slope demand, starting at max(l,lst)
+  and saturating after min(duration,ect-l) time units. The sorted ramp
+  events integrate the EXACT sum of minimum overlaps in one sweep,
+  including the partial overlap of activities with no compulsory part.
+  Sorting takes O(n log n) per left boundary; there is no n-task scan
+  per window. }
+
+class FDEnergyEvent;
+var time : integer;
+    delta : integer;
+    next : FDEnergyEvent;
+end;
+
+{ Destructive merge on private scratch events, with bounded recursive
+  depth in the sort (the merge itself is iterative). }
+function fdEnergyEventMerge(a,b : FDEnergyEvent)->FDEnergyEvent;
+var head,tail,p : FDEnergyEvent;
+begin
+    while defined(a) & defined(b) do begin
+        if a.time <= b.time then begin p := a; a := a.next; end
+        else begin p := b; b := b.next; end;
+        if ~defined(head) then head := p else tail.next := p;
+        tail := p;
+    end;
+    p := a; if ~defined(p) then p := b;
+    if ~defined(head) then return p;
+    tail.next := p;
+    return head;
+end;
+
+function fdEnergyEventSort(p : FDEnergyEvent)->FDEnergyEvent;
+var slow,fast,q : FDEnergyEvent;
+begin
+    if ~defined(p) | ~defined(p.next) then return p;
+    slow := p; fast := p.next;
+    while defined(fast.next) & defined(fast.next.next) do begin
+        slow := slow.next; fast := fast.next.next;
+    end;
+    q := slow.next; slow.next := NIL;
+    return fdEnergyEventMerge(fdEnergyEventSort(p),fdEnergyEventSort(q));
+end;
+
+function fdEnergyAllEndpoints(tasks : FDEnergyTask)->FDValue;
+var events : FDEnergyEvent;
+    out : FDValue;
+begin
+    while defined(tasks) do begin
+        events := FDEnergyEvent(tasks.earliest,0,FDEnergyEvent(tasks.latest,0,
+                  FDEnergyEvent(tasks.earliest+tasks.duration,0,
+                  FDEnergyEvent(tasks.latest+tasks.duration,0,events))));
+        tasks := tasks.next;
+    end;
+    events := fdEnergyEventSort(events);
+    while defined(events) do begin
+        if ~defined(out) | out.number <> events.time then out := FDValue(events.time,out);
+        events := events.next;
+    end;
+    return fdReverse(out);
+end;
+
+function fdEnergyRampEvents(tasks : FDEnergyTask,low : integer)->FDEnergyEvent;
+var events : FDEnergyEvent;
+    ect,start,length : integer;
+begin
+    while defined(tasks) do begin
+        ect := tasks.earliest+tasks.duration;
+        if ect > low then begin
+            length := tasks.duration;
+            { Clip before subtracting: ect-low may otherwise exceed MAX. }
+            if low > tasks.earliest then length := ect-low;
+            start := tasks.latest; if low > start then start := low;
+            { start+length is <= latest completion, so representable. }
+            if length > 0 then
+                events := FDEnergyEvent(start,tasks.demand,
+                          FDEnergyEvent(start+length,-tasks.demand,events));
+        end;
+        tasks := tasks.next;
+    end;
+    return fdEnergyEventSort(events);
+end;
+
+class FDEnergyWindowChoice;
+var high : integer;
+    slack : integer;
+    density : integer;
+end;
+
+class FDEnergyRow;
+var tight : FDEnergyWindowChoice;
+    dense : FDEnergyWindowChoice;
+end;
+
+{ An overflow in a positive segment integral implies overload if the
+  full budget is representable. If only the budget overflows, retain
+  the capacity bound while the integrated energy still fits. Once
+  width or energy (with an overflowing budget) becomes unrepresentable,
+  skip the suffix. The caller checks that the sum of all task
+  demands fits before integrating slopes. The optional visitor is
+  used by the independent regression, not by propagation. }
+function fdEnergyRampRow(tasks : FDEnergyTask,points : FDValue,low,cap : integer,
+                         visit : function(integer,integer,integer,integer)->boolean)->FDEnergyRow;
+var events : FDEnergyEvent;
+    tight,dense : FDEnergyWindowChoice;
+    cursor,high,width,budget,load,energy,inc,slack,density : integer;
+begin
+    events := fdEnergyRampEvents(tasks,low);
+    cursor := low; load := 0; energy := 0;
+    while defined(points) & points.number <= low do points := points.next;
+    while defined(events) & events.time = low do begin
+        load := load+events.delta; events := events.next;
+    end;
+    while defined(points) | defined(events) do begin
+        if ~defined(events) then high := points.number
+        else if ~defined(points) | events.time < points.number then high := events.time
+        else high := points.number;
+        width := high-low;
+        if width <= 0 then return FDEnergyRow(tight,dense);
+        budget := fdCheckedMul(width,cap);
+        inc := fdCheckedMul(high-cursor,load);
+        if defined(inc) then energy := fdCheckedAdd(energy,inc) else energy := NIL;
+        if ~defined(energy) then begin
+            if defined(budget) then return NIL;
+            return FDEnergyRow(tight,dense);
+        end;
+        if defined(budget) then if energy > budget then return NIL;
+        if defined(visit) then if ~visit(low,high,energy,budget) then return NIL;
+        if energy > 0 then begin
+            slack := fdDomainMinWord()-1;
+            if defined(budget) then slack := budget-energy;
+            density := energy/width;
+            if energy-density*width > 0 then density := density+1;
+            { At most two windows per row: smallest absolute slack and
+              strongest integer capacity bound. Prefer a wider window on
+              ties, so a saturated energy block is not reduced to its
+              first saturated segment. }
+            if defined(budget) then
+                if ~defined(tight) | slack < tight.slack |
+                   (slack = tight.slack & high > tight.high) then
+                    tight := FDEnergyWindowChoice(high,slack,density);
+            if ~defined(dense) | density > dense.density |
+               (density = dense.density & (slack < dense.slack |
+                (slack = dense.slack & high > dense.high))) then
+                dense := FDEnergyWindowChoice(high,slack,density);
+        end;
+        cursor := high;
+        while defined(events) & events.time = high do begin
+            load := load+events.delta; events := events.next;
+        end;
+        if defined(points) then if points.number = high then points := points.next;
+    end;
+    return FDEnergyRow(tight,dense);
+end;
+
+function fdEnergySelectedWindow(fields : FDEnergyField,cap,low : integer,
+                                choice : FDEnergyWindowChoice,reflected : boolean,
+                                var changed : boolean)->boolean;
+var high,budget : integer;
+begin
+    high := choice.high;
+    budget := fdCheckedMul(high-low,cap);
+    if ~defined(budget) then return true;
+    { Reflection preserves width and every activity's overlap. The
+      integrated slack belongs to the immutable original fields too. }
+    if reflected then
+        return fdEnergyResidualWindow(fields,NIL,-1-high,-1-low,budget,choice.slack,changed);
+    return fdEnergyResidualWindow(fields,NIL,low,high,budget,choice.slack,changed);
+end;
+
+{ All rows check overloads and the strongest integer capacity bound
+  over their event/endpoint windows. Full start-hole, duration, demand
+  and finish cuts are applied only for the two selected windows in
+  each row, keeping the total task/window scans quadratic. Reflection
+  gives the corresponding fixed-right balance windows and selection.
+  The cost per direction is O(n^2 log n) for the event sweeps and
+  O(n^2) task visits for field projection (plus compressed-domain work).
+  No horizon-dependent or all-windows-by-all-activities scan is used. }
+function fdEnergyLargeSweep(fields : FDEnergyField,tasks : FDEnergyTask,capacity : FDInt,cap : integer,
+                            reflected : boolean,var changed : boolean)->boolean;
+var points,p : FDValue;
+    row : FDEnergyRow;
+    required : integer;
+begin
+    points := fdEnergyAllEndpoints(tasks); p := points; required := 0;
+    while defined(p) do begin
+        row := fdEnergyRampRow(tasks,points,p.number,cap,NIL);
+        if ~defined(row) then return false;
+        if defined(row.tight) then
+            if fdEnergySelectedWindow(fields,cap,p.number,row.tight,reflected,changed) then begin end else return false;
+        if defined(row.dense) then begin
+            if row.dense.density > required then required := row.dense.density;
+            if ~defined(row.tight) | row.dense.high <> row.tight.high then
+                if fdEnergySelectedWindow(fields,cap,p.number,row.dense,reflected,changed) then begin end else return false;
+        end;
+        p := p.next;
+    end;
+    if defined(capacity) then return fdScheduleRestrictStart(capacity,required,fdDomainMinWord()-1,changed);
+    return true;
+end;
+
+function fdEnergyLargePartial(fields : FDEnergyField,capacity : FDInt,cap : integer,
+                              var changed : boolean)->boolean;
+var f : FDEnergyField;
+    t,tasks,reverse : FDEnergyTask;
+    load : integer;
+begin
+    f := fields; load := 0;
+    while defined(f) do begin
+        t := f.range; load := fdCheckedAdd(load,t.demand);
+        { Without a representable aggregate slope the new ramp sweep
+          is skipped; the original timetable/TTEF checks remain. }
+        if ~defined(load) then return true;
+        tasks := FDEnergyTask(t.earliest,t.latest,t.duration,t.demand,tasks);
+        reverse := FDEnergyTask(-1-(t.latest+t.duration),-1-(t.earliest+t.duration),
+                                t.duration,t.demand,reverse);
+        f := f.next;
+    end;
+    return fdEnergyLargeSweep(fields,tasks,capacity,cap,false,changed) &
+           fdEnergyLargeSweep(fields,reverse,capacity,cap,true,changed);
 end;
 
 { Include all four endpoints even for activities WITHOUT a compulsory
@@ -808,7 +1065,6 @@ begin
     if defined(capacity) then if capacity.size() > 1 then live := true;
     while defined(f) do begin
         count := count+1;
-        if count >= 16 then return true;
         if f.start.size() > 1 then live := true;
         if defined(f.duration) then if f.duration.size() > 1 then live := true;
         if defined(f.demand) then if f.demand.size() > 1 then live := true;
@@ -816,6 +1072,7 @@ begin
         f := f.next;
     end;
     if ~live | count < 2 then return true;
+    if count >= 16 then return fdEnergyLargePartial(fields,capacity,cap,changed);
     f := fields;
     while defined(f) do begin
         t := f.range;

@@ -97,6 +97,8 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-fd-seqprojection.ref clp-fd-seqprojection.log
 	@$(LC) --clp -s 18000 -m 100000 clp-fd-partial-energy-test.led > clp-fd-partial-energy.log
 	@diff --ignore-space-change clp-fd-partial-energy.ref clp-fd-partial-energy.log
+	@$(LC) --clp -s 18000 -m 100000 clp-fd-large-energy-test.led > clp-fd-large-energy.log
+	@diff --ignore-space-change clp-fd-large-energy.ref clp-fd-large-energy.log
 	@$(LC) --clp -s 16000 -m 100000 clp-fd-schedule-interval-test.led > clp-fd-schedule-interval.log
 	@diff --ignore-space-change clp-fd-schedule-interval.ref clp-fd-schedule-interval.log
 	@$(LC) --clp -s 2000 -m 10000 clp-fd-queue.led > clp-fd-queue.log
@@ -270,6 +272,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-partial-energy-stress.log > clp-fd-partial-energy-stress-result.log
 	@grep -Ev '^$$' clp-fd-partial-energy.ref > clp-fd-partial-energy-stress-expected.log
 	@diff --ignore-space-change clp-fd-partial-energy-stress-expected.log clp-fd-partial-energy-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 18000 -m 100000 clp-fd-large-energy-test.led > clp-fd-large-energy-stress.log
+	@grep -q '^finished gc$$' clp-fd-large-energy-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-large-energy-stress.log > clp-fd-large-energy-stress-result.log
+	@grep -Ev '^$$' clp-fd-large-energy.ref > clp-fd-large-energy-stress-expected.log
+	@diff --ignore-space-change clp-fd-large-energy-stress-expected.log clp-fd-large-energy-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 16000 -m 100000 clp-fd-schedule-interval-test.led > clp-fd-schedule-interval-stress.log
 	@grep -q '^finished gc$$' clp-fd-schedule-interval-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-schedule-interval-stress.log > clp-fd-schedule-interval-stress-result.log
@@ -555,6 +562,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-partial-energy-stress.log > clp-fd-partial-energy-stress-result.log
 	@grep -Ev '^$$' clp-fd-partial-energy.ref > clp-fd-partial-energy-stress-expected.log
 	@diff --ignore-space-change clp-fd-partial-energy-stress-expected.log clp-fd-partial-energy-stress-result.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -s 18000 -m 100000 clp-fd-large-energy-test.led > clp-fd-large-energy-stress.log
+	@grep -q '^finished gc$$' clp-fd-large-energy-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-large-energy-stress.log > clp-fd-large-energy-stress-result.log
+	@grep -Ev '^$$' clp-fd-large-energy.ref > clp-fd-large-energy-stress-expected.log
+	@diff --ignore-space-change clp-fd-large-energy-stress-expected.log clp-fd-large-energy-stress-result.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -s 16000 -m 100000 clp-fd-schedule-interval-test.led > clp-fd-schedule-interval-stress.log
 	@grep -q '^finished gc$$' clp-fd-schedule-interval-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-schedule-interval-stress.log > clp-fd-schedule-interval-stress-result.log
@@ -817,3 +829,5 @@ TOCLEAN += clp-fd-sequence-search.log clp-fd-sequence-search-stress.log clp-fd-s
 TOCLEAN += clp-fd-partial-energy.log clp-fd-partial-energy-stress.log clp-fd-partial-energy-stress-result.log clp-fd-partial-energy-stress-expected.log
 
 TOCLEAN += clp-fd-seqprojection.log clp-fd-seqprojection-stress.log clp-fd-seqprojection-stress-result.log clp-fd-seqprojection-stress-expected.log
+
+TOCLEAN += clp-fd-large-energy.log clp-fd-large-energy-stress.log clp-fd-large-energy-stress-result.log clp-fd-large-energy-stress-expected.log

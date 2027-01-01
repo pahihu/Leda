@@ -1,0 +1,17 @@
+parse ok, starting execution
+large partial overload
+large energetic hole 1999999991
+large hole witness 9
+large hole rollback
+large capacity 999999999
+large capacity witness 2
+large capacity rollback
+large residual fields 1 1 3
+large residual rollback
+large balance windows 7 6 8
+large reflected balance 7 6 8
+overflow-safe ramp density 2
+representable prefix overload
+overflow-safe direct capacity 3
+
+execution ended normally

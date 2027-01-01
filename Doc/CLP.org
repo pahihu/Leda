@@ -1923,7 +1923,7 @@ demand domains. The interval scheduling search regression now uses a
 billion-value start horizon. Both are run under GC stress on the
 interpreter and generated-C backend. There is no change to posting or
 search APIs. Additional common partial-overlap energetic filtering is described
-below. Large sets still use the timetable/TTEF relaxation.
+below, including the scalable large-set sweep.
 
 The optional =clp-fd-schedule-scale.py= benchmark also exercises the
 fixed-start and resource-duration models at 1,000 and 1,000,000,000
@@ -2115,8 +2115,8 @@ inside the activity's feasible execution envelope. These windows
 capture changes of the minimum overlap between the earliest/latest
 placements and can expose cuts missed by endpoint-only sweeps. This is
 a bounded family, not a complete energetic separation algorithm. Larger
-activity sets retain the existing quadratic directional TTEF and
-timetable paths; their complexity is not changed.
+activity sets retain the existing directional TTEF and timetable paths
+and add the shared partial-overlap sweep described below.
 
 For a window of width w, subtract the other activities' reservations
 from its capacity budget. Let a be the resulting residual budget divided
@@ -2136,8 +2136,9 @@ precedes =right-a= and a is less than w, the activity must finish by
 =max(start,left)+a=. This yields a duration ceiling
 =max(0,left-est)+a= and an explicit finish ceiling
 =max(left,lst)+a=. Intermediate lengths and time ceilings are checked
-for signed overflow. Unrepresentable window widths or budgets are
-skipped as before. No positive-energy cut is made for a possibly
+for signed overflow. Unrepresentable window widths are skipped; when
+only the budget overflows, a representable reserved energy still gives
+a capacity lower bound, but not residual field cuts. No positive-energy cut is made for a possibly
 absent or zero-minimum-resource activity. Shared raw fields receive
 all necessary cuts through the same trailed domain; exact singleton
 validation and the existing small-domain support checks remain in use.
@@ -2230,3 +2231,70 @@ Run =LEDA_BENCH_CASE='sequence interval' python3 clp-fd-schedule-scale.py
 ../platforms/linux/opt/lc= from =Test=; each case verifies the projected
 domain size and a known feasible assignment. Select the 1k cases
 individually for comparison with the previous point-filter implementation.
+
+
+** Scalable partial-overlap energetic sweep
+
+For at least 16 mandatory positive-resource activities, the common
+partial-overlap pass no longer skips the additional projection or
+reserves every task afresh on every window. Fix a left boundary l.
+For any right boundary h, a task's minimum overlap is
+=max(0,min(duration,ect-l,h-max(l,lst)))=. Its minimum energy therefore
+forms a ramp of slope demand beginning at =max(l,lst)=, saturating
+after =min(duration,ect-l)= positive time units. The start and end
+events are sorted by a private linked-list merge sort; a single sweep
+integrates their combined slopes and processes all four activity
+endpoints and the interior balance events. Between successive events
+the reserved energy is linear, so checking overload and integer
+capacity density at the boundaries suffices for that fixed left
+endpoint. Reflect times using =-1-x= for the fixed-right sweep.
+
+Every visited window with representable budget is checked for
+overload, and every window with representable energy and width
+contributes a capacity lower bound. Full field projection uses at
+most two windows per row: smallest absolute slack and strongest
+rounded-up energy density, with smaller slack as the secondary
+density criterion. Ties prefer the wider window. This bounded
+selection retains the large-set start-hole, duration, demand and
+explicit-finish rules without an all-windows-by-all-activities scan.
+The residual rules reuse the integrated slack of the selected window,
+not another scan of the reservations. Their own-activity contribution
+is computed from the same immutable snapshot, including in reflected
+windows. Apply the strongest capacity lower bound once per direction.
+All changed raw domains are still trailed.
+
+For n activities there are O(n) distinct left endpoints; each row
+constructs O(n) events, sorts them in O(n log n), and merges them
+with the endpoint stream in linear time. The two directions therefore
+cost O(n^2 log n) for overload and capacity bounds, O(n^2) task
+visits for residual projections (plus compressed-domain intersections),
+and O(n) live scratch per row. These bounds describe the additional
+common pass, not the complete cumulative propagator: pre-existing
+unary edge checks, TTEF fallback and small-domain candidate checks
+retain their original complexity. Residual cuts are selective, not
+exhaustive over all large-set windows. The separate small-set
+projection and TTEF directional sweeps remain in use.
+
+If the total slope (sum of demands) is not representable, conservatively
+skip the new large sweep and retain the original timetable/TTEF
+checks. If a positive segment integral overflows while its budget is
+representable, report overload. If only the maximum-capacity budget
+overflows, continue deriving capacity bounds while energy and width
+remain representable; no residual cut uses an overflowing budget.
+Stop a row when its width or both its energy and budget cannot be
+represented, since these quantities cannot decrease for later right
+boundaries. The small direct window pass likewise computes a capacity
+bound when the reserved energy fits but the budget does not.
+
+=clp-fd-large-energy-test.led= checks large partial-only overload,
+a billion-scale interior start hole, variable capacity, residual
+field cuts, reflection, rollback and signed/overflow cases. Run
+=python3 clp-fd-large-energy-check.py ../platforms/linux/opt/lc=
+from =Test= to compare the event integral, directional row selections
+and full selected-window projection against scalar overlap sums for
+32 models of 16--40 activities. The oracle also checks known feasible
+witnesses and conflicts. The focused regression runs under both
+interpreter and generated-C GC stress. The isolated 32, 64, 128 and
+256 activity benchmark is available with
+=LEDA_BENCH_CASE='partial sweep' python3 clp-fd-resource-bench.py
+../platforms/linux/opt/lc=; it verifies a known witness at each scale.

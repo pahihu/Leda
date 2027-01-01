@@ -1,0 +1,120 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+
+var s : FDStore;
+    a,b,c,d,q,e,p,cap,z,one,fixed : FDInt;
+    tasks : FDTask;
+    jobs : FDResourceTask;
+    fields : FDEnergyField;
+    energy : FDEnergyTask;
+    row : FDEnergyRow;
+    old : FDDomain;
+    i,m,h : integer;
+    changed : boolean;
+begin
+    { Partial-overlap overload with no compulsory part in the core.
+      Nine fixed activities outside the core exercise the large path. }
+    energy := FDEnergyTask(0,3,3,4,FDEnergyTask(3,7,2,1,FDEnergyTask(2,8,5,1,
+              FDEnergyTask(2,5,3,4,FDEnergyTask(3,8,4,3,FDEnergyTask(6,11,3,1,
+              FDEnergyTask(5,7,2,4,NIL)))))));
+    for i := 1 to 9 do energy := FDEnergyTask(20+i*2,20+i*2,1,1,energy);
+    if ~defined(fdEnergyRampRow(energy,fdEnergyAllEndpoints(energy),0,4,NIL)) then
+        print("large partial overload\n");
+
+    { Two activities fill the window without any compulsory part.
+      The third has a billion-scale shifted start domain. Other
+      fixed activities do not interact, but force the large path. }
+    s := newFDStore(); a := fdInt(s,-1000000000,1000000000);
+    b := fdInt(s,0,5); c := fdInt(s,0,5); old := a.cell.domain;
+    tasks := FDTask(a+1,1,2,FDTask(b,5,2,FDTask(c,5,2,NIL)));
+    for i := 1 to 13 do tasks := FDTask(fdInt(s,1000000100+i*2,1000000100+i*2),1,1,tasks);
+    for fdCumulative(s,tasks,2) do begin
+        if a.contains(-2) & a.contains(9) & ~a.contains(-1) & ~a.contains(8) then
+            print("large energetic hole "+a.size()+"\n");
+        for fdBind(a,9) do print("large hole witness "+a.value()+"\n");
+    end;
+    if a.cell.domain == old then print("large hole rollback\n");
+
+    { Capacity bound even when width*maximum capacity overflows on
+      a 32-bit host. The energy integral itself still fits. }
+    s := newFDStore(); cap := fdInt(s,0,1000000000); d := fdInt(s,5,5); one := fdInt(s,1,1);
+    a := fdInt(s,0,5); b := fdInt(s,0,5); c := fdInt(s,0,5);
+    jobs := FDResourceTask(a,d,one,NIL,NIL,FDResourceTask(b,d,one,NIL,NIL,
+              FDResourceTask(c,d,one,NIL,NIL,NIL)));
+    for i := 1 to 13 do jobs := FDResourceTask(fdInt(s,20+i*2,20+i*2),one,one,NIL,NIL,jobs);
+    old := cap.cell.domain;
+    for fdCumulativeResource(s,jobs,cap) do begin
+        if cap.contains(2) & ~cap.contains(1) then print("large capacity "+cap.size()+"\n");
+        for fdBind(cap,2) do print("large capacity witness "+cap.value()+"\n");
+    end;
+    if cap.cell.domain == old then print("large capacity rollback\n");
+
+    { Residual duration/demand/finish ceilings on selected windows.
+      This direct common projection has a known 1-unit residual in
+      [0,10), while the fixed padding occupies disjoint windows. }
+    s := newFDStore(); a := fdInt(s,0,2); d := fdInt(s,1,1000000000);
+    q := fdInt(s,1,1000000000); e := fdInt(s,1,1000000000);
+    b := fdInt(s,0,5); c := fdInt(s,0,6);
+    fields := FDEnergyField(FDEnergyTask(0,2,1,1,NIL),a,d,q,e,
+              FDEnergyField(FDEnergyTask(0,5,5,1,NIL),b,NIL,NIL,NIL,
+              FDEnergyField(FDEnergyTask(0,6,4,1,NIL),c,NIL,NIL,NIL,NIL)));
+    for i := 1 to 13 do begin
+        fixed := fdInt(s,20+i*2,20+i*2);
+        fields := FDEnergyField(FDEnergyTask(20+i*2,20+i*2,1,1,NIL),fixed,NIL,NIL,NIL,fields);
+    end;
+    changed := false;
+    for fdEnergyPartial(fields,NIL,1,changed) do
+        if changed & d.size() = 1 & q.size() = 1 then
+            print("large residual fields "+d.value()+" "+q.value()+" "+e.size()+"\n");
+    if d.size() = 1000000000 & e.size() = 1000000000 then print("large residual rollback\n");
+
+    { Fixed-right balance windows: the core previously lost these
+      cuts at the 16-activity threshold. }
+    s := newFDStore(); a := fdInt(s,6,12); b := fdInt(s,-1,7); c := fdInt(s,-4,3);
+    fields := FDEnergyField(FDEnergyTask(6,12,2,1,NIL),a,NIL,NIL,NIL,
+              FDEnergyField(FDEnergyTask(-1,7,4,1,NIL),b,NIL,NIL,NIL,
+              FDEnergyField(FDEnergyTask(-4,3,7,1,NIL),c,NIL,NIL,NIL,NIL)));
+    for i := 1 to 13 do begin
+        fixed := fdInt(s,20+i*2,20+i*2);
+        fields := FDEnergyField(FDEnergyTask(20+i*2,20+i*2,1,1,NIL),fixed,NIL,NIL,NIL,fields);
+    end;
+    changed := false;
+    if fdEnergyPartial(fields,NIL,1,changed) then
+        print("large balance windows "+a.size()+" "+b.size()+" "+c.size()+"\n");
+
+    { Reflection of the same snapshot preserves the selected cut. }
+    s := newFDStore(); a := fdInt(s,-15,-9); b := fdInt(s,-12,-4); c := fdInt(s,-11,-4);
+    fields := FDEnergyField(FDEnergyTask(-15,-9,2,1,NIL),a,NIL,NIL,NIL,
+              FDEnergyField(FDEnergyTask(-12,-4,4,1,NIL),b,NIL,NIL,NIL,
+              FDEnergyField(FDEnergyTask(-11,-4,7,1,NIL),c,NIL,NIL,NIL,NIL)));
+    for i := 1 to 13 do begin
+        fixed := fdInt(s,-22-i*2,-22-i*2);
+        fields := FDEnergyField(FDEnergyTask(-22-i*2,-22-i*2,1,1,NIL),fixed,NIL,NIL,NIL,fields);
+    end;
+    changed := false;
+    if fdEnergyPartial(fields,NIL,1,changed) then
+        print("large reflected balance "+a.size()+" "+b.size()+" "+c.size()+"\n");
+
+    { Representable prefix windows near MIN despite an unrepresentable
+      complete horizon/budget. Capacity bound does not require the
+      capacity-times-width product to fit. }
+    m := fdDomainMinWord(); h := m-1;
+    energy := FDEnergyTask(m,m,3,2,FDEnergyTask(h-2,h-2,1,1,NIL));
+    row := fdEnergyRampRow(energy,fdEnergyAllEndpoints(energy),m,h,NIL);
+    if defined(row) then if defined(row.dense) then
+        print("overflow-safe ramp density "+row.dense.density+"\n");
+    row := fdEnergyRampRow(energy,fdEnergyAllEndpoints(energy),m,1,NIL);
+    if ~defined(row) then print("representable prefix overload\n");
+
+    { The small direct window path uses the same overflow-safe
+      capacity calculation, without a representable maximum budget. }
+    s := newFDStore(); cap := fdInt(s,0,h); z := fdInt(s,0,0);
+    fields := FDEnergyField(FDEnergyTask(0,0,3,2,NIL),z,NIL,NIL,NIL,
+              FDEnergyField(FDEnergyTask(0,0,3,1,NIL),z,NIL,NIL,NIL,NIL));
+    changed := false;
+    if fdEnergyPartialWindow(fields,cap,h,0,3,changed) then
+        print("overflow-safe direct capacity "+cap.cell.domain.low+"\n");
+end;
