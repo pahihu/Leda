@@ -12,6 +12,16 @@ dynamic heap. Its output is compared with `amd64.ref` (32-bit) or `amd64-64.ref`
 chapter reference is `ref` on 32-bit or `ref64` on 64-bit; the latter reflects double precision
 formatting.
 
+## Standard collections
+
+`std-collections.led` tests array bounds and traversal, linked list operations,
+hash collision and growth behavior, ordered tree traversal/deletion, composed
+structures and retained data. It runs in both dialects and both backends;
+`std-collections-characters.led` additionally checks CLEDA character arrays.
+The [standard collections reference](../Doc/STD.md) describes the API.
+After building, `make -C Test std-collections` runs the focused interpreter
+suite; `make -C Test std-collections-gc` checks forced collection.
+
 ## Picat-derived CLEDA examples
 
 See [Picat/README.md](Picat/README.md) for a chapter-by-chapter port inventory,

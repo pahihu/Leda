@@ -247,3 +247,9 @@ check 'assignment types are not conformable' 'type A:=class shared m:method:(T)(
 check 'assignment types are not conformable' 'type A:=class:(X) shared m:method:(T)(T)->T; end; method A.m:(T)(x:T)->T; begin return x; end; var a:A:(integer); f:function(A:(string),integer)->integer; begin f:=a.m:(integer); end;' '--clp' "$@"
 check 'Arguments do not match function declaration' 'type A:=class shared m:method()->integer; end; method A.m()->integer; begin return 1; end; var a:A; f:function(A)->integer; begin f:=a.m; print(f()); end;' '--clp' "$@"
 check 'Arguments do not match function declaration' 'type A:=class shared m:method()->integer; end; method A.m()->integer; begin return 1; end; var a:A; f:function(A)->integer; begin f:=a.m; print(f(1)); end;' '--clp' "$@"
+
+# Legacy generic callbacks must be checked after actual type substitution.
+check 'Arguments do not match function declaration' 'var a:array[integer]; begin a:=newArray[integer](1,1); a.onEach(function(x:string); begin ; end); end;' '--clp' "$@"
+check 'Arguments do not match function declaration' 'class A; end; class B of A; end; var l:StdList[A]; begin l:=newStdList[A](); l.onEach(function(x:B); begin ; end); end;' '--clp' "$@"
+check 'Arguments do not match function declaration' 'var h:StdHashTable[string,integer]; begin h:=newStdHashTable[string,integer](1,stdHashInteger); end;' '--clp' "$@"
+check 'Arguments do not match function declaration' 'var a:array[integer]; begin a:=newArray[integer](1,1); a.onEach(function(var x:integer); begin ; end); end;' '--clp' "$@"

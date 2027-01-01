@@ -160,6 +160,7 @@ char* specialFunctionNames[] =
     "Leda_character_asInteger",// 33
     "Leda_character_asString", // 34
     "Leda_character_step",     // 35
+    "Leda_string_hash",        // 36
     0
 };
 
@@ -889,6 +890,19 @@ static struct ledaValue* evaluateSpecial
                 undefCheck(2, b, "character step");
                 result = newCharacterConstant(cls,
                     (LedaInt)((value + (LedaUInt)integerValue(b)) & 255));
+            }
+            break;
+
+        case stringHash:
+            a = EVAL_ARG();
+            undefCheck(1, a, "string hash");
+            {
+                /* Hash bytes, not object identity. Unsigned arithmetic
+                   has well-defined native-word wraparound. */
+                const unsigned char* p = (const unsigned char*)stringText(a);
+                LedaUInt hash = 0;
+                while (*p) hash = hash * 31 + *p++;
+                result = newIntegerConstant(wrappedInteger(hash));
             }
             break;
 

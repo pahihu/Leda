@@ -1,0 +1,5 @@
+parse ok, starting execution
+PASS character symbol table
+PASS unsigned byte hash
+
+execution ended normally

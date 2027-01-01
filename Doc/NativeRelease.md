@@ -194,7 +194,7 @@ Boehm. Nonmoving collection does not make an escaping C-stack activation valid a
 Existing escape analysis and stack-frame size bounds remain necessary.
 
 `-m` specifies words per semispace for copying, but only a minimum initial heap reservation for
-Boehm, which can expand its heap. The static Leda arena keeps its original size limit. Boehm's
+Boehm, which can expand its heap. The static Leda arena remains fixed-size (1600 slots by default; set with `-s`). Boehm's
 free-byte estimate controls opportunistic numeric sidecars; it is not a guarantee of allocation
 without collection. Thus equal `-m` values do not impose equal memory limits. `LEDA_GC_STRESS=1`
 forces a collection every 32 managed allocations in Boehm for testing (not for performance

@@ -325,7 +325,8 @@ struct expressionRecord* generateForRelation
 
 /* Shared primitive numbers, appended to preserve the existing C ABI. */
 enum { fixedArrayAllocate = 31, fixedArrayReference = 32,
-       characterAsInteger = 33, characterAsString = 34, characterStep = 35 };
+       characterAsInteger = 33, characterAsString = 34, characterStep = 35,
+       stringHash = 36 };
 struct expressionRecord* generateFixedArrayReference(struct expressionRecord*,
                                                       struct expressionRecord*);
 struct expressionRecord* generateArrayLiteral

@@ -1,0 +1,22 @@
+include "std.led";
+{ Symbol table with lists of character arrays, using CLEDA literals. }
+var names:StdHashTable[string,StdList[array[character]]];
+    spelling:StdList[array[character]];
+    chars:array[character];
+    text:string;
+begin
+    names:=newStdHashTable[string,StdList[array[character]]](1,stdHashString);
+    spelling:=newStdList[array[character]]();
+    chars:=newArray[character](1,2); chars.atPut(1,'a'); chars.atPut(2,'b');
+    spelling.append(chars);
+    chars:=newArray[character](1,1); chars.atPut(1,'c'); spelling.append(chars);
+    names.atPut("name",spelling); names.atPut("alias",spelling);
+    text:="";
+    names.at("name").onEach(function(w:array[character]);
+        begin w.onEach(function(c:character); begin text:=text+c; end); end);
+    if text="abc" & names.at("alias").size()=2 then print("PASS character symbol table\n")
+    else print("FAIL character symbol table\n");
+    if stdHashString("\377")=255 & stdHashString("\xFFa")=8002
+        then print("PASS unsigned byte hash\n")
+    else print("FAIL unsigned byte hash\n");
+end;

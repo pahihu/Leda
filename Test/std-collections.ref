@@ -1,0 +1,29 @@
+parse ok, starting execution
+PASS singleton array
+PASS array bounds
+PASS array traversal
+PASS contravariant callback
+PASS empty list
+PASS list order and NIL
+PASS list drain
+PASS list reuse
+PASS empty hash table
+PASS hash collisions and growth
+PASS hash replacement and NIL
+PASS hash miss
+PASS hash deletion and traversal
+PASS hash reuse
+PASS signed integer hashes
+PASS string keys
+PASS string hash growth
+PASS empty tree
+PASS tree replacement and NIL
+PASS tree deletion and order
+PASS tree drain
+PASS degenerate tree
+PASS degenerate tree drain
+PASS custom key equality and ordering
+PASS compound symbol table
+PASS live data after allocations
+
+execution ended normally

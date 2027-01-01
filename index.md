@@ -163,6 +163,11 @@ against the Boehm runtime archive must also link libgc. See [Native C performanc
 notes](Doc/NativeRelease.md) for dependencies, linker overrides, memory-size semantics and
 benchmarks.
 
+## Standard collections
+
+See the [standard collections reference](Doc/STD.md) for arrays, singly linked lists,
+hash tables and binary search trees in `std.led` (both dialects).
+
 ## Constraint logic programming (CLEDA)
 
 The opt-in `--clp` dialect supports Boolean predicates, reversible assignments and user-defined

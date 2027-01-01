@@ -1,0 +1,146 @@
+include "std.led";
+
+function check(ok:boolean, name:string);
+begin
+    if ok then print("PASS "+name+"\n")
+    else print("FAIL "+name+"\n");
+end;
+
+function collision(key:integer)->integer;
+begin return -1; end;
+
+class CollectionKey of ordered[CollectionKey];
+var id:integer;
+    function equals(other:CollectionKey)->boolean;
+    begin return id=other.id; end;
+    function less(other:CollectionKey)->boolean;
+    begin return id<other.id; end;
+end;
+
+function keyHash(key:CollectionKey)->integer;
+begin return key.id; end;
+
+
+var a, b : array[integer];
+    list : StdList[integer];
+    h, numbers : StdHashTable[integer,string];
+    names : StdHashTable[string,integer];
+    tree : StdBinaryTree[integer,string];
+    customHash : StdHashTable[CollectionKey,string];
+    customTree : StdBinaryTree[CollectionKey,string];
+    symbolTable : StdHashTable[string,StdList[array[string]]];
+    spellings : StdList[array[string]];
+    chars : array[string];
+    i,n,sum : integer;
+    value, order : string;
+    ok : boolean;
+begin
+    a := newArray[integer](-3,-3);
+    check(defined(a) & a.size()=1 & ~defined(a.at(-3)), "singleton array");
+    a.atPut(-3,10); a.atPut(-2,99);
+    check(a.at(-3)=10 & ~defined(a.at(-2)) & ~defined(newArray[integer](4,3)), "array bounds");
+    b := newArray[integer](-2,1); b.atPut(-2,1); b.atPut(0,3); b.atPut(1,4);
+    order := "";
+    b.onEach(function(v:integer);
+        begin if defined(v) then order:=order+v else order:=order+"N"; end);
+    check(order="1N34", "array traversal");
+    n:=0; a.onEach(function(v:object); begin if defined(v) then n:=n+1; end);
+    check(n=1,"contravariant callback");
+
+    list:=newStdList[integer](); n:=99;
+    check(list.size()=0 & ~list.removeFirst(n) & n=99, "empty list");
+    list.append(2); list.prepend(1); list.append(NIL); list.append(4);
+    order:="";
+    list.onEach(function(v:integer);
+        begin if defined(v) then order:=order+v else order:=order+"N"; end);
+    check(list.size()=4 & order="12N4", "list order and NIL");
+    ok:=list.removeFirst(n) & n=1 & list.removeFirst(n) & n=2
+        & list.removeFirst(n) & ~defined(n) & list.removeFirst(n) & n=4;
+    check(ok & list.size()=0 & ~list.removeFirst(n) & n=4, "list drain");
+    list.append(9); list.prepend(8);
+    check(list.removeFirst(n) & n=8 & list.removeFirst(n) & n=9 & list.size()=0,
+        "list reuse");
+
+    h:=newStdHashTable[integer,string](1,collision);
+    check(h.size()=0 & ~defined(h.at(1)) & ~defined(newStdHashTable[integer,string](0,collision)),
+        "empty hash table");
+    for i:=-10 to 30 do h.atPut(i,"value"+i);
+    ok:=h.size()=41;
+    for i:=-10 to 30 do if h.at(i)<>"value"+i then ok:=false;
+    check(ok, "hash collisions and growth");
+    h.atPut(0,"updated"); h.atPut(-10,NIL);
+    check(h.size()=41 & h.at(0)="updated" & h.find(-10,value) & ~defined(value),
+        "hash replacement and NIL");
+    value:="unchanged";
+    check(~h.find(100,value) & value="unchanged", "hash miss");
+    ok:=h.removeKey(-10) & h.removeKey(15) & h.removeKey(30) & ~h.removeKey(30);
+    sum:=0; n:=0;
+    h.onEach(function(k:integer,v:string); begin sum:=sum+k; n:=n+1; end);
+    check(ok & n=38 & h.size()=38 & sum=375 & ~defined(h.at(15)), "hash deletion and traversal");
+    for i:=-10 to 30 do if h.removeKey(i) then begin end;
+    h.atPut(-1,"again");
+    check(h.size()=1 & h.at(-1)="again", "hash reuse");
+    numbers:=newStdHashTable[integer,string](3,stdHashInteger);
+    numbers.atPut(-123,"negative"); numbers.atPut(0,"zero"); numbers.atPut(123,"positive");
+    check(numbers.at(-123)="negative" & numbers.at(0)="zero" & numbers.at(123)="positive",
+        "signed integer hashes");
+
+    names:=newStdHashTable[string,integer](3,stdHashString);
+    names.atPut("ab",3); names.atPut("a"+"b",5); names.atPut("",9);
+    check(names.size()=2 & names.at("ab")=5 & names.at("")=9
+        & stdHashString("ab")=3105 & stdHashString("")=0, "string keys");
+    for i:=1 to 100 do names.atPut("name"+i,i);
+    ok:=true; for i:=1 to 100 do if names.at("name"+i)<>i then ok:=false;
+    check(ok & names.size()=102, "string hash growth");
+
+    tree:=newStdBinaryTree[integer,string](); value:="unchanged";
+    check(tree.size()=0 & ~tree.find(1,value) & value="unchanged" & ~tree.removeKey(1),
+        "empty tree");
+    tree.atPut(8,"8"); tree.atPut(4,"4"); tree.atPut(12,"12");
+    tree.atPut(2,"2"); tree.atPut(6,"6"); tree.atPut(10,"10");
+    tree.atPut(14,"14"); tree.atPut(11,"11"); tree.atPut(13,"13");
+    tree.atPut(6,NIL);
+    check(tree.size()=9 & tree.find(6,value) & ~defined(value), "tree replacement and NIL");
+    ok:=tree.removeKey(8) & tree.removeKey(2) & tree.removeKey(14) & ~tree.removeKey(99);
+    order:="";
+    tree.onEach(function(k:integer,v:string); begin order:=order+k+" "; end);
+    check(ok & tree.size()=6 & order="4 6 10 11 12 13 "
+        & tree.at(11)="11" & ~defined(tree.at(8)), "tree deletion and order");
+    ok:=tree.removeKey(10) & tree.removeKey(4) & tree.removeKey(6)
+        & tree.removeKey(11) & tree.removeKey(12) & tree.removeKey(13);
+    check(ok & tree.size()=0 & ~tree.removeKey(13), "tree drain");
+    for i:=1 to 80 do tree.atPut(i,"n"+i);
+    sum:=0; tree.onEach(function(k:integer,v:string); begin sum:=sum+k; end);
+    check(tree.size()=80 & sum=3240 & tree.at(80)="n80", "degenerate tree");
+    for i:=1 to 80 do if tree.removeKey(i) then begin end;
+    check(tree.size()=0, "degenerate tree drain");
+
+    customHash:=newStdHashTable[CollectionKey,string](2,keyHash);
+    customTree:=newStdBinaryTree[CollectionKey,string]();
+    customHash.atPut(CollectionKey(7),"seven"); customTree.atPut(CollectionKey(7),"seven");
+    customHash.atPut(CollectionKey(7),"updated"); customTree.atPut(CollectionKey(7),"updated");
+    check(customHash.size()=1 & customTree.size()=1 & customHash.at(CollectionKey(7))="updated"
+        & customTree.at(CollectionKey(7))="updated", "custom key equality and ordering");
+
+    { Pike's example: a hash table containing linked lists of arrays of one-character strings. }
+    symbolTable:=newStdHashTable[string,StdList[array[string]]](1,stdHashString);
+    spellings:=newStdList[array[string]]();
+    chars:=newArray[character](1,2); chars.atPut(1,"a"); chars.atPut(2,"b");
+    spellings.append(chars);
+    chars:=newArray[character](1,1); chars.atPut(1,"c"); spellings.append(chars);
+    symbolTable.atPut("name",spellings); symbolTable.atPut("alias",spellings);
+    order:="";
+    symbolTable.at("name").onEach(function(w:array[string]);
+        begin w.onEach(function(c:string); begin order:=order+c; end); end);
+    check(order="abc" & symbolTable.at("alias").size()=2, "compound symbol table");
+
+    { Repeated allocations keep stored strings, arrays, callbacks and
+      collection links alive across collection. }
+    sum:=0;
+    for i:=1 to 250 do begin
+        list:=newStdList[integer](); list.prepend(i);
+        list.onEach(function(v:integer); begin sum:=sum+v; end);
+    end;
+    check(sum=31375 & symbolTable.at("name").head.value.at(2)="b"
+        & names.at("name100")=100 & h.at(-1)="again", "live data after allocations");
+end;

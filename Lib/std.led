@@ -843,6 +843,18 @@ var
 			val <- at(index);
 	end;
 
+    { Visit in increasing index order, including undefined slots. }
+    function onEach(visit : function(T));
+    var i : integer;
+    begin
+        i := lowerBound;
+        while i <= higherBound do begin
+            visit(at(i));
+            if i = higherBound then return;
+            i := i+1;
+        end;
+    end;
+
 	function asString ()->string;
 	var
 		result : string;
@@ -857,7 +869,7 @@ end;
 
 function newArray [T : object] (lb, hb : integer)->array[T];
 begin
-	if (hb > lb) then
+	if (hb >= lb) then
 		return array[T](lb, hb,
 			cfunction Leda_object_allocate((hb-lb)+1)->object)
 	else
@@ -927,3 +939,302 @@ var
     function pred()->T;
     begin return Leda_enumPrevious; end;
 end;
+
+{
+    Simple generic collections. The Std prefix avoids collisions with
+    the examples in the original Leda book. These are mutable objects.
+    Ordinary assignment, not reversible assignment, is used throughout.
+}
+
+class StdLink [T : object];
+var
+    value : T;
+    next : StdLink[T];
+end;
+
+class StdList [T : object];
+var
+    head, tail : StdLink[T];
+    count : integer;
+
+    function size()->integer;
+    begin return count; end;
+
+    function prepend(value : T);
+    begin
+        head := StdLink[T](value,head);
+        if count = 0 then tail := head;
+        count := count+1;
+    end;
+
+    function append(value : T);
+    var p : StdLink[T];
+    begin
+        p := StdLink[T](value,NIL);
+        if count = 0 then head := p else tail.next := p;
+        tail := p;
+        count := count+1;
+    end;
+
+    { On failure leave the output alone. A stored NIL is still an item. }
+    function removeFirst(byRef value : T)->boolean;
+    begin
+        if count = 0 then return false;
+        value := head.value;
+        head := head.next;
+        count := count-1;
+        if count = 0 then tail := NIL;
+        return true;
+    end;
+
+    function onEach(visit : function(T));
+    var p : StdLink[T];
+    begin
+        p := head;
+        while defined(p) do begin
+            visit(p.value);
+            p := p.next;
+        end;
+    end;
+end;
+
+function newStdList [T : object] ()->StdList[T];
+begin return StdList[T](NIL,NIL,0); end;
+
+{ Separate chaining. The key must retain its equality and hash while
+  stored. The callback need only return equal hashes for equal keys. }
+class StdHashEntry [K : equality, V : object];
+var
+    key : K;
+    value : V;
+    next : StdHashEntry[K,V];
+end;
+
+class StdHashTable [K : equality, V : object];
+var
+    buckets : array[StdHashEntry[K,V]];
+    hashKey : function(K)->integer;
+    count : integer;
+
+    function size()->integer;
+    begin return count; end;
+
+    function findEntry(key : K)->StdHashEntry[K,V];
+    var p : StdHashEntry[K,V];
+    begin
+        p := buckets.at(hashKey(key)%buckets.size());
+        while defined(p) do begin
+            if key = p.key then return p;
+            p := p.next;
+        end;
+        return NIL;
+    end;
+
+    function find(key : K, byRef value : V)->boolean;
+    var p : StdHashEntry[K,V];
+    begin
+        p := findEntry(key);
+        if ~defined(p) then return false;
+        value := p.value;
+        return true;
+    end;
+
+    function at(key : K)->V;
+    var p : StdHashEntry[K,V];
+    begin
+        p := findEntry(key);
+        if defined(p) then return p.value;
+        return NIL;
+    end;
+
+    { Grow only when there are more entries than buckets. Reuse the
+      original chains; no tombstones, probes or tuning policy. }
+    function grow();
+    var old : array[StdHashEntry[K,V]];
+        p, next : StdHashEntry[K,V];
+        i, slot, cap : integer;
+    begin
+        cap := buckets.size()*2+1;
+        if cap <= buckets.size() then return;
+        old := buckets;
+        buckets := newArray[StdHashEntry[K,V]](0,cap-1);
+        for i := old.lowerBound to old.higherBound do begin
+            p := old.at(i);
+            while defined(p) do begin
+                next := p.next;
+                slot := hashKey(p.key)%cap;
+                p.next := buckets.at(slot);
+                buckets.atPut(slot,p);
+                p := next;
+            end;
+        end;
+    end;
+
+    function atPut(key : K, value : V);
+    var p : StdHashEntry[K,V]; slot : integer;
+    begin
+        p := findEntry(key);
+        if defined(p) then begin p.value := value; return; end;
+        if count >= buckets.size() then grow();
+        slot := hashKey(key)%buckets.size();
+        buckets.atPut(slot,StdHashEntry[K,V](key,value,buckets.at(slot)));
+        count := count+1;
+    end;
+
+    function removeKey(key : K)->boolean;
+    var p, previous : StdHashEntry[K,V]; slot : integer;
+    begin
+        slot := hashKey(key)%buckets.size();
+        p := buckets.at(slot);
+        while defined(p) do begin
+            if key = p.key then begin
+                if defined(previous) then previous.next := p.next
+                else buckets.atPut(slot,p.next);
+                count := count-1;
+                return true;
+            end;
+            previous := p; p := p.next;
+        end;
+        return false;
+    end;
+
+    function onEach(visit : function(K,V));
+    var i : integer; p : StdHashEntry[K,V];
+    begin
+        for i := buckets.lowerBound to buckets.higherBound do begin
+            p := buckets.at(i);
+            while defined(p) do begin
+                visit(p.key,p.value);
+                p := p.next;
+            end;
+        end;
+    end;
+end;
+
+function newStdHashTable [K : equality, V : object]
+    (capacity : integer, hashKey : function(K)->integer)->StdHashTable[K,V];
+begin
+    if capacity < 1 then return NIL;
+    return StdHashTable[K,V](newArray[StdHashEntry[K,V]](0,capacity-1),hashKey,0);
+end;
+
+function stdHashInteger(key : integer)->integer;
+begin return key; end;
+
+function stdHashString(key : string)->integer;
+begin return cfunction Leda_string_hash(key)->integer; end;
+
+{ An ordinary unbalanced binary search tree. Keys are ordered by <;
+  two keys are equivalent when neither is less than the other. }
+class StdTreeNode [K : ordered, V : object];
+var
+    key : K;
+    value : V;
+    left, right : StdTreeNode[K,V];
+end;
+
+class StdBinaryTree [K : ordered, V : object];
+var
+    root : StdTreeNode[K,V];
+    count : integer;
+
+    function size()->integer;
+    begin return count; end;
+
+    function findNode(key : K)->StdTreeNode[K,V];
+    var p : StdTreeNode[K,V];
+    begin
+        p := root;
+        while defined(p) do begin
+            if key < p.key then p := p.left
+            else if p.key < key then p := p.right
+            else return p;
+        end;
+        return NIL;
+    end;
+
+    function find(key : K, byRef value : V)->boolean;
+    var p : StdTreeNode[K,V];
+    begin
+        p := findNode(key);
+        if ~defined(p) then return false;
+        value := p.value;
+        return true;
+    end;
+
+    function at(key : K)->V;
+    var p : StdTreeNode[K,V];
+    begin
+        p := findNode(key);
+        if defined(p) then return p.value;
+        return NIL;
+    end;
+
+    function atPut(key : K, value : V);
+    var p, parent, fresh : StdTreeNode[K,V];
+    begin
+        p := root;
+        while defined(p) do begin
+            parent := p;
+            if key < p.key then p := p.left
+            else if p.key < key then p := p.right
+            else begin p.value := value; return; end;
+        end;
+        fresh := StdTreeNode[K,V](key,value,NIL,NIL);
+        if ~defined(parent) then root := fresh
+        else if key < parent.key then parent.left := fresh
+        else parent.right := fresh;
+        count := count+1;
+    end;
+
+    function removeKey(key : K)->boolean;
+    var p, parent, successor, child : StdTreeNode[K,V];
+    begin
+        p := root;
+        while defined(p) do begin
+            if key < p.key then begin parent := p; p := p.left; end
+            else if p.key < key then begin parent := p; p := p.right; end
+            else begin
+                { Replace a two-child node with its in-order successor;
+                  then unlink the successor (which has at most one child). }
+                if defined(p.left) & defined(p.right) then begin
+                    parent := p;
+                    successor := p.right;
+                    while defined(successor.left) do begin
+                        parent := successor; successor := successor.left;
+                    end;
+                    p.key := successor.key; p.value := successor.value;
+                    p := successor;
+                end;
+                child := p.left;
+                if ~defined(child) then child := p.right;
+                if ~defined(parent) then root := child
+                else if parent.left == p then parent.left := child
+                else parent.right := child;
+                count := count-1;
+                return true;
+            end;
+        end;
+        return false;
+    end;
+
+    { In-order traversal with an explicit linked stack: even a degenerate
+      tree does not consume one activation frame per level. }
+    function onEach(visit : function(K,V));
+    var p : StdTreeNode[K,V]; stack : StdLink[StdTreeNode[K,V]];
+    begin
+        p := root;
+        while defined(p) | defined(stack) do begin
+            while defined(p) do begin
+                stack := StdLink[StdTreeNode[K,V]](p,stack);
+                p := p.left;
+            end;
+            p := stack.value; stack := stack.next;
+            visit(p.key,p.value);
+            p := p.right;
+        end;
+    end;
+end;
+
+function newStdBinaryTree [K : ordered, V : object] ()->StdBinaryTree[K,V];
+begin return StdBinaryTree[K,V](NIL,0); end;

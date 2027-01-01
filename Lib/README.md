@@ -19,6 +19,8 @@ this automatically. Use the same include option when generating C with
 ## Standard library and book utilities
 
 - `std.led` is the standard runtime source, included first in both dialects.
+  See the [standard collections reference](../Doc/STD.md) for arrays, linked
+  lists, hash tables and binary search trees.
 - `intList.led`, `flist.led` and `olist.led` are integer, functional and
   object-oriented list implementations from the book. Choose the appropriate
   one; they are not interchangeable definitions.

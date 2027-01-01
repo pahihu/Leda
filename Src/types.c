@@ -645,12 +645,50 @@ struct typeRecord* newFunctionType
 }
 
 
+/* Keep the substitutions on both sides when checking a callback from
+   a legacy generic class or function in strict CLEDA mode. */
+static struct typeRecord* resolvedFunctionResult(struct typeRecord* t)
+{
+    if (t->ttyp == resolvedType)
+        return fixResolvedType(resolvedFunctionResult(t->u.r.baseType), t);
+    return t->u.f.returnType;
+}
+
+static int resolvedFunctionConformable(struct typeRecord* a, struct typeRecord* b)
+{
+    struct typeRecord* expected = checkFunction(a);
+    struct typeRecord* actual = checkFunction(b);
+    if (!expected || !actual) return 0;
+    int n = length(expected->u.f.argumentTypes);
+    if (n != length(actual->u.f.argumentTypes) ||
+        !typeConformable(resolvedFunctionResult(a), resolvedFunctionResult(b)))
+        return 0;
+    for (int i = 0; i < n; ++i)
+    {
+        struct symbolRecord* pa = argumentNumber(a, i);
+        struct symbolRecord* qa = argumentNumber(b, i);
+        if (pa->u.a.form != qa->u.a.form ||
+            !typeConformable(qa->u.a.typ, pa->u.a.typ))
+            return 0;
+        if ((pa->u.a.form == byReference ||
+             (expected->u.f.methodReceiver && i == n-1)) &&
+            !typeConformable(pa->u.a.typ, qa->u.a.typ))
+            return 0;
+        if (expected->u.f.methodReceiver && i == n-1 && pa->u.a.form != byValue)
+            return 0;
+    }
+    return 1;
+}
+
 static int functionTypeConformable
 (
     struct typeRecord* a,
     struct typeRecord* b
 )
 {
+    if (clpSource() && b->ttyp == resolvedType)
+        return resolvedFunctionConformable(a, b);
+
     // Safety check, make sure both a and b are function types
     if (a->ttyp != functionType)
     {
@@ -921,7 +959,9 @@ int typeConformable(struct typeRecord* a, struct typeRecord* b)
             return typeConformable(a->u.q.baseType, b);
 
         case resolvedType:
-            // Useless resolvedType record
+            if (clpSource() && checkFunction(a))
+                return resolvedFunctionConformable(a, b);
+            // Preserve legacy nominal conformance.
             return typeConformable(a->u.r.baseType, b);
 
         case fixedArrayType:

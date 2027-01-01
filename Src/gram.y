@@ -460,7 +460,9 @@ static void declareEnumeration(char* name, struct list* names)
 
 static const char* cOutput;
 static int initialMemorySize = 200000;
-static int initialStaticMemorySize = 800;
+/* The expanded std.led class tables no longer fit some book programs
+   in the original 800-slot default. Explicit -s limits remain exact. */
+static int initialStaticMemorySize = 1600;
 
 void doInclude(char*);
 

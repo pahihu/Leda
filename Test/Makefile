@@ -20,7 +20,7 @@ WORD_BYTES = $(shell $(RUNNER) $(OBJDIR)/lc$(EXE) --word-size)
 BOOK_REF = $(if $(filter 8,$(WORD_BYTES)),ref64,ref)
 GC_REF = $(if $(filter 8,$(WORD_BYTES)),amd64-64.ref,amd64.ref)
 
-regression: $(OBJDIR)/lc$(EXE)
+regression: $(OBJDIR)/lc$(EXE) std-collections
 	@$(LC) chap2a.led > log
 	@$(LC) chap2b.led >> log
 	@$(LC) chap2c.led >> log
@@ -232,7 +232,7 @@ regression: $(OBJDIR)/lc$(EXE)
 # Verify that the diagnostic run really collected and finished normally.
 GC_LOG = gc-$(TARGET).log
 .PHONY: gc-stress
-gc-stress: $(OBJDIR)/lc$(EXE)
+gc-stress: $(OBJDIR)/lc$(EXE) std-collections-gc
 	@LEDA_GC_STRESS=1 $(LC) -do -m 1000 amd64.led > $(GC_LOG) 2>&1 || { tail -60 $(GC_LOG); exit 1; }
 	@grep -q '^execution ended normally$$' $(GC_LOG)
 	@grep -q '^finished gc$$' $(GC_LOG)
@@ -512,6 +512,7 @@ native-regression:
 	$(CC) $(CFLAGS) -I../Src native-interproc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(RUNNER) $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
+	$(NATIVE_ENV) $(MAKE) std-collections-gc LC="sh ./native-run.sh"
 	$(NATIVE_ENV) sh ./native-run.sh -m 1000 native-semantics.led > native-semantics.log
 	diff --ignore-space-change native-semantics.ref native-semantics.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh -m 1000 amd64.led > native-gc.log
@@ -851,3 +852,22 @@ picat-regression: $(OBJDIR)/lc$(EXE)
 
 picat-native-regression: $(OBJDIR)/lc$(EXE)
 	$(NATIVE_ENV) $(PYTHON) Picat/run.py -- sh ./native-run.sh
+
+# Standard collection tests also run under the native regression wrapper.
+.PHONY: std-collections std-collections-gc
+std-collections:
+	$(LC) -s 4000 -m 10000 std-collections.led > std-collections-legacy.log
+	diff --ignore-space-change std-collections.ref std-collections-legacy.log
+	$(LC) --clp -s 4000 -m 10000 std-collections.led > std-collections.log
+	diff --ignore-space-change std-collections.ref std-collections.log
+	$(LC) --clp -s 4000 -m 10000 std-collections-characters.led > std-collections-characters.log
+	diff --ignore-space-change std-collections-characters.ref std-collections-characters.log
+
+std-collections-gc:
+	LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 4000 -m 10000 std-collections.led > std-collections-gc.log
+	grep -q '^finished gc$$' std-collections-gc.log
+	grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' std-collections-gc.log > std-collections-gc-result.log
+	grep -Ev '^$$' std-collections.ref > std-collections-gc-expected.log
+	diff --ignore-space-change std-collections-gc-expected.log std-collections-gc-result.log
+
+TOCLEAN += std-collections.log std-collections-legacy.log std-collections-characters.log std-collections-gc.log std-collections-gc-result.log std-collections-gc-expected.log
