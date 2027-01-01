@@ -375,33 +375,43 @@ as a signed native-word integer, so overflowing starts are pruned rather
 than wrapping an interval. Capacity checks avoid overflow too. Negative
 durations/demands, incompatible stores and malformed lists are rejected.
 
-The propagator intersects compulsory intervals (latest start to earliest
-end), tests the load at compulsory starts rather than iterating over
-every time unit, and tests each candidate by fixing its entire affine
-base cell. It rejects mandatory overloads before labeling and checks
-the exact load when starts are fixed. In addition, energetic reasoning
-checks windows from each earliest start to each latest finish.
-The minimum possible overlap of a task with a window is the smaller
-overlap at its two start-domain extrema; the sum of those unavoidable
-resource-time products must fit capacity times window width. Candidate
-fixing rechecks these windows and can prune even without compulsory
-parts. Window widths or budgets exceeding the signed native-word range
-are skipped conservatively, and representable budgets are decremented
-without overflowing. Forward and backward edge finding also packs
-mutually incompatible tasks in release/deadline order. Tasks demanding
-more than half the capacity form a unary resource; for each other task
-incompatible with every member of such a subset, the propagator checks
-whether it must precede or follow that subset. This includes the
-single-machine case. For general cumulative demands, energetic edge
-bounds reserve the minimum unavoidable energy of all other activities in
-each window. The residual energy divided by the tested demand bounds its
-overlap. If a start-domain extreme is in the forbidden overlap interval,
-the scratch start range is tightened to the corresponding edge.
-Two bounded sweeps (stopping early if unchanged) propagate consequences
-between windows before compulsory-load and unary edge tests. This is a
-general cumulative energetic bound filter, not a complete cumulative
-edge-finding algorithm or exact partial schedule feasibility.
-No horizon-sized array is allocated.
+The propagator builds a time table on the sorted endpoints of compulsory
+intervals (latest start to earliest end), not on individual time units.
+For each constant-load segment it subtracts the tested task's original
+compulsory contribution. If the remaining load plus the tested demand
+exceeds capacity, that task cannot overlap the segment; move affected
+start-range extrema to the segment boundaries. The time table is checked
+before and after energy reasoning. When all starts are singleton the
+first compulsory check is exact and the energy and edge sweeps can be
+skipped.
+
+Energetic reasoning checks distinct windows from earliest starts
+to latest finishes. Minimum possible overlap of a task with a window
+is the smaller overlap at its two start-domain extrema; the sum of
+unavoidable resource-time products must fit capacity times window
+width. Window widths or budgets exceeding the signed native-word
+range are skipped conservatively, and representable budgets are
+decremented without overflowing. Forward and backward unary edge
+finding also packs mutually incompatible tasks in release/deadline
+order. Tasks demanding more than half the capacity form a unary
+resource; for each other task incompatible with every member of such
+a subset, the propagator checks whether it must precede or follow that
+subset. For general cumulative demands, energetic edge bounds reserve
+the minimum unavoidable energy of all other activities in each window.
+The residual energy divided by the tested demand bounds its overlap.
+If a start-domain extreme is in the forbidden overlap interval, the
+scratch start range is tightened to the corresponding edge. Two
+bounded sweeps use deduplicated endpoint snapshots, rebuilt when ranges
+change. This combines time-table bounds and general energetic filtering,
+not a complete time-table edge-finding algorithm or exact partial
+schedule feasibility.
+
+The fixed and flexible task propagators cache the unchanged task
+projections for one pass. Each candidate fixes every affine occurrence
+of its cell and recomputes only affected tasks; a capacity candidate
+affects all tasks. After a trailed domain change, the affected projections
+are refreshed. Mutable timetable/energy bounds are fresh copies, and
+the caches never survive the propagation call or backtracking.
 
 =FDVarTask(start,duration,demand,presence,next)= supports finite-domain
 start, duration and demand, and an FDInt presence flag (0 absent,
@@ -431,12 +441,18 @@ task list. A present task requires a representable mathematical end
 task does not constrain its start or finish. Capacity candidates use
 the same mandatory-work test; other candidates relax capacity to its
 largest nonnegative possible value. For explicit ends or local affine
-aliases, exact local tuple support preserves correlations between
-presence, duration, demand, start, finish and capacity. If absence has
-no local support, the task contributes mandatory work even before the
-presence domain has been filtered. Local enumeration can be expensive
-for large domains. Global resource feasibility still uses safe
-minimum-duration/demand relaxations until labeling fixes every cell.
+aliases, exact local support preserves correlations between
+presence, duration, demand, start, finish and capacity. A present
+projection enumerates start/duration pairs, looks up the checked
+mathematical end directly, and finds demand support by scanning a
+shared demand/capacity cell or taking independent nonnegative extrema.
+It computes the extrema of all locally supported starts and the
+minimum supported duration and demand, conditioned on presence.
+If absence has no local support, the task contributes this stronger
+mandatory work even before presence is filtered.
+The start/duration pairs and sparse end membership checks can still
+be expensive for large domains. Global resource feasibility uses these
+projected relaxations until labeling fixes every cell.
 
 ** Bounded and variable global cardinality
 
@@ -494,7 +510,13 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   linear graph time rather than repeating reachability per vertex.
   Common graph pruning is intersected with the trailed base domains
   before candidate testing. A candidate fixes all affine occurrences
-  of its base cell; matching and SCC filtering relax remaining aliases. The polynomial necessary tests are exact
+  of its base cell; matching and SCC filtering relax remaining aliases.
+  Candidate probes share immutable common arc lists, intersecting only
+  rows whose base domains have changed. A warm-start matching retains
+  still-legal matched edges and augments just the displaced rows.
+  Seeds are copied if repair is needed; successful and failed probes
+  cannot mutate the common seed. Fresh SCC labels are computed after
+  deletions, and no matching cache survives a propagation pass. The polynomial necessary tests are exact
   on complete assignments, but do not promise global arc consistency
   for circuits. The extra filtering has a cost on dense graphs.
 - =FDTransition(source,symbol,target,next)= builds a list of deterministic
@@ -1458,3 +1480,10 @@ reports propagation-only wall times and verifies the retained domain
 counts for dense and sparse circuits and a cumulative workload. Run
 from Test/ with the interpreter or native-run.sh command as arguments;
 native timing includes translation and C compilation.
+
+=clp-fd-incremental-check.py= computes exact local activity projections
+by independent exhaustive enumeration, comparing start extrema and
+minimum supported duration/demand for unfixed and fixed-cell probes.
+The incremental regression checks forward/backward timetable bounds,
+conditional presence, cache refresh for aliases, immutable matching
+seeds after successful/failed repairs, and rollback under forced GC.

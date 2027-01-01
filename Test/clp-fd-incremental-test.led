@@ -1,0 +1,73 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+
+var s : FDStore;
+    a,b,c,d,p,e,k,h : FDInt;
+    tasks : FDTask;
+    energy,r : FDEnergyTask;
+    resource : FDResourceTask;
+    arcs : array[FDValue];
+    seed,repair : array[integer];
+    forced,old,i,count : integer;
+    vars : FDVars;
+begin
+    energy := FDEnergyTask(1,5,2,2,FDEnergyTask(2,2,2,2,NIL));
+    if fdTimetableBounds(energy,3) then print("forward timetable "+energy.earliest+" "+energy.latest+"\n");
+    energy := FDEnergyTask(-1,3,2,2,FDEnergyTask(2,2,2,2,NIL));
+    if fdTimetableBounds(energy,3) then print("backward timetable "+energy.earliest+" "+energy.latest+"\n");
+    energy := FDEnergyTask(1,3,2,2,FDEnergyTask(2,2,2,2,NIL));
+    if ~fdTimetableBounds(energy,3) then print("timetable conflict\n");
+    energy := FDEnergyTask(0,0,2,3,NIL);
+    if fdTimetableBounds(energy,3) then print("own compulsory load excluded\n");
+
+    s := newFDStore(); a := fdInt(s,0,4); p := fdInt(s,0,1);
+    e := fdInt(s,4,4); k := fdInt(s,1,3);
+    resource := FDResourceTask(a,p+1,p+1,p,e,NIL);
+    r := fdResourcePresentBounds(resource,k,NIL,0);
+    if defined(r) then print("conditional projection "+r.earliest+" "+r.latest+" "+r.duration+" "+r.demand+"\n");
+    if fdResourceAbsent(resource,k,NIL,0) then print("absence supported\n");
+    if ~fdResourceLocal(resource,k,k.cell,1,true) then print("capacity one excludes presence\n");
+    if ~fdResourceLocal(resource,k,k.cell,1,false) then print("unexpected absent failure\n");
+
+    s := newFDStore(); a := fdInt(s,0,3); d := fdInt(s,1,4);
+    e := fdInt(s,3,3); p := fdInt(s,0,1); k := fdInt(s,1,1);
+    resource := FDResourceTask(a,d,k,p,e,
+                   FDResourceTask(fdInt(s,0,0),fdInt(s,3,3),k,NIL,NIL,NIL));
+    if ~fdResourcePossible(resource,k,p.cell,1) then print("conditional ends force absence\n");
+    for fdCumulativeResource(s,resource,k) do print("optional "+p.value()+"\n");
+    print("optional restored "+p.asString()+"\n");
+
+    { Cache must refresh every aliased occurrence after a domain write. }
+    s := newFDStore(); a := fdInt(s,0,4); b := fdInt(s,0,4);
+    tasks := FDTask(a,1,1,FDTask(a+1,1,1,FDTask(b,2,1,NIL)));
+    count := 0;
+    for fdCumulative(s,tasks,1) & fdLabel(s,FDVars(a,FDVars(b,NIL)),true,false) do count := count+1;
+    print("cached schedules "+count+" restored "+a.size()+" "+b.size()+"\n");
+
+    arcs := newArray[FDValue](1,4);
+    arcs.atPut(1,FDValue(2,FDValue(3,NIL)));
+    arcs.atPut(2,FDValue(1,FDValue(4,NIL)));
+    arcs.atPut(3,FDValue(4,FDValue(1,NIL)));
+    arcs.atPut(4,FDValue(3,FDValue(2,NIL)));
+    seed := fdCircuitOwners(arcs,4);
+    old := seed.at(2);
+    forced := 2; if old = 1 then forced := 3;
+    arcs.atPut(1,FDValue(forced,NIL));
+    repair := fdCircuitOwnersRepair(arcs,4,seed);
+    if defined(repair) then
+        if repair.at(forced) = 1 & seed.at(2) = old then print("matching repaired seed retained\n");
+    arcs.atPut(4,FDValue(forced,NIL));
+    if ~defined(fdCircuitOwnersRepair(arcs,4,seed)) & seed.at(2) = old then
+        print("failed repair seed retained\n");
+
+    s := newFDStore(); a := fdInt(s,1,4); b := fdInt(s,1,4); c := fdInt(s,1,4); d := fdInt(s,1,4);
+    vars := FDVars(a,FDVars(b,FDVars(c,FDVars(d,NIL))));
+    count := 0;
+    for fdCircuit(s,vars) & fdLabel(s,vars,true,false) do count := count+1;
+    print("warm circuits "+count+" restored "+a.size()+" "+b.size()+" "+c.size()+" "+d.size()+"\n");
+    if defined(s.hooks) then print("unexpected hooks\n");
+end;

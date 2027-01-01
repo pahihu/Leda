@@ -1,0 +1,24 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+var s : FDStore;
+    a,b,c,p,k : FDInt;
+    vars : FDVars;
+    jobs : FDResourceTask;
+    n : integer;
+begin
+    s := newFDStore();
+    a := fdInt(s,1,3); b := fdInt(s,1,3); c := fdInt(s,1,3);
+    p := fdInt(s,0,1); k := fdInt(s,1,1);
+    vars := FDVars(a,FDVars(b,FDVars(c,FDVars(p,NIL))));
+    jobs := FDResourceTask(a-1,p+1,k,p,b+1,NIL);
+    n := 0;
+    for fdCircuit(s,FDVars(a,FDVars(b,FDVars(c,NIL)))) &
+        fdCumulativeResource(s,jobs,k) & fdLabel(s,vars,true,false) do
+        n := n+1;
+    print("conditional circuits "+n+" restored "+a.size()+" "+b.size()+" "+c.size()+" "+p.size()+"\n");
+    if defined(s.hooks) then print("unexpected hooks\n");
+end;

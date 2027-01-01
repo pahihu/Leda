@@ -90,19 +90,50 @@ begin
     return owners;
 end;
 
+{ Warm-start a scratch matching from a previous feasible graph.
+  Keep every still-legal matched edge and augment only displaced
+  rows. The seed is immutable: candidate probes never corrupt it. }
+function fdCircuitOwnersRepair(arcs : array[FDValue], n : integer,
+                               seed : array[integer])->array[integer];
+var owners,marks : array[integer];
+    lost : FDValue;
+    i,j : integer;
+begin
+    if ~defined(seed) then return fdCircuitOwners(arcs,n);
+    { A seed is a previously valid permutation, not an arbitrary
+      partial matching. Avoid allocating even a copy if it survives. }
+    for j := 1 to n do begin
+        i := seed.at(j);
+        if i < 1 | i > n then return fdCircuitOwners(arcs,n);
+        if ~fdContains(arcs.at(i),j) then lost := FDValue(i,lost);
+    end;
+    if ~defined(lost) then return seed;
+    owners := newArray[integer](1,n); marks := newArray[integer](1,n);
+    for j := 1 to n do begin
+        i := seed.at(j); marks.atPut(j,0);
+        if fdContains(lost,i) then owners.atPut(j,0) else owners.atPut(j,i);
+    end;
+    while defined(lost) do begin
+        i := lost.number; lost := lost.next;
+        if ~fdSlotAugment(i,i,arcs,owners,marks) then return NIL;
+    end;
+    return owners;
+end;
+
 { Given one perfect matching, an arc i->j is in another perfect matching
   iff it belongs to an alternating cycle, or is already matched.
   Contract value vertices onto their current owners and test reachability
   in that residual graph. This filters all rows with one matching. }
-function fdCircuitMatchingPrune(arcs : array[FDValue], n : integer,
-                                var changed : boolean)->boolean;
-var owners,components : array[integer];
+function fdCircuitMatchingPruneSeed(arcs : array[FDValue], n : integer,
+                                    var owners : array[integer],
+                                    var changed : boolean)->boolean;
+var components : array[integer];
     residual : array[FDValue];
     p,row : FDValue;
     i,j : integer;
     same : boolean;
 begin
-    owners := fdCircuitOwners(arcs,n);
+    owners := fdCircuitOwnersRepair(arcs,n,owners);
     if ~defined(owners) then return false;
     residual := newArray[FDValue](1,n);
     for i := 1 to n do begin
@@ -126,6 +157,11 @@ begin
     end;
     return true;
 end;
+
+function fdCircuitMatchingPrune(arcs : array[FDValue], n : integer,
+                                var changed : boolean)->boolean;
+var owners : array[integer];
+begin return fdCircuitMatchingPruneSeed(arcs,n,owners,changed); end;
 
 function fdCircuitMandatory(arcs : array[FDValue], n : integer,
                              optional : boolean)->FDValue;
@@ -224,12 +260,11 @@ begin
     return true;
 end;
 
-function fdCircuitGraph(vars : FDVars, n : integer, optional : boolean,
+function fdCircuitBuild(vars : FDVars, n : integer, optional : boolean,
                         fixed : FDCell, base : integer)->array[FDValue];
 var arcs : array[FDValue];
     d,row : FDValue;
     i : integer;
-    changed : boolean;
 begin
     if n = 1 then arcs := newArray[FDValue](1,2)
     else arcs := newArray[FDValue](1,n);
@@ -243,14 +278,33 @@ begin
         if ~defined(row) then return NIL;
         arcs.atPut(i,row); vars := vars.next;
     end;
-    if n = 1 then return arcs;
+    return arcs;
+end;
+
+function fdCircuitFilter(arcs : array[FDValue], n : integer, optional : boolean,
+                         var owners : array[integer])->boolean;
+var changed : boolean;
+begin
+    if ~defined(arcs) then return false;
+    if n = 1 then return true;
     changed := true;
     while changed do begin
         changed := false;
-        if ~fdCircuitMatchingPrune(arcs,n,changed) |
+        if ~fdCircuitMatchingPruneSeed(arcs,n,owners,changed) |
            ~fdCircuitConnectivityPrune(arcs,n,optional,changed) |
-           ~fdCircuitSubtourPrune(arcs,n,optional,changed) then return NIL;
+           ~fdCircuitSubtourPrune(arcs,n,optional,changed) then return false;
     end;
+    return true;
+end;
+
+function fdCircuitGraph(vars : FDVars, n : integer, optional : boolean,
+                        fixed : FDCell, base : integer)->array[FDValue];
+var arcs : array[FDValue];
+    owners : array[integer];
+begin
+    if n = 0 then return NIL;
+    arcs := fdCircuitBuild(vars,n,optional,fixed,base);
+    if ~fdCircuitFilter(arcs,n,optional,owners) then return NIL;
     return arcs;
 end;
 
@@ -261,19 +315,55 @@ begin
     return defined(fdCircuitGraph(vars,n,optional,fixed,base));
 end;
 
-{ Publish common scratch arc filtering before individual candidate
-  probes. Intersect each affine base domain with its row: repeated
-  cells are intersected successively, never treated as independent
-  assignments. Candidate checks still fix all occurrences together. }
+{ A common filtered graph and its matching are immutable during each
+  candidate probe. Share unchanged arc lists; intersect a row when
+  its base domain has changed. A candidate fixes all aliased rows.
+  Every actual deletion still receives fresh SCC and subtour checks. }
+function fdCircuitProbe(vars : FDVars, n : integer, optional : boolean,
+                        common,domains : array[FDValue], seed : array[integer],
+                        fixed : FDCell, base : integer)->boolean;
+var arcs : array[FDValue];
+    row,old : FDValue;
+    i,value : integer;
+    same : boolean;
+begin
+    if n = 1 then arcs := newArray[FDValue](1,2)
+    else arcs := newArray[FDValue](1,n);
+    same := true;
+    for i := 1 to n do begin
+        old := common.at(i); row := old;
+        if vars.item.cell == fixed then begin
+            value := base+vars.item.offset;
+            if ~fdContains(old,value) then return false;
+            if defined(old.next) then row := FDValue(value,NIL);
+        end else if ~cfunction Leda_object_equals(vars.item.cell.domain,domains.at(i))->boolean then
+            row := fdIntersect(old,vars.item.cell.domain,-vars.item.offset);
+        if ~defined(row) then return false;
+        if ~cfunction Leda_object_equals(row,old)->boolean then same := false;
+        arcs.atPut(i,row); vars := vars.next;
+    end;
+    if same then return true;
+    return fdCircuitFilter(arcs,n,optional,seed);
+end;
+
 function fdCircuitPass(vars : FDVars, n : integer, optional : boolean,
                        var changed : boolean)->boolean;
-var arcs : array[FDValue];
-    p : FDVars;
+var arcs,domains : array[FDValue];
+    owners : array[integer];
+    p,unique,q : FDVars;
     d : FDValue;
     i : integer;
 begin
-    arcs := fdCircuitGraph(vars,n,optional,NIL,0);
-    if ~defined(arcs) then return false;
+    arcs := fdCircuitBuild(vars,n,optional,NIL,0);
+    if ~fdCircuitFilter(arcs,n,optional,owners) then return false;
+    if n = 1 then domains := newArray[FDValue](1,2)
+    else domains := newArray[FDValue](1,n);
+    p := vars;
+    { Capture pre-intersection domains for every occurrence, including
+      aliases changed by a preceding row. }
+    for i := 1 to n do begin
+        domains.atPut(i,p.item.cell.domain); p := p.next;
+    end;
     p := vars;
     for i := 1 to n do begin
         d := fdIntersect(p.item.cell.domain,arcs.at(i),p.item.offset);
@@ -281,11 +371,17 @@ begin
         if ~cfunction Leda_object_equals(d,p.item.cell.domain)->boolean then begin
             p.item.cell.domain <- d; changed := true;
         end;
+        q := unique;
+        while defined(q) & ~(q.item.cell == p.item.cell) do q := q.next;
+        if ~defined(q) then unique := FDVars(p.item,unique);
         p := p.next;
     end;
-    return fdCandidatePass(vars,
+    { Preserve the prior candidate order for first-fail labeling. }
+    q := unique; unique := NIL;
+    while defined(q) do begin unique := FDVars(q.item,unique); q := q.next; end;
+    return fdCandidatePass(unique,
         function(fixed:FDCell,base:integer)->boolean;
-        begin return fdCircuitPossible(vars,n,optional,fixed,base); end,
+        begin return fdCircuitProbe(vars,n,optional,arcs,domains,owners,fixed,base); end,
         changed);
 end;
 

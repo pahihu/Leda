@@ -86,14 +86,31 @@ begin
     return true;
 end;
 
-function fdEnergyPossible(tasks : FDEnergyTask, capacity : integer)->boolean;
-var p,q : FDEnergyTask;
+{ Snapshot unique endpoints once per sweep. Repeated bounds are
+  common in scheduling models; do not evaluate the same window n*n
+  times. Rebuild endpoints on the next sweep when a range changes. }
+function fdEnergyEndpoints(tasks : FDEnergyTask, backward : boolean)->FDValue;
+var out : FDValue;
+    v : integer;
 begin
-    p := tasks;
+    while defined(tasks) do begin
+        v := tasks.earliest;
+        if backward then v := tasks.latest+tasks.duration;
+        if ~fdContains(out,v) then out := FDValue(v,out);
+        tasks := tasks.next;
+    end;
+    return fdReverse(out);
+end;
+
+function fdEnergyPossible(tasks : FDEnergyTask, capacity : integer)->boolean;
+var lows,highs,p,q : FDValue;
+begin
+    lows := fdEnergyEndpoints(tasks,false); highs := fdEnergyEndpoints(tasks,true);
+    p := lows;
     while defined(p) do begin
-        q := tasks;
+        q := highs;
         while defined(q) do begin
-            if ~fdEnergyWindow(tasks,capacity,p.earliest,q.latest+q.duration) then return false;
+            if ~fdEnergyWindow(tasks,capacity,p.number,q.number) then return false;
             q := q.next;
         end;
         p := p.next;
@@ -164,19 +181,20 @@ begin
 end;
 
 function fdEnergyEdgeBounds(tasks : FDEnergyTask, capacity : integer)->boolean;
-var p,q : FDEnergyTask;
+var lows,highs,p,q : FDValue;
     sweep : integer;
     changed : boolean;
 begin
-    { Two bounded sweeps propagate consequences between windows without
-      iterating over potentially huge time horizons. The store itself
-      iterates domain filtering to a fixpoint. }
+    { Two bounded sweeps propagate consequences between distinct windows.
+      Rebuild from the narrowed ranges, without a horizon-sized loop. }
     for sweep := 1 to 2 do begin
-        changed := false; p := tasks;
+        changed := false;
+        lows := fdEnergyEndpoints(tasks,false); highs := fdEnergyEndpoints(tasks,true);
+        p := lows;
         while defined(p) do begin
-            q := tasks;
+            q := highs;
             while defined(q) do begin
-                if ~fdEnergyEdgeWindow(tasks,capacity,p.earliest,q.latest+q.duration,changed) then return false;
+                if ~fdEnergyEdgeWindow(tasks,capacity,p.number,q.number,changed) then return false;
                 q := q.next;
             end;
             p := p.next;
@@ -283,39 +301,95 @@ begin
     return true;
 end;
 
-{ Shared time-table, energetic and edge-finding checks over mandatory
-  minimum-duration/minimum-demand tasks. The peak compulsory load
-  occurs at a compulsory start; no horizon-sized array is needed. }
-function fdScheduleRangesPossible(tasks : FDEnergyTask, capacity : integer)->boolean;
-var p : FDEnergyTask;
-    intervals,q,r : FDCompulsory;
-    finish,load : integer;
+{ A snapshot timetable contains constant-load segments between
+  compulsory endpoints. At most 2*n endpoints, no time-sized array. }
+class FDTimeSegment;
+var low : integer;
+    high : integer;
+    load : integer;
+    next : FDTimeSegment;
+end;
+
+function fdTimetableBounds(tasks : FDEnergyTask, capacity : integer)->boolean;
+var t,p : FDEnergyTask;
+    points,q : FDValue;
+    profile,r : FDTimeSegment;
+    finish,load,ownLow,ownHigh,start,limit : integer;
+    cutLow,cutHigh : boolean;
 begin
-    p := tasks;
-    while defined(p) do begin
-        if p.demand > capacity then return false;
-        p := p.next;
+    t := tasks;
+    while defined(t) do begin
+        finish := t.earliest+t.duration;
+        if t.latest < finish then begin
+            points := fdInsert(points,t.latest);
+            points := fdInsert(points,finish);
+        end;
+        t := t.next;
     end;
-    if ~fdEnergyEdgeBounds(tasks,capacity) then return false;
-    p := tasks;
-    while defined(p) do begin
-        finish := p.earliest+p.duration;
-        if p.latest < finish then intervals := FDCompulsory(p.latest,finish,p.demand,intervals);
-        p := p.next;
+    q := points;
+    while defined(q) & defined(q.next) do begin
+        load := 0; p := tasks;
+        while defined(p) do begin
+            if p.latest <= q.number & q.number < p.earliest+p.duration then begin
+                if p.demand > capacity-load then return false;
+                load := load+p.demand;
+            end;
+            p := p.next;
+        end;
+        if load > 0 then profile := FDTimeSegment(q.number,q.next.number,load,profile);
+        q := q.next;
     end;
-    q := intervals;
-    while defined(q) do begin
-        r := intervals; load := 0;
+    if ~defined(profile) then return true;
+    { For every task, subtract its own ORIGINAL compulsory contribution
+      from each segment. Other tasks may have been tightened already,
+      but their old compulsory contributions remain safe lower bounds. }
+    t := tasks;
+    while defined(t) do begin
+        ownLow := t.latest; ownHigh := t.earliest+t.duration;
+        r := profile;
+        if t.earliest = t.latest then r := NIL;
         while defined(r) do begin
-            if r.low <= q.low & q.low < r.high then begin
-                if r.demand > capacity-load then return false;
-                load := load+r.demand;
+            load := r.load;
+            if ownLow <= r.low & r.high <= ownHigh then load := load-t.demand;
+            if t.demand > capacity-load then begin
+                cutLow := fdOverlap(t.earliest,t.duration,r.low,r.high) > 0;
+                cutHigh := fdOverlap(t.latest,t.duration,r.low,r.high) > 0;
+                if cutLow & cutHigh then return false;
+                if cutLow then begin
+                    start := r.high;
+                    if start > t.latest then return false;
+                    t.earliest := start;
+                end;
+                if cutHigh then begin
+                    limit := fdCheckedAdd(r.low,-t.duration);
+                    if ~defined(limit) | limit < t.earliest then return false;
+                    t.latest := limit;
+                end;
             end;
             r := r.next;
         end;
-        q := q.next;
+        t := t.next;
     end;
-    return fdEdgePossible(tasks,capacity);
+    return true;
+end;
+
+{ Shared time-table, energetic and unary edge checks. The first
+  timetable pass can tighten ranges before energy reasoning; the
+  second catches new compulsory work after the energy sweeps. }
+function fdScheduleRangesPossible(tasks : FDEnergyTask, capacity : integer)->boolean;
+var p : FDEnergyTask;
+    fixed : boolean;
+begin
+    fixed := true; p := tasks;
+    while defined(p) do begin
+        if p.demand > capacity then return false;
+        if p.earliest <> p.latest then fixed := false;
+        p := p.next;
+    end;
+    if ~fdTimetableBounds(tasks,capacity) then return false;
+    if fixed then return true;
+    if ~fdEnergyEdgeBounds(tasks,capacity) then return false;
+    return fdTimetableBounds(tasks,capacity) & fdEdgePossible(tasks,capacity);
 end;
 
 function fdSchedulePossible(tasks : FDTask, capacity : integer,
@@ -335,18 +409,59 @@ begin
     return fdScheduleRangesPossible(energyTasks,capacity);
 end;
 
+{ Per-pass cache of the unfixed start ranges. The cache is private
+  scratch, not retained by the store. A trailed domain change refreshes
+  only tasks sharing that base cell. Energy bounds always work on fresh
+  records, so a failed candidate cannot modify the cache. }
+class FDTaskRangeCache;
+var task : FDTask;
+    range : FDInterval;
+    next : FDTaskRangeCache;
+end;
+
+function fdScheduleCache(tasks : FDTask)->FDTaskRangeCache;
+var head,last,node : FDTaskRangeCache;
+begin
+    while defined(tasks) do begin
+        node := FDTaskRangeCache(tasks,fdTaskRange(tasks,NIL,0),NIL);
+        if ~defined(head) then head := node else last.next := node;
+        last := node; tasks := tasks.next;
+    end;
+    return head;
+end;
+
+function fdCachedSchedulePossible(cache : FDTaskRangeCache, capacity : integer,
+                                  fixed : FDCell, base : integer)->boolean;
+var range : FDInterval;
+    energy : FDEnergyTask;
+    p : FDTaskRangeCache;
+begin
+    p := cache;
+    while defined(p) do begin
+        range := p.range;
+        if p.task.start.cell == fixed then range := fdTaskRange(p.task,fixed,base);
+        if ~defined(range) then return false;
+        if p.task.duration > 0 & p.task.demand > 0 then
+            energy := FDEnergyTask(range.low,range.high,p.task.duration,p.task.demand,energy);
+        p := p.next;
+    end;
+    return fdScheduleRangesPossible(energy,capacity);
+end;
+
 function fdSchedulePass(tasks : FDTask, capacity : integer, vars : FDVars,
                         var changed : boolean)->boolean;
 var p : FDVars;
     d,out : FDValue;
     same : boolean;
+    cache,q : FDTaskRangeCache;
 begin
-    if ~fdSchedulePossible(tasks,capacity,NIL,0) then return false;
+    cache := fdScheduleCache(tasks);
+    if ~fdCachedSchedulePossible(cache,capacity,NIL,0) then return false;
     p := vars;
     while defined(p) do begin
         d := p.item.cell.domain; out := NIL; same := true;
         while defined(d) do begin
-            if fdSchedulePossible(tasks,capacity,p.item.cell,d.number) then
+            if fdCachedSchedulePossible(cache,capacity,p.item.cell,d.number) then
                 out := FDValue(d.number,out)
             else same := false;
             d := d.next;
@@ -354,6 +469,12 @@ begin
         if ~defined(out) then return false;
         if ~same then begin
             p.item.cell.domain <- fdReverse(out); changed := true;
+            q := cache;
+            while defined(q) do begin
+                if q.task.start.cell == p.item.cell then
+                    q.range := fdTaskRange(q.task,NIL,0);
+                q := q.next;
+            end;
         end;
         p := p.next;
     end;
@@ -468,91 +589,284 @@ begin
     return vars;
 end;
 
-{ Exact *local* support for aliased activities or explicit ends, not
-  whole-schedule enumeration. Fixing presence in the binding map
-  preserves aliases even with duration, demand, capacity or endpoints. }
-function fdResourceLocal(t : FDResourceTask, capacity : FDInt,
-                         fixed : FDCell, base : integer, present : boolean)->boolean;
-var choice,b : FDChoice;
-    vars : FDVars;
-    value,raw : integer;
+{ A local presence/endpoint binding fixes the raw cell value, so
+  shifted occurrences of that cell remain correlated. }
+function fdResourceBind(x : FDInt, value : integer, choices : FDChoice)->FDChoice;
+var b : FDChoice;
+    raw : integer;
+begin
+    raw := value-x.offset; b := fdLookup(choices,x.cell);
+    if defined(b) then begin
+        if b.base = raw then return choices;
+        return NIL;
+    end;
+    if ~fdContains(x.cell.domain,raw) then return NIL;
+    return FDChoice(x.cell,raw,choices);
+end;
+
+function fdResourceRaw(x : FDInt, choices : FDChoice)->FDValue;
+var b : FDChoice;
+begin
+    b := fdLookup(choices,x.cell);
+    if defined(b) then return FDValue(b.base,NIL);
+    return x.cell.domain;
+end;
+
+{ Given duration/start/end/presence bindings, choose the minimum legal
+  demand without enumerating the demand x capacity Cartesian product.
+  A shared demand-capacity cell is scanned jointly. }
+function fdResourceDemandMin(t : FDResourceTask, capacity : FDInt,
+                             choices : FDChoice, positive : boolean)->integer;
+var d : FDValue;
+    demand,cap,low,high : integer;
+begin
+    d := fdResourceRaw(t.demand,choices);
+    if t.demand.cell == capacity.cell then begin
+        while defined(d) do begin
+            demand := d.number+t.demand.offset; cap := d.number+capacity.offset;
+            if demand >= 0 & cap >= 0 & (~positive | demand <= cap) then
+                if ~defined(low) | demand < low then low := demand;
+            d := d.next;
+        end;
+        return low;
+    end;
+    while defined(d) do begin
+        demand := d.number+t.demand.offset;
+        if demand >= 0 then if ~defined(low) | demand < low then low := demand;
+        d := d.next;
+    end;
+    if ~defined(low) then return NIL;
+    d := fdResourceRaw(capacity,choices);
+    while defined(d) do begin
+        cap := d.number+capacity.offset;
+        if cap >= 0 then if ~defined(high) | cap > high then high := cap;
+        d := d.next;
+    end;
+    if ~defined(high) then return NIL;
+    if positive & low > high then return NIL;
+    return low;
+end;
+
+function fdResourceAbsent(t : FDResourceTask, capacity : FDInt,
+                          fixed : FDCell, base : integer)->boolean;
+var choices,b : FDChoice;
+    d : FDValue;
+begin
+    if ~defined(t.presence) then return false;
+    if defined(fixed) then choices := FDChoice(fixed,base,NIL);
+    choices := fdResourceBind(t.presence,0,choices);
+    if ~defined(choices) then return false;
+    d := fdResourceRaw(t.duration,choices);
+    while defined(d) do begin
+        if d.number+t.duration.offset >= 0 then begin
+            b := FDChoice(t.duration.cell,d.number,choices);
+            if defined(fdResourceDemandMin(t,capacity,b,false)) then return true;
+        end;
+        d := d.next;
+    end;
+    return false;
+end;
+
+{ Project locally feasible PRESENT combinations onto start extremes,
+  minimum duration and minimum demand. Only start x duration pairs
+  are enumerated; an explicit end is looked up at the computed sum.
+  Demand and capacity support is reduced to a one-dimensional scan
+  or independent extrema. This also handles affine wrap and aliases.
+  If they do not occur in time fields, compute their minima just once. }
+function fdResourcePresentBounds(t : FDResourceTask, capacity : FDInt,
+                                 fixed : FDCell, base : integer)->FDEnergyTask;
+var choice,withDuration,withStart,b : FDChoice;
+    d,a : FDValue;
+    duration,start,finish,demand,minDuration,minDemand,low,high,positiveMin,zeroMin : integer;
+    coupled,valid : boolean;
 begin
     if defined(fixed) then choice := FDChoice(fixed,base,NIL);
     if defined(t.presence) then begin
-        value := 0; if present then value := 1;
-        raw := value-t.presence.offset;
-        b := fdLookup(choice,t.presence.cell);
-        if defined(b) & b.base <> raw then return false;
-        if ~fdContains(t.presence.cell.domain,raw) then return false;
-        if ~defined(b) then choice := FDChoice(t.presence.cell,raw,choice);
-    end else if ~present then return false;
-    vars := FDVars(t.duration,FDVars(t.demand,FDVars(capacity,NIL)));
-    if present then begin
-        vars := FDVars(t.duration,FDVars(t.demand,FDVars(capacity,FDVars(t.start,NIL))));
-        if defined(t.finish) then
-            vars := FDVars(t.duration,FDVars(t.demand,FDVars(capacity,FDVars(t.start,FDVars(t.finish,NIL)))));
+        choice := fdResourceBind(t.presence,1,choice);
+        if ~defined(choice) then return NIL;
     end;
-    return fdSupport(vars,choice,NIL,
-        function(p:FDValue)->boolean;
-        var count : integer;
-        begin
-            count := fdTupleSize(p);
-            if count <= 2 then return p.number >= 0;
-            if count = 3 then
-                return p.number >= 0 & (~present | p.next.next.number = 0 | p.next.number <= p.number);
-            if count = 4 then return defined(fdCheckedAdd(p.number,p.next.next.next.number));
-            return p.number = fdCheckedAdd(p.next.number,p.next.next.next.next.number);
-        end,
-        function(p:FDValue)->boolean;
-        var duration,demand,cap,finish : integer;
-        begin
-            duration := p.number; p := p.next;
-            demand := p.number; p := p.next;
-            cap := p.number; p := p.next;
-            if duration < 0 | demand < 0 | cap < 0 then return false;
-            if ~present then return true;
-            if duration > 0 & demand > cap then return false;
-            finish := fdCheckedAdd(p.number,duration);
-            if ~defined(finish) then return false;
-            return ~defined(p.next) | p.next.number = finish;
-        end);
+    coupled := t.demand.cell == t.duration.cell | capacity.cell == t.duration.cell |
+               t.demand.cell == t.start.cell | capacity.cell == t.start.cell;
+    if defined(t.finish) then
+        coupled := coupled | t.demand.cell == t.finish.cell | capacity.cell == t.finish.cell;
+    if ~coupled then begin
+        positiveMin := fdResourceDemandMin(t,capacity,choice,true);
+        zeroMin := fdResourceDemandMin(t,capacity,choice,false);
+        if ~defined(zeroMin) then return NIL;
+    end;
+    d := fdResourceRaw(t.duration,choice);
+    while defined(d) do begin
+        duration := d.number+t.duration.offset;
+        if duration >= 0 then begin
+            withDuration := FDChoice(t.duration.cell,d.number,choice);
+            a := fdResourceRaw(t.start,withDuration);
+            while defined(a) do begin
+                start := a.number+t.start.offset;
+                finish := fdCheckedAdd(start,duration);
+                if defined(finish) then begin
+                    withStart := FDChoice(t.start.cell,a.number,withDuration);
+                    valid := true; b := withStart;
+                    if defined(t.finish) then begin
+                        b := fdResourceBind(t.finish,finish,withStart);
+                        valid := defined(b);
+                    end;
+                    if valid then begin
+                        if coupled then demand := fdResourceDemandMin(t,capacity,b,duration > 0)
+                        else if duration > 0 then demand := positiveMin
+                        else demand := zeroMin;
+                        if defined(demand) then begin
+                            if ~defined(low) | start < low then low := start;
+                            if ~defined(high) | start > high then high := start;
+                            if ~defined(minDuration) | duration < minDuration then minDuration := duration;
+                            if ~defined(minDemand) | demand < minDemand then minDemand := demand;
+                        end;
+                    end;
+                end;
+                a := a.next;
+            end;
+        end;
+        d := d.next;
+    end;
+    if ~defined(low) then return NIL;
+    return FDEnergyTask(low,high,minDuration,minDemand,NIL);
 end;
+
+function fdResourceLocal(t : FDResourceTask, capacity : FDInt,
+                         fixed : FDCell, base : integer, present : boolean)->boolean;
+begin
+    if present then return defined(fdResourcePresentBounds(t,capacity,fixed,base));
+    return fdResourceAbsent(t,capacity,fixed,base);
+end;
+
+{ One task's necessary resource projection. NIL means impossible,
+  a zero-duration record means safely omit its load. }
+function fdResourceTaskBounds(p : FDResourceTask, capacity : FDInt,
+                               fixed : FDCell, base : integer,
+                               localCheck : boolean)->FDEnergyTask;
+var range : FDInterval;
+    duration,demand : integer;
+    presence : FDValue;
+    absent : boolean;
+begin
+    duration := fdScheduleMin(p.duration,fixed,base);
+    demand := fdScheduleMin(p.demand,fixed,base);
+    if ~defined(duration) | ~defined(demand) then return NIL;
+    absent := false;
+    if defined(p.presence) then begin
+        presence := fdActualDomain(p.presence,fixed,base);
+        absent := fdContains(presence,0);
+        if ~absent & ~fdContains(presence,1) then return NIL;
+    end;
+    if absent & localCheck then absent := fdResourceAbsent(p,capacity,fixed,base);
+    if absent then return FDEnergyTask(0,0,0,0,NIL);
+    if localCheck then return fdResourcePresentBounds(p,capacity,fixed,base);
+    range := fdTaskRange(FDTask(p.start,duration,demand,NIL),fixed,base);
+    if ~defined(range) then return NIL;
+    return FDEnergyTask(range.low,range.high,duration,demand,NIL);
+end;
+
+function fdResourceNeedsLocal(p : FDResourceTask, capacity : FDInt)->boolean;
+begin return defined(p.finish) | ~fdIndependent(fdResourceVars(p,capacity)); end;
 
 function fdResourcePossible(tasks : FDResourceTask, capacity : FDInt,
                             fixed : FDCell, base : integer)->boolean;
-var p : FDResourceTask;
-    energyTasks : FDEnergyTask;
-    range : FDInterval;
-    duration,demand,cap : integer;
-    presence : FDValue;
-    absent,localCheck : boolean;
+var energy,bounds : FDEnergyTask;
+    cap : integer;
 begin
     cap := fdScheduleMax(capacity,fixed,base);
     if ~defined(cap) then return false;
-    p := tasks;
-    while defined(p) do begin
-        duration := fdScheduleMin(p.duration,fixed,base);
-        demand := fdScheduleMin(p.demand,fixed,base);
-        if ~defined(duration) | ~defined(demand) then return false;
-        absent := false;
-        if defined(p.presence) then begin
-            presence := fdActualDomain(p.presence,fixed,base);
-            absent := fdContains(presence,0);
-            if ~absent & ~fdContains(presence,1) then return false;
+    while defined(tasks) do begin
+        bounds := fdResourceTaskBounds(tasks,capacity,fixed,base,fdResourceNeedsLocal(tasks,capacity));
+        if ~defined(bounds) then return false;
+        if bounds.duration > 0 & bounds.demand > 0 then begin
+            bounds.next := energy; energy := bounds;
         end;
-        localCheck := defined(p.finish) | ~fdIndependent(fdResourceVars(p,capacity));
-        if absent & localCheck then absent := fdResourceLocal(p,capacity,fixed,base,false);
-        if ~absent then begin
-            if localCheck then
-                if ~fdResourceLocal(p,capacity,fixed,base,true) then return false;
-            range := fdTaskRange(FDTask(p.start,duration,demand,NIL),fixed,base);
-            if ~defined(range) then return false;
-            if duration > 0 & demand > 0 then
-                energyTasks := FDEnergyTask(range.low,range.high,duration,demand,energyTasks);
-        end;
-        p := p.next;
+        tasks := tasks.next;
     end;
-    return fdScheduleRangesPossible(energyTasks,cap);
+    return fdScheduleRangesPossible(energy,cap);
+end;
+
+{ Per-pass conditional projections avoid repeating local support of
+  unrelated activities. A capacity candidate affects every activity.
+  Cache records never go into the mutable timetable/energy list. }
+class FDResourceCache;
+var task : FDResourceTask;
+    localCheck : boolean;
+    bounds : FDEnergyTask;
+    next : FDResourceCache;
+end;
+
+function fdResourceAffected(t : FDResourceTask, capacity : FDInt, cell : FDCell)->boolean;
+begin
+    if cell == capacity.cell | cell == t.start.cell |
+       cell == t.duration.cell | cell == t.demand.cell then return true;
+    if defined(t.presence) then if cell == t.presence.cell then return true;
+    if defined(t.finish) then if cell == t.finish.cell then return true;
+    return false;
+end;
+
+function fdResourceCache(tasks : FDResourceTask, capacity : FDInt)->FDResourceCache;
+var head,last,node : FDResourceCache;
+    localCheck : boolean;
+begin
+    while defined(tasks) do begin
+        localCheck := fdResourceNeedsLocal(tasks,capacity);
+        node := FDResourceCache(tasks,localCheck,
+                    fdResourceTaskBounds(tasks,capacity,NIL,0,localCheck),NIL);
+        if ~defined(head) then head := node else last.next := node;
+        last := node; tasks := tasks.next;
+    end;
+    return head;
+end;
+
+function fdCachedResourcePossible(cache : FDResourceCache, capacity : FDInt,
+                                  fixed : FDCell, base : integer)->boolean;
+var bounds,energy : FDEnergyTask;
+    cap : integer;
+begin
+    cap := fdScheduleMax(capacity,fixed,base);
+    if ~defined(cap) then return false;
+    while defined(cache) do begin
+        bounds := cache.bounds;
+        if defined(fixed) & fdResourceAffected(cache.task,capacity,fixed) then
+            bounds := fdResourceTaskBounds(cache.task,capacity,fixed,base,cache.localCheck);
+        if ~defined(bounds) then return false;
+        if bounds.duration > 0 & bounds.demand > 0 then
+            energy := FDEnergyTask(bounds.earliest,bounds.latest,bounds.duration,bounds.demand,energy);
+        cache := cache.next;
+    end;
+    return fdScheduleRangesPossible(energy,cap);
+end;
+
+function fdResourcePass(tasks : FDResourceTask, capacity : FDInt, vars : FDVars,
+                        var changed : boolean)->boolean;
+var cache,q : FDResourceCache;
+    d,out : FDValue;
+    same : boolean;
+begin
+    cache := fdResourceCache(tasks,capacity);
+    if ~fdCachedResourcePossible(cache,capacity,NIL,0) then return false;
+    while defined(vars) do begin
+        d := vars.item.cell.domain; out := NIL; same := true;
+        while defined(d) do begin
+            if fdCachedResourcePossible(cache,capacity,vars.item.cell,d.number) then
+                out := FDValue(d.number,out)
+            else same := false;
+            d := d.next;
+        end;
+        if ~defined(out) then return false;
+        if ~same then begin
+            vars.item.cell.domain <- fdReverse(out); changed := true;
+            q := cache;
+            while defined(q) do begin
+                if fdResourceAffected(q.task,capacity,vars.item.cell) then
+                    q.bounds := fdResourceTaskBounds(q.task,capacity,NIL,0,q.localCheck);
+                q := q.next;
+            end;
+        end;
+        vars := vars.next;
+    end;
+    return true;
 end;
 
 function fdCumulativeResource(s : FDStore, tasks : FDResourceTask, capacity : FDInt)->boolean;
@@ -571,10 +885,7 @@ begin
         p := p.next;
     end;
     s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdCandidatePass(vars,
-            function(fixed:FDCell,base:integer)->boolean;
-            begin return fdResourcePossible(tasks,capacity,fixed,base); end,
-            changed); end,s.hooks);
+        begin return fdResourcePass(tasks,capacity,vars,changed); end,s.hooks);
     return fdPropagate(s);
 end;
 

@@ -1,0 +1,17 @@
+parse ok, starting execution
+forward timetable 4 5
+backward timetable -1 0
+timetable conflict
+own compulsory load excluded
+conditional projection 2 2 2 2
+absence supported
+capacity one excludes presence
+conditional ends force absence
+optional 0
+optional restored 0 or 1
+cached schedules 12 restored 5 5
+matching repaired seed retained
+failed repair seed retained
+warm circuits 6 restored 4 4 4 4
+
+execution ended normally
