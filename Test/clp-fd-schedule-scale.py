@@ -119,13 +119,37 @@ def resource_interval(horizon):
                   "FDResourceTask(b,two,two,NIL,NIL,NIL)),cap)",
                   "d.size() = 4", "d.contains(3)", "~d.contains(4)"], [("d",3)])
 
+
+def explicit_interval(horizon):
+    return model(["d", "e", "a", "b", "one", "two"],
+                 [f"d := fdInt(s,0,{horizon});", f"e := fdInt(s,0,{horizon});",
+                  "a := fdInt(s,0,0);", "b := fdInt(s,3,3);",
+                  "one := fdInt(s,1,1);", "two := fdInt(s,2,2);"],
+                 ["fdCumulativeResource(s,FDResourceTask(a,d,one,NIL,e,"
+                  "FDResourceTask(b,two,two,NIL,NIL,NIL)),two)",
+                  "d.size() = 4", "e.size() = 4", "e.contains(3)"],
+                 [("d",3),("e",3)])
+
+
+def coupled_interval(horizon):
+    return model(["x", "e", "one"],
+                 [f"x := fdInt(s,0,{horizon});",
+                  f"e := fdInt(s,{horizon},{horizon});",
+                  "one := fdInt(s,1,1);"],
+                 ["fdCumulativeResource(s,FDResourceTask(x,x,one,NIL,e,NIL),one)",
+                  "x.size() = 1", f"x.contains({horizon//2})"], [("x",horizon//2)])
+
 cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
          ("routing 6 customers",routing(6)),("routing 8 customers",routing(8)),
          ("wide duration 2001",wide()),
          ("fixed interval 1k",fixed_interval(1000)),
          ("resource interval 1k",resource_interval(1000)),
          ("fixed interval 1b",fixed_interval(1000000000)),
-         ("resource interval 1b",resource_interval(1000000000))]
+         ("resource interval 1b",resource_interval(1000000000)),
+         ("explicit interval 1k",explicit_interval(1000)),
+         ("coupled interval 1k",coupled_interval(1000)),
+         ("explicit interval 1b",explicit_interval(1000000000)),
+         ("coupled interval 1b",coupled_interval(1000000000))]
 for label, source in cases:
     if os.environ.get("LEDA_BENCH_CASE","") not in label:
         continue

@@ -1086,13 +1086,295 @@ begin
            fdResourceAbsentCell(capacity,t,capacity,choices);
 end;
 
+{ Run union: insert a signed interval, merging overlap and adjacency
+  without adding one to the signed maximum. }
+function fdResourceUnion(d : FDDomain, low,high : integer)->FDDomain;
+begin
+    if low > high then return d;
+    if ~defined(d) then return FDDomain(low,high,NIL);
+    if high < d.low & high <> d.low-1 then return FDDomain(low,high,d);
+    if d.high < low & d.high <> low-1 then
+        return FDDomain(d.low,d.high,fdResourceUnion(d.next,low,high));
+    if d.low < low then low := d.low;
+    if d.high > high then high := d.high;
+    return fdResourceUnion(d.next,low,high);
+end;
+
+{ Signed (nonmodular) Minkowski sum or difference. An overflowing
+  endpoint is clipped only if the mathematical interval intersects the
+  signed word. In particular MIN - MIN is zero, not overflow. }
+function fdResourceTimeCombine(a,b : FDDomain, subtract : boolean)->FDDomain;
+var q,out : FDDomain;
+    low,high,m,h,l,r : integer;
+    loOverflow,hiOverflow : boolean;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    while defined(a) do begin
+        q := b;
+        while defined(q) do begin
+            if subtract then begin
+                l := q.high; r := q.low;
+                low := a.low-l; high := a.high-r;
+                loOverflow := (l < 0 & low < a.low) | (l > 0 & low > a.low);
+                hiOverflow := (r < 0 & high < a.high) | (r > 0 & high > a.high);
+                if ~(loOverflow & l < 0) & ~(hiOverflow & r > 0) then begin
+                    if loOverflow then low := m;
+                    if hiOverflow then high := h;
+                    out := fdResourceUnion(out,low,high);
+                end;
+            end else begin
+                l := q.low; r := q.high;
+                low := a.low+l; high := a.high+r;
+                loOverflow := (l > 0 & low < a.low) | (l < 0 & low > a.low);
+                hiOverflow := (r > 0 & high < a.high) | (r < 0 & high > a.high);
+                if ~(loOverflow & l > 0) & ~(hiOverflow & r < 0) then begin
+                    if loOverflow then low := m;
+                    if hiOverflow then high := h;
+                    out := fdResourceUnion(out,low,high);
+                end;
+            end;
+            q := q.next;
+        end;
+        a := a.next;
+    end;
+    return out;
+end;
+
+{ A shared start/duration cell has slope two on each nonwrapping
+  piece. Invert the finish runs by monotone bisection, rather than
+  representing potentially billions of alternating finish values. }
+function fdResourceMid(low,high : integer)->integer;
+var n : integer;
+begin
+    if low < 0 & high >= 0 then begin
+        n := low+high;
+        if (n/2)+(n/2) > n then return n/2-1;
+        return n/2;
+    end;
+    return low+(high-low)/2;
+end;
+
+function fdResourceDoubleGE(n,offset,target : integer)->boolean;
+var f : integer;
+begin
+    f := fdCheckedAdd(n,n+offset);
+    return ~defined(f) | f >= target;
+end;
+
+function fdResourceDoubleLE(n,offset,target : integer)->boolean;
+var f : integer;
+begin
+    f := fdCheckedAdd(n,n+offset);
+    return defined(f) & f <= target;
+end;
+
+function fdResourceDoublePiece(out,finish : FDDomain,
+                               low,high,offset : integer)->FDDomain;
+var l,r,a,b,mid : integer;
+begin
+    while defined(finish) do begin
+        if fdResourceDoubleGE(high,offset,finish.low) &
+           fdResourceDoubleLE(low,offset,finish.high) then begin
+            l := low; r := high;
+            while l < r do begin
+                mid := fdResourceMid(l,r);
+                if fdResourceDoubleGE(mid,offset,finish.low) then r := mid else l := mid+1;
+            end;
+            a := l;
+            l := low; r := high;
+            while l < r do begin
+                mid := fdResourceMid(l,r)+1;
+                if fdResourceDoubleLE(mid,offset,finish.high) then l := mid else r := mid-1;
+            end;
+            b := l;
+            if a <= b then out := fdResourceUnion(out,a,b);
+        end;
+        finish := finish.next;
+    end;
+    return out;
+end;
+
+function fdResourceDoubleStarts(start,finish : FDDomain, offset : integer)->FDDomain;
+var cut : integer;
+    out : FDDomain;
+begin
+    cut := fdDomainMinWord()-offset;
+    while defined(start) do begin
+        if start.low < cut & cut <= start.high then begin
+            out := fdResourceDoublePiece(out,finish,start.low,cut-1,offset);
+            out := fdResourceDoublePiece(out,finish,cut,start.high,offset);
+        end else out := fdResourceDoublePiece(out,finish,start.low,start.high,offset);
+        start := start.next;
+    end;
+    return out;
+end;
+
+{ Forward images keep gaps between nonwrapping start runs, but use
+  the interval hull within a run (alternating parity is not a run). }
+function fdResourceDoubleFinishes(start : FDDomain, offset : integer)->FDDomain;
+var cut,a,b : integer;
+    out : FDDomain;
+begin
+    cut := fdDomainMinWord()-offset;
+    while defined(start) do begin
+        a := fdCheckedAdd(start.low,start.low+offset);
+        b := fdCheckedAdd(start.high,start.high+offset);
+        if start.low < cut & cut <= start.high then begin
+            out := fdResourceUnion(out,a,fdCheckedAdd(cut-1,cut-1+offset));
+            out := fdResourceUnion(out,fdCheckedAdd(cut,cut+offset),b);
+        end else out := fdResourceUnion(out,a,b);
+        start := start.next;
+    end;
+    return out;
+end;
+
+{ A private projection owns one raw run chain per distinct base cell.
+  Never mutate the store or publish a conditional projection. }
+class FDResourceProjection;
+var cell : FDCell;
+    domain : FDDomain;
+    next : FDResourceProjection;
+end;
+
+function fdResourceProjectFind(p : FDResourceProjection, x : FDInt)->FDResourceProjection;
+begin
+    while defined(p) do begin
+        if p.cell == x.cell then return p;
+        p := p.next;
+    end;
+    return NIL;
+end;
+
+function fdResourceProjectInit(t : FDResourceTask, capacity : FDInt,
+                               fixed : FDCell, domain : FDDomain)->FDResourceProjection;
+var vars : FDVars;
+    p : FDResourceProjection;
+    d : FDDomain;
+begin
+    vars := fdResourceVars(t,capacity);
+    while defined(vars) do begin
+        if ~defined(fdResourceProjectFind(p,vars.item)) then begin
+            d := vars.item.cell.domain;
+            if vars.item.cell == fixed then d := fdDomainIntersect(d,domain,0);
+            p := FDResourceProjection(vars.item.cell,d,p);
+        end;
+        vars := vars.next;
+    end;
+    return p;
+end;
+
+function fdResourceProjectActual(p : FDResourceProjection, x : FDInt)->FDDomain;
+begin return fdDomainShift(fdResourceProjectFind(p,x).domain,x.offset); end;
+
+function fdResourceProjectCut(p : FDResourceProjection, x : FDInt, d : FDDomain)->boolean;
+var q : FDResourceProjection;
+begin
+    q := fdResourceProjectFind(p,x);
+    q.domain := fdDomainIntersect(q.domain,d,x.offset);
+    return defined(q.domain);
+end;
+
+{ Separate zero and positive duration because only positive tasks
+  require demand <= capacity. Absent tasks have no time equation.
+  Independent time fields have exact run projections; shared fields
+  intersect in raw coordinates. The bounded repeat is a relaxation
+  for coupled equations, avoiding cardinality-dependent fixpoints. }
+function fdResourceProject(t : FDResourceTask, capacity : FDInt,
+                           fixed : FDCell, domain : FDDomain,
+                           present,positive : boolean)->FDResourceProjection;
+var p : FDResourceProjection;
+    start,duration,finish,demand,cap : FDDomain;
+    m,h,i,n : integer;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    p := fdResourceProjectInit(t,capacity,fixed,domain);
+    if defined(t.presence) then begin
+        n := 0; if present then n := 1;
+        if ~fdResourceProjectCut(p,t.presence,fdDomainRange(n,n)) then return NIL;
+    end else if ~present then return NIL;
+    n := 0; if positive then n := 1;
+    if present & ~positive then duration := fdDomainRange(0,0)
+    else duration := fdDomainRange(n,h);
+    if ~fdResourceProjectCut(p,t.duration,duration) |
+       ~fdResourceProjectCut(p,t.demand,fdDomainRange(0,h)) |
+       ~fdResourceProjectCut(p,capacity,fdDomainRange(0,h)) then return NIL;
+    if ~present then return p;
+    { Cancel identical time cells in the modular equation first.
+      The subsequent signed interval equation still checks overflow. }
+    if defined(t.finish) then begin
+        if t.finish.cell == t.start.cell then begin
+            n := t.finish.offset-t.start.offset;
+            if ~fdResourceProjectCut(p,t.duration,fdDomainRange(n,n)) then return NIL;
+        end;
+        if t.finish.cell == t.duration.cell then begin
+            n := t.finish.offset-t.duration.offset;
+            if ~fdResourceProjectCut(p,t.start,fdDomainRange(n,n)) then return NIL;
+        end;
+    end;
+    for i := 1 to 3 do begin
+        if positive then begin
+            if capacity.cell == t.demand.cell then begin
+                if capacity.offset-t.demand.offset < 0 then return NIL;
+            end else begin
+                demand := fdResourceProjectActual(p,t.demand);
+                cap := fdResourceProjectActual(p,capacity);
+                if ~fdResourceProjectCut(p,t.demand,fdDomainRange(0,fdDomainHigh(cap))) |
+                   ~fdResourceProjectCut(p,capacity,fdDomainRange(demand.low,h)) then return NIL;
+            end;
+        end;
+        start := fdResourceProjectActual(p,t.start);
+        duration := fdResourceProjectActual(p,t.duration);
+        if ~defined(start) | ~defined(duration) then return NIL;
+        if defined(t.finish) then finish := fdResourceProjectActual(p,t.finish)
+        else finish := fdDomainRange(m,h);
+        if ~defined(finish) then return NIL;
+        if t.start.cell == t.duration.cell then begin
+            if ~fdResourceProjectCut(p,t.start,fdResourceDoubleStarts(start,finish,
+                         t.duration.offset-t.start.offset)) then return NIL;
+            start := fdResourceProjectActual(p,t.start);
+            duration := fdResourceProjectActual(p,t.duration);
+        end;
+        if ~fdResourceProjectCut(p,t.start,fdResourceTimeCombine(finish,duration,true)) |
+           ~fdResourceProjectCut(p,t.duration,fdResourceTimeCombine(finish,start,true)) then return NIL;
+        if defined(t.finish) then begin
+            if t.start.cell == t.duration.cell then
+                finish := fdResourceDoubleFinishes(fdResourceProjectActual(p,t.start),
+                           t.duration.offset-t.start.offset)
+            else finish := fdResourceTimeCombine(start,duration,false);
+            if ~fdResourceProjectCut(p,t.finish,finish) then return NIL;
+        end;
+    end;
+    return p;
+end;
+
+function fdResourceProjectBounds(p : FDResourceProjection, t : FDResourceTask)->FDEnergyTask;
+var start,duration,demand : FDDomain;
+begin
+    if ~defined(p) then return NIL;
+    start := fdResourceProjectActual(p,t.start);
+    duration := fdResourceProjectActual(p,t.duration);
+    demand := fdResourceProjectActual(p,t.demand);
+    return FDEnergyTask(start.low,fdDomainHigh(start),duration.low,demand.low,NIL);
+end;
+
+function fdResourceMergeBounds(a,b : FDEnergyTask)->FDEnergyTask;
+begin
+    if ~defined(a) then return b;
+    if ~defined(b) then return a;
+    if b.earliest < a.earliest then a.earliest := b.earliest;
+    if b.latest > a.latest then a.latest := b.latest;
+    if b.duration < a.duration then a.duration := b.duration;
+    if b.demand < a.demand then a.demand := b.demand;
+    return a;
+end;
+
 { Project locally feasible PRESENT combinations onto start extremes,
   minimum duration and minimum demand. Only start x duration pairs
   are enumerated; an explicit end is looked up at the computed sum.
   Demand and capacity support is reduced to a one-dimensional scan
   or independent extrema. This also handles affine wrap and aliases.
   If they do not occur in time fields, compute their minima just once. }
-function fdResourcePresentBounds(t : FDResourceTask, capacity : FDInt,
+function fdResourcePresentPointBounds(t : FDResourceTask, capacity : FDInt,
                                  fixed : FDCell, base : integer)->FDEnergyTask;
 var choice,withDuration,withStart,b : FDChoice;
     d,a : FDValue;
@@ -1148,6 +1430,23 @@ begin
     end;
     if ~defined(low) then return NIL;
     return FDEnergyTask(low,high,minDuration,minDemand,NIL);
+end;
+
+{ Keep exact enumeration for genuinely small local products, including
+  parity and other coupled correlations not representable as runs. }
+function fdResourcePresentBounds(t : FDResourceTask, capacity : FDInt,
+                                 fixed : FDCell, base : integer)->FDEnergyTask;
+var a,b : FDEnergyTask;
+    d : FDDomain;
+    starts,durations : integer;
+begin
+    starts := fdDomainSize(fdActualRanges(t.start,fixed,base));
+    durations := fdDomainSize(fdActualRanges(t.duration,fixed,base));
+    if starts <= 64 & durations <= 64 then return fdResourcePresentPointBounds(t,capacity,fixed,base);
+    d := fdDomainRange(base,base);
+    a := fdResourceProjectBounds(fdResourceProject(t,capacity,fixed,d,true,false),t);
+    b := fdResourceProjectBounds(fdResourceProject(t,capacity,fixed,d,true,true),t);
+    return fdResourceMergeBounds(a,b);
 end;
 
 function fdResourceLocal(t : FDResourceTask, capacity : FDInt,
@@ -1280,7 +1579,8 @@ end;
 { Wide flexible domains retain the common energetic bounds and use
   a single compulsory profile per cell. Recompute the local projection
   for every affected activity, including explicit end and presence
-  aliases, when the compressed independent path is not applicable.
+  aliases. The point predicate remains an oracle and the compressed
+  projection uses necessary conditions on runs.
   An old compulsory contribution is a lower bound even when
   duration, demand or capacity is narrowed. Remove only the tested
   activity's original contribution before checking its new compulsory
@@ -1373,7 +1673,7 @@ end;
 { A cell may occur in multiple independent activities, even in
   different roles and shifted views. Each occurrence is filtered
   separately in its own coordinates. Explicit ends and aliases within
-  an affected activity retain the general point predicate. }
+  an affected activity use the shared raw-cell projection below. }
 function fdResourceWideIndependent(cache : FDResourceCache, capacity : FDInt,
                                    fixed : FDCell)->boolean;
 begin
@@ -1454,6 +1754,118 @@ begin
     return d;
 end;
 
+{ Project a single branch onto the selected raw cell, then apply
+  necessary timetable cuts. New compulsory loads use branch minima;
+  remove only the snapshot activity's original contribution. }
+function fdResourceProjectProfile(node : FDResourceCache, capacity : FDInt,
+                                  fixed : FDInt, d : FDDomain, cap : integer,
+                                  profile : FDTimeProfile,
+                                  present,positive : boolean)->FDDomain;
+var p : FDResourceProjection;
+    t : FDResourceTask;
+    old,bounds : FDEnergyTask;
+    segment : FDTimeSegment;
+    low,high,load,m,h,limit,finish : integer;
+begin
+    t := node.task; old := node.bounds;
+    p := fdResourceProject(t,capacity,fixed.cell,d,present,positive);
+    if ~defined(p) then return NIL;
+    d := fdResourceProjectFind(p,fixed).domain;
+    if ~present | ~positive then return d;
+    bounds := fdResourceProjectBounds(p,t);
+    m := fdDomainMinWord(); h := m-1;
+    if fixed.cell == capacity.cell then
+        d := fdDomainRestrict(d,capacity.offset,bounds.demand,h);
+    if bounds.demand = 0 & ~(fixed.cell == t.demand.cell) then return d;
+    if fixed.cell == t.demand.cell then
+        d := fdDomainRestrict(d,t.demand.offset,0,cap);
+    finish := bounds.earliest+bounds.duration;
+    if defined(t.finish) then begin
+        low := fdResourceProjectActual(p,t.finish).low;
+        if low > finish then finish := low;
+    end;
+    segment := profile.segments;
+    while defined(segment) & defined(d) do begin
+        load := segment.load;
+        if old.duration > 0 & old.demand > 0 &
+           old.latest <= segment.low & segment.high <= old.earliest+old.duration then
+            load := load-old.demand;
+        limit := cap-load;
+        if bounds.demand > limit then begin
+            if fixed.cell == t.start.cell then begin
+                low := fdCheckedAdd(segment.low,-(bounds.duration-1));
+                if ~defined(low) then low := m;
+                high := segment.high-1;
+                d := fdDomainSubtract(d,fdDomainRange(low,high),t.start.offset);
+                if finish > segment.low then
+                    d := fdDomainRestrict(d,t.start.offset,segment.high,h);
+            end;
+            if defined(t.finish) then
+                if fixed.cell == t.finish.cell & bounds.latest < segment.high then
+                    d := fdDomainRestrict(d,t.finish.offset,m,segment.low);
+            if fixed.cell == t.duration.cell & bounds.latest < segment.high then begin
+                if segment.low < bounds.earliest then return NIL;
+                high := segment.low-bounds.earliest;
+                { A nonnegative mathematical difference above MAX
+                  imposes no duration restriction. }
+                if high >= 0 then d := fdDomainRestrict(d,t.duration.offset,0,high);
+            end;
+        end;
+        if bounds.latest < segment.high & segment.low < finish then begin
+            if fixed.cell == t.demand.cell then
+                d := fdDomainRestrict(d,t.demand.offset,0,limit);
+            if fixed.cell == capacity.cell then begin
+                if bounds.demand > h-load then return NIL;
+                d := fdDomainRestrict(d,capacity.offset,load+bounds.demand,h);
+            end;
+        end;
+        segment := segment.next;
+    end;
+    return d;
+end;
+
+function fdResourceProjectedDomain(cache : FDResourceCache, capacity : FDInt,
+                                   fixed : FDInt, d : FDDomain, cap : integer,
+                                   profile : FDTimeProfile)->FDDomain;
+var q,out,original : FDDomain;
+    segment : FDTimeSegment;
+    t : FDResourceTask;
+    low : integer;
+begin
+    original := d;
+    if fixed.cell == capacity.cell then begin
+        low := 0; segment := profile.segments;
+        while defined(segment) do begin
+            if segment.load > low then low := segment.load;
+            segment := segment.next;
+        end;
+        d := fdDomainRestrict(d,capacity.offset,low,fdDomainMinWord()-1);
+    end;
+    while defined(cache) & defined(d) do begin
+        t := cache.task;
+        if fdResourceAffected(t,capacity,fixed.cell) then begin
+            if ~cache.localCheck then
+                d := fdResourceIndependentDomain(FDResourceCache(t,false,cache.bounds,NIL),
+                                                  capacity,fixed.cell,d,cap,profile)
+            else begin
+                out := fdResourceProjectProfile(cache,capacity,fixed,d,cap,profile,false,false);
+                q := fdResourceProjectProfile(cache,capacity,fixed,d,cap,profile,true,false);
+                while defined(q) do begin
+                    out := fdResourceUnion(out,q.low,q.high); q := q.next;
+                end;
+                q := fdResourceProjectProfile(cache,capacity,fixed,d,cap,profile,true,true);
+                while defined(q) do begin
+                    out := fdResourceUnion(out,q.low,q.high); q := q.next;
+                end;
+                d := out;
+            end;
+        end;
+        cache := cache.next;
+    end;
+    if fdDomainSame(d,original) then return original;
+    return d;
+end;
+
 function fdResourcePass(tasks : FDResourceTask, capacity : FDInt, vars : FDVars,
                         var changed : boolean)->boolean;
 var cache,q : FDResourceCache;
@@ -1474,8 +1886,7 @@ begin
             if ~defined(profile) then return false;
             if fdResourceWideIndependent(cache,capacity,vars.item.cell) then
                 out := fdResourceIndependentDomain(cache,capacity,vars.item.cell,d,cap,profile)
-            else out := fdDomainFilter(d,function(n:integer)->boolean;
-                begin return fdResourceProfilePossible(cache,capacity,vars.item.cell,n,cap,profile); end);
+            else out := fdResourceProjectedDomain(cache,capacity,vars.item,d,cap,profile);
         end else out := fdDomainFilter(d,function(n:integer)->boolean;
             begin return fdCachedResourcePossible(cache,capacity,vars.item.cell,n); end);
         if ~defined(out) then return false;

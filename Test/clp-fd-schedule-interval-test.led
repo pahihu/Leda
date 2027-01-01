@@ -14,6 +14,8 @@ var s : FDStore;
     fixedCache : FDTaskRangeCache;
     resourceCache : FDResourceCache;
     profile : FDTimeProfile;
+    projection : FDResourceProjection;
+    bounds1,bounds2 : FDEnergyTask;
 begin
     m := fdDomainMinWord(); h := m-1;
     { Independent membership oracle, including signed wrap and sparse cuts. }
@@ -144,4 +146,122 @@ begin
                 end else if defined(actual) then ok := false;
             end;
     if ok then print("shared demand capacity oracle\n");
+    { Signed interval arithmetic at both word limits. Compare every
+      value in small sparse run pairs with checked scalar arithmetic. }
+    ok := true;
+    for i := -2 to 2 do
+        for j := -2 to 2 do begin
+            p := fdDomainShift(fdDomainRange(-2,2),h+i);
+            q := fdDomainShift(fdDomainRange(-2,2),h+j);
+            for k := 0 to 1 do begin
+                r := fdResourceTimeCombine(p,q,k = 1);
+                want := NIL;
+                for a := -2 to 2 do
+                    for b := -2 to 2 do begin
+                        n := a+h+i; actual := b+h+j;
+                        if k = 1 then begin
+                            expected := n-actual;
+                            if (actual < 0 & expected < n) | (actual > 0 & expected > n) then
+                                expected := NIL;
+                        end else expected := fdCheckedAdd(n,actual);
+                        if defined(expected) then want := fdResourceUnion(want,expected,expected);
+                    end;
+                if ~fdDomainSame(r,want) then ok := false;
+            end;
+        end;
+    if ok then print("signed time interval oracle\n");
+
+    { Independently check the compressed present projection against
+      the original exact Cartesian oracle. For coupled fields it is
+      a superset; independent fields must have exactly the same bounds. }
+    ok := true;
+    for i := 1 to 5 do begin
+        s := newFDStore(); x := fdInt(s,-3,4); y := fdInt(s,-1,5);
+        z := fdFromValues(s,FDValue(-1,FDValue(2,FDValue(4,FDValue(7,NIL)))));
+        dem := fdInt(s,0,3); cap := fdInt(s,1,2);
+        resource := FDResourceTask(x,y,dem,NIL,z,NIL);
+        if i = 2 then resource.finish := x+2;
+        if i = 3 then resource.duration := x+1;
+        if i = 4 then resource.demand := y+1;
+        if i = 5 then begin resource.duration := x+h; resource.finish := y+h; end;
+        for n := -3 to 4 do begin
+            bounds1 := fdResourcePresentPointBounds(resource,cap,x.cell,n);
+            projection := fdResourceProject(resource,cap,x.cell,fdDomainRange(n,n),true,false);
+            bounds2 := fdResourceProjectBounds(projection,resource);
+            projection := fdResourceProject(resource,cap,x.cell,fdDomainRange(n,n),true,true);
+            bounds2 := fdResourceMergeBounds(bounds2,fdResourceProjectBounds(projection,resource));
+            if defined(bounds1) then begin
+                if ~defined(bounds2) then ok := false
+                else if bounds2.earliest > bounds1.earliest | bounds2.latest < bounds1.latest |
+                        bounds2.duration > bounds1.duration | bounds2.demand > bounds1.demand then ok := false;
+                if i = 1 & defined(bounds2) then
+                    if bounds2.earliest <> bounds1.earliest | bounds2.latest <> bounds1.latest |
+                       bounds2.duration <> bounds1.duration | bounds2.demand <> bounds1.demand then ok := false;
+            end else if i = 1 & defined(bounds2) then ok := false;
+        end;
+    end;
+    if ok then print("compressed present projection oracle\n");
+
+    { Explicit end, sparse finish support and rollback on a billion
+      value domain. No start x duration enumeration is possible. }
+    s := newFDStore(); x := fdInt(s,0,1000000000); old := x.cell.domain;
+    dur := fdInt(s,2,2); z := fdFromValues(s,FDValue(4,FDValue(999999999,NIL)));
+    cap := fdInt(s,1,1);
+    resource := FDResourceTask(x,dur,cap,NIL,z,NIL);
+    for fdCumulativeResource(s,resource,cap) do
+        if x.size() = 2 & x.contains(2) & x.contains(999999997) then
+            print("wide sparse explicit end\n");
+    if cfunction Leda_object_equals(x.cell.domain,old)->boolean then print("explicit end rollback\n");
+
+    s := newFDStore(); x := fdInt(s,0,1000000000); z := fdInt(s,0,1000000000);
+    cap := fdInt(s,2,2);
+    resource := FDResourceTask(fdInt(s,0,0),x,fdInt(s,1,1),NIL,z,
+                   FDResourceTask(fdInt(s,3,3),fdInt(s,2,2),cap,NIL,NIL,NIL));
+    if fdCumulativeResource(s,resource,cap) & x.size() = 4 & z.size() = 4 &
+       x.contains(3) & z.contains(3) then print("wide explicit duration profile\n");
+
+    s := newFDStore(); x := fdInt(s,0,1000000000); dur := fdInt(s,0,1000000000);
+    cap := fdInt(s,1,1);
+    resource := FDResourceTask(x,dur,cap,NIL,x+7,NIL);
+    if fdCumulativeResource(s,resource,cap) & dur.size() = 1 & dur.contains(7) &
+       x.size() = 1000000001 then print("wide aliased finish cancellation\n");
+
+    s := newFDStore(); x := fdInt(s,0,1000000000); cap := fdInt(s,1,1);
+    resource := FDResourceTask(x,x,cap,NIL,fdInt(s,1000000000,1000000000),NIL);
+    if fdCumulativeResource(s,resource,cap) & x.size() = 1 & x.contains(500000000) then
+        print("wide doubled time inverse\n");
+    s := newFDStore(); x := fdInt(s,0,1000000000); cap := fdInt(s,1,1);
+    resource := FDResourceTask(x,x,cap,NIL,fdInt(s,999999999,999999999),NIL);
+    if ~fdCumulativeResource(s,resource,cap) then print("wide doubled parity conflict\n");
+
+    s := newFDStore(); x := fdInt(s,0,1000000000); cap := fdInt(s,5,5);
+    resource := FDResourceTask(fdInt(s,0,0),x,x, NIL,fdInt(s,0,1000000000),NIL);
+    if fdCumulativeResource(s,resource,cap) & x.size() = 6 & x.contains(5) then
+        print("wide coupled duration demand\n");
+
+    s := newFDStore(); x := fdInt(s,m,h); cap := fdInt(s,1,1);
+    resource := FDResourceTask(x,fdInt(s,2,2),cap,NIL,x+2,NIL);
+    if fdCumulativeResource(s,resource,cap) & x.contains(m) & x.contains(h-2) &
+       ~x.contains(h-1) & ~x.contains(h) then print("whole word aliased end\n");
+    { Finish minima can force compulsory overlap even when the
+      independent start/duration minima do not. }
+    s := newFDStore(); x := fdInt(s,0,1000000000); dur := fdInt(s,1,1000000000);
+    cap := fdInt(s,1,1);
+    resource := FDResourceTask(x,dur,cap,NIL,fdInt(s,1000000000,1000000000),
+                   FDResourceTask(fdInt(s,3,3),fdInt(s,2,2),cap,NIL,NIL,NIL));
+    if fdCumulativeResource(s,resource,cap) & x.contains(5) & ~x.contains(4) &
+       x.contains(999999999) & ~dur.contains(999999996) & dur.contains(999999995) then
+        print("wide explicit finish profile\n");
+
+    s := newFDStore(); x := fdInt(s,m,h); cap := fdInt(s,1,1);
+    resource := FDResourceTask(x,x+h,cap,NIL,fdInt(s,1,1),NIL);
+    if fdCumulativeResource(s,resource,cap) & x.size() = 1 &
+       x.contains((1-h)/2) then print("whole word doubled affine inverse\n");
+
+    { Presence aliases duration: absence imposes no end equation;
+      presence requires duration one, despite full-word raw storage. }
+    s := newFDStore(); x := fdInt(s,m,h); cap := fdInt(s,1,1);
+    resource := FDResourceTask(fdInt(s,0,0),x,x,x,fdInt(s,2,2),NIL);
+    if fdCumulativeResource(s,resource,cap) & x.size() = 1 & x.contains(0) then
+        print("wide presence duration alias\n");
 end;

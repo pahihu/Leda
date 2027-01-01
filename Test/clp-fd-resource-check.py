@@ -58,7 +58,7 @@ def field(maximum):
     return variable() if rng.randrange(3) else (None, rng.randrange(maximum+1))
 
 
-models = 84
+models = 90
 for case in range(models):
     domains = [sorted(rng.sample(range(-1, 4), rng.randint(1, 4))) for _ in names]
     if case % 4 == 0:
@@ -72,7 +72,7 @@ for case in range(models):
         tasks = [((0, 0), (1, 0), (None, 1), (2, 0), (3, 0)),
                  ((None, 0), (None, 2), (None, 1), None, None)]
         cap = (4, 0)
-    if case >= 72:
+    if 72 <= case < 84:
         # A wide raw cell crosses the candidate threshold; enumerate
         # only small auxiliary domains to keep the independent oracle cheap.
         domains = [list(range(-2,67)), [0,1,2], [0,1], [0], [1,2]]
@@ -94,6 +94,27 @@ for case in range(models):
         else:
             tasks = [((0,0),(None,2),(None,1),None,None),
                      ((0,1 if case == 77 else 2),(None,2),(None,2),None,None)]
+    if case >= 84:
+        # Force the projected wide path with within-activity aliases,
+        # explicit ends, and a narrow independent auxiliary product.
+        domains = [list(range(-3,68)), [0,1,2], [0,1], [0], [1,2]]
+        cap = (None,2)
+        blocker = ((None,30),(None,3),(None,2),None,None)
+        k = case-84
+        if k == 0:
+            tasks = [((0,0),(0,-1),(None,1),None,(None,65))]
+        elif k == 1:
+            tasks = [((0,0),(None,2),(None,2),None,(0,2)),blocker]
+        elif k == 2:
+            cap = (None,5)
+            tasks = [((None,0),(0,0),(0,1),None,(0,0))]
+        elif k == 3:
+            tasks = [((None,0),(0,0),(0,1),(0,0),(None,2))]
+        elif k == 4:
+            cap = (0,0)
+            tasks = [((None,0),(0,0),(None,1),None,(0,0)),blocker]
+        else:
+            tasks = [((0,0),(1,0),(2,0),None,(1,1))]
     args = [",".join("NIL" if x is None else view(x) for x in task) for task in tasks]
     goal = f'fdCumulativeResource(s,{linked(args,"FDResourceTask")},{view(cap)})'
     for base in itertools.product(*domains):

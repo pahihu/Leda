@@ -1906,10 +1906,10 @@ role in each activity:
 
 A shared raw cell may have different roles and offsets in different
 independent activities; intersect each role's restrictions in raw
-coordinates. Explicit-end and within-activity alias projections still
-use their general point predicate where necessary. Their local demand
-and capacity minima now use compressed nonnegative intersections,
-including when they share a cell. Absence only requires a feasible
+coordinates. Explicit-end and within-activity alias projections use a separate
+private raw-cell projection (see below). Local demand and capacity
+minima use compressed nonnegative intersections, including when
+they share a cell. Absence only requires a feasible
 nonnegative witness for each duration/demand/capacity base cell under
 the selected presence binding; it no longer enumerates durations.
 
@@ -1920,12 +1920,69 @@ whole-signed-word starts and capacity, and billion-value duration and
 demand domains. The interval scheduling search regression now uses a
 billion-value start horizon. Both are run under GC stress on the
 interpreter and generated-C backend. There is no change to posting or
-search APIs. Explicit-end and coupled-variable wide local projections,
-and energetic filtering beyond the timetable relaxation, remain
-future optimization work.
+search APIs. Additional energetic filtering beyond the timetable
+relaxation remains future optimization work.
 
 The optional =clp-fd-schedule-scale.py= benchmark also exercises the
 fixed-start and resource-duration models at 1,000 and 1,000,000,000
 upper bounds. Use =LEDA_BENCH_CASE=1k= for a before/after comparison
 with previous libraries and =LEDA_BENCH_CASE=1b= for the compressed
 wide cases; each verifies a known witness as well as the expected cuts.
+
+
+** Explicit-end and coupled-variable run projections
+
+The local PRESENT projection no longer expands large start and duration
+domains into Cartesian products. It partitions duration into zero and
+positive cases and keeps one temporary immutable run chain per distinct
+raw cell; the projection records themselves are local and mutable. It
+intersects each affine view with its nonnegative or Boolean condition,
+then applies checked signed Minkowski run sums/differences to
+=start + duration = finish=. An implicit end uses the whole signed
+word. Overflowing mathematical endpoints are clipped, not wrapped;
+affine translations of the raw runs still wrap normally. Fully independent
+fields have exact local support projections, including holes.
+Positive duration additionally requires demand <= capacity; zero
+duration and absence do not impose that inequality.
+
+When finish shares the start or duration cell, cancel the raw
+coefficient to determine the other field, then enforce the signed
+time equation. A shared start/duration cell has slope two on each
+nonwrapping piece; invert each permitted finish run by monotone
+bisection in signed coordinates. A singleton odd finish can thus be
+rejected without enumerating the start domain. A broadly varying
+finish may retain parity holes in its interval hull until later
+narrowing. Other shared-field correlations are conservatively
+intersected in raw coordinates for three bounded rounds; this is a
+necessary-condition relaxation, not complete local domain consistency
+for arbitrary aliases. The original exact Cartesian predicate is
+retained when both start/duration cardinalities are at most 64,
+including final singleton validation.
+
+For wide cells, union the absent/zero/positive branch projections of
+each affected activity, then intersect across activities. A positive
+branch applies necessary compulsory-profile exclusions in each
+selected field: forbidden start intervals, duration ceilings when
+the latest start precedes a segment's end, demand ceilings on
+compulsory overlap and capacity lower bounds. Old compulsory loads
+are removed only for the activity being tested. Independent
+activities retain their earlier compressed per-role filter even in
+mixed models. No wide value-wise fallback remains for explicit ends
+or aliases. The compressed coupled/profile path can retain more
+candidates than the former repeated point predicate; it can also
+prune more by separating zero/positive/absent cases and using
+explicit finish minima for compulsory overlap. Small-cell
+energetic checks and exact final feasibility remain in use.
+
+The schedule-interval regression checks signed sum/difference
+clipping against scalar arithmetic, local projection bounds against
+the old point oracle, sparse explicit ends and rollback, profile
+cuts reflected through explicit ends, cancellation, doubled-time
+inversion and parity conflict, duration/demand coupling and
+whole-word shifted ends, explicit finish profile cuts and presence
+aliases. The exhaustive resource oracle also covers six new wide
+coupled models. The scale benchmark includes explicit and
+coupled models at 1,000 and 1,000,000,000 upper bounds. Specialized
+flexible scheduling search and variable-setup search remain the
+next development stages; additional partial-overlap energetic
+rules remain incomplete.

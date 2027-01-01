@@ -14,5 +14,18 @@ wide shared demand capacity
 wide absent aliases
 incompatible absent aliases
 shared demand capacity oracle
+signed time interval oracle
+compressed present projection oracle
+wide sparse explicit end
+explicit end rollback
+wide explicit duration profile
+wide aliased finish cancellation
+wide doubled time inverse
+wide doubled parity conflict
+wide coupled duration demand
+whole word aliased end
+wide explicit finish profile
+whole word doubled affine inverse
+wide presence duration alias
 
 execution ended normally
