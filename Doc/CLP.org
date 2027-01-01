@@ -634,6 +634,34 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   cells are labeled. Durations and delays remain nonnegative constants,
   and depot arcs remain delay-free in this interface.
 
+- =fdSequenceSetupVars(s,starts,durations,successors,presences,setups,
+  departure,deadline)= retains the optional-job semantics but takes
+  FDInt duration views in an FDVars list, and
+  =FDSetupVarArc(source,target,delay,next)= entries with FDInt delay
+  views. All nonself arcs, including arcs to and from depot 1, must
+  be listed explicitly; duplicate entries must denote the same affine
+  view. All duration and delay views must be nonnegative even for
+  absent jobs and unused arcs. The depot self-loop needs no entry.
+  An optional departure view imposes departure+delay <= first start;
+  an optional deadline view imposes last start+duration+delay <= deadline.
+  NIL independently disables either bound; when both are supplied,
+  departure <= deadline also holds for empty routes. Each selected
+  real-job outgoing arc requires a representable endpoint, even with
+  NIL deadline. Local arc checks handle affine aliases by jointly
+  enumerating shared cells and using extrema for independent fields.
+  Distinct arc checks remain a relaxation until complete assignment.
+  A common feasibility graph checks singleton cells once per pass;
+  nonsingleton cells use candidate probes. The original constant
+  interfaces remain available for cheaper fixed-time models.
+- =fdSequenceCost(s,successors,costs,total)= constrains the sum of
+  selected arc costs to an FDInt total independently of travel delays.
+  The square FDRows matrix has nonnegative costs and zero diagonal
+  (omitted jobs and an empty depot are free). Each row is an indexed
+  FD element constraint; their values are summed by an FD expression.
+  The matrix is rejected if the sum of row maxima cannot fit a signed
+  integer, even if a particular route would fit. This constraint does
+  not itself enforce the circuit or allowed transitions.
+
 - =FDTransition(source,symbol,target,next)= builds a list of deterministic
   automaton edges with signed integer state and symbol labels. Missing
   edges reject; conflicting targets for the same source and symbol
@@ -1630,8 +1658,18 @@ travel is incorporated by intersecting the start windows with [1,5]
 for a depot horizon of 7. A symmetry break assigns the first customer
 to vehicle 1. The model enumerates 16 feasible assignments; this is a
 small feasibility example, not a general optimized VRPTW solver.
-Arbitrary depot travel times would need corresponding conditional
-first/last-arc time constraints.
+The extended model =Test/clp-fd-vrptw-opt.led= uses variable durations,
+asymmetric depot and intercustomer travel, explicit depot departure/return
+bounds, and a separate asymmetric cost matrix. Branch-and-bound obtains
+minimum travel cost 19 and 12 optimal assignments. The two routes are
+depot-2-depot and depot-3-4-depot. It is still a small exact example,
+not a specialized large-instance routing optimizer.
+
+=clp-fd-seqvars-test.led= checks timed depot arcs, optional and aliased
+views, rollback, overflow, invalid inputs and cost propagation.
+=clp-fd-seqvars-gc.led= combines sequence and cost labeling under forced
+collection. =clp-fd-seqvars-check.py= enumerates small raw assignments
+independently, comparing all solutions and restored domains.
 
 =clp-fd-large-schedule.led= checks a 2001-value start domain with an
 interior forbidden interval, both boundary values, wide affine

@@ -1,0 +1,28 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+include "clp-fd-sequence.led";
+var s : FDStore;
+    a,d,q,p,u,v,z : FDInt;
+    path,vars : FDVars;
+    travel : FDSetupVarArc;
+    costs : FDRows;
+    count : integer;
+begin
+    s := newFDStore();
+    a := fdInt(s,0,1); d := fdInt(s,0,1); q := fdInt(s,0,1);
+    p := fdInt(s,0,1); u := fdInt(s,1,2); v := fdInt(s,1,2); z := fdInt(s,0,3);
+    path := FDVars(u,FDVars(v,NIL));
+    vars := FDVars(a,FDVars(d,FDVars(q,FDVars(p,FDVars(z,path)))));
+    travel := FDSetupVarArc(1,2,q,FDSetupVarArc(2,1,q,NIL));
+    costs := FDRows(FDValue(0,FDValue(1,NIL)),FDRows(FDValue(2,FDValue(0,NIL)),NIL));
+    count := 0;
+    for fdSequenceSetupVars(s,FDVars(a,NIL),FDVars(d,NIL),path,
+          FDVars(p,NIL),travel,fdInt(s,0,0),fdInt(s,2,2)) &
+        fdSequenceCost(s,path,costs,z) & fdLabel(s,vars,true,false) do count := count+1;
+    print("variable sequence and cost "+count+" restored "+a.size()+" "+d.size()+" "+q.size()+" "+p.size()+" "+u.size()+" "+v.size()+" "+z.size()+"\n");
+    if defined(s.hooks) then print("unexpected hooks\n");
+end;

@@ -1,0 +1,21 @@
+parse ok, starting execution
+variable depot path 2 1
+variable start and duration 4 3
+tight depot timing 3 1
+variable rollback 4 3 2
+aliased three-term inequality 0 or 1
+absent nonnegative 2 2 2 1 2
+departure overflow rejected
+return overflow rejected
+missing depot arc rejected
+conflicting duplicate arc rejected
+mixed store rejected
+empty depot window rejected
+empty route 1
+cost backward 2 1
+cost forward 4
+cost restored 2 2 8
+cost sum overflow rejected
+nonzero self cost rejected
+
+execution ended normally

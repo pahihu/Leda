@@ -1,0 +1,88 @@
+{ Two identical vehicles, three unit-demand customers, capacity 2.
+  Asymmetric depot and intercustomer travel times differ from costs.
+  A customer service time is variable; the depot window [0,9] is
+  enforced by the selected first and last arcs, not by preprocessing
+  customer time windows. Minimize total travel cost. }
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+include "clp-fd-sequence.led";
+include "clp-fd-search.led";
+
+var s : FDStore;
+    a,b,c,db,pa,pb,pc,qa,qb,qc,depart,deadline,cost1,cost2,total : FDInt;
+    p,q : array[FDInt];
+    starts,durations,flags1,flags2,vars : FDVars;
+    travel : FDSetupVarArc;
+    costs,travelTimes : FDRows;
+    row : FDValue;
+    rows : FDRows;
+    i,j,count : integer;
+begin
+    s := newFDStore();
+    a := fdInt(s,1,3); b := fdInt(s,3,5); c := fdInt(s,4,6);
+    db := fdInt(s,1,2);
+    starts := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    durations := FDVars(fdInt(s,1,1),FDVars(db,FDVars(fdInt(s,1,1),NIL)));
+    depart := fdInt(s,0,0); deadline := fdInt(s,9,9);
+    pa := fdInt(s,1,1); qa := fdInt(s,0,0); { vehicle symmetry }
+    pb := fdInt(s,0,1); pc := fdInt(s,0,1);
+    qb := fdInt(s,0,1); qc := fdInt(s,0,1);
+    flags1 := FDVars(pa,FDVars(pb,FDVars(pc,NIL)));
+    flags2 := FDVars(qa,FDVars(qb,FDVars(qc,NIL)));
+    p := newArray[FDInt](1,4); q := newArray[FDInt](1,4);
+    for i := 1 to 4 do begin
+        p.atPut(i,fdInt(s,1,4)); q.atPut(i,fdInt(s,1,4));
+    end;
+    travelTimes := FDRows(FDValue(0,FDValue(1,FDValue(2,FDValue(3,NIL)))),
+             FDRows(FDValue(2,FDValue(0,FDValue(1,FDValue(4,NIL)))),
+             FDRows(FDValue(2,FDValue(3,FDValue(0,FDValue(1,NIL)))),
+             FDRows(FDValue(1,FDValue(2,FDValue(3,FDValue(0,NIL)))),NIL))));
+    costs := FDRows(FDValue(0,FDValue(4,FDValue(6,FDValue(8,NIL)))),
+             FDRows(FDValue(5,FDValue(0,FDValue(2,FDValue(6,NIL)))),
+             FDRows(FDValue(6,FDValue(3,FDValue(0,FDValue(2,NIL)))),
+             FDRows(FDValue(2,FDValue(3,FDValue(4,FDValue(0,NIL)))),NIL))));
+    rows := travelTimes;
+    for i := 1 to 4 do begin
+        row := rows.row;
+        for j := 1 to 4 do begin
+            if i <> j then travel := FDSetupVarArc(i,j,fdInt(s,row.number,row.number),travel);
+            row := row.next;
+        end;
+        rows := rows.next;
+    end;
+    cost1 := fdInt(s,0,24); cost2 := fdInt(s,0,24); total := fdInt(s,0,48);
+    vars := FDVars(db,starts);
+    vars := FDVars(pa,FDVars(pb,FDVars(pc,vars)));
+    vars := FDVars(qa,FDVars(qb,FDVars(qc,vars)));
+    for i := 1 to 4 do vars := FDVars(p.at(i),FDVars(q.at(i),vars));
+    count := 0;
+    for fdExpr(pa)+fdExpr(qa) = fdConst(s,1) &
+        fdExpr(pb)+fdExpr(qb) = fdConst(s,1) &
+        fdExpr(pc)+fdExpr(qc) = fdConst(s,1) &
+        fdExpr(pa)+fdExpr(pb)+fdExpr(pc) <= fdConst(s,2) &
+        fdExpr(qa)+fdExpr(qb)+fdExpr(qc) <= fdConst(s,2) &
+        fdSequenceSetupVars(s,starts,durations,fdVars(p),flags1,travel,depart,deadline) &
+        fdSequenceSetupVars(s,starts,durations,fdVars(q),flags2,travel,depart,deadline) &
+        fdSequenceCost(s,fdVars(p),costs,cost1) &
+        fdSequenceCost(s,fdVars(q),costs,cost2) &
+        fdExpr(cost1)+fdExpr(cost2) = fdExpr(total) &
+        fdBranchBound(s,vars,total,true) do begin
+        count := count+1;
+        if count = 1 then begin
+            print("minimum route cost "+total.value()+"\n");
+            print("vehicle 1 cost "+cost1.value()+": depot"); i := p.at(1).value();
+            while i <> 1 do begin print(" "+i); i := p.at(i).value(); end;
+            print(" depot\n");
+            print("vehicle 2 cost "+cost2.value()+": depot"); i := q.at(1).value();
+            while i <> 1 do begin print(" "+i); i := q.at(i).value(); end;
+            print(" depot\n");
+        end;
+    end;
+    print("optimal routing schedules "+count+"\n");
+    if defined(s.hooks) then print("unexpected residual hook\n");
+    print("objective restored "+total.size()+"\n");
+end;

@@ -1,0 +1,8 @@
+parse ok, starting execution
+minimum route cost 19
+vehicle 1 cost 9: depot 2 depot
+vehicle 2 cost 10: depot 3 4 depot
+optimal routing schedules 12
+objective restored 49
+
+execution ended normally
