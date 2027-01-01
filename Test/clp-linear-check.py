@@ -2,7 +2,7 @@
 """Optional independent, exact-rational oracle for small bounded LR models.
 
 Run from Test with e.g.:
-    python3 clp-linear-check.py ../platforms/linux/opt/lc
+    python3 clp-linear-check.py ../platforms/linux/opt/lc -I../Lib
 
 No third-party packages are needed. The fixed regression files remain the
 portable default tests; this additionally checks generated systems and their

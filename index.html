@@ -1,266 +1,453 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
-"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
 <head>
-<title>Leda: Multiparadigm Programming</title>
-<!-- 2015-10-10 Sat 22:10 -->
-<meta  http-equiv="Content-Type" content="text/html;charset=utf-8" />
-<meta  name="generator" content="Org-mode" />
-<style type="text/css">
- <!--/*--><![CDATA[/*><!--*/
-  .title  { text-align: center; }
-  .todo   { font-family: monospace; color: red; }
-  .done   { color: green; }
-  .tag    { background-color: #eee; font-family: monospace;
-            padding: 2px; font-size: 80%; font-weight: normal; }
-  .timestamp { color: #bebebe; }
-  .timestamp-kwd { color: #5f9ea0; }
-  .right  { margin-left: auto; margin-right: 0px;  text-align: right; }
-  .left   { margin-left: 0px;  margin-right: auto; text-align: left; }
-  .center { margin-left: auto; margin-right: auto; text-align: center; }
-  .underline { text-decoration: underline; }
-  #postamble p, #preamble p { font-size: 90%; margin: .2em; }
-  p.verse { margin-left: 3%; }
-  pre {
-    border: 1px solid #ccc;
-    box-shadow: 3px 3px 3px #eee;
-    padding: 8pt;
-    font-family: monospace;
-    overflow: auto;
-    margin: 1.2em;
-  }
-  pre.src {
-    position: relative;
-    overflow: visible;
-    padding-top: 1.2em;
-  }
-  pre.src:before {
-    display: none;
-    position: absolute;
-    background-color: white;
-    top: -10px;
-    right: 10px;
-    padding: 3px;
-    border: 1px solid black;
-  }
-  pre.src:hover:before { display: inline;}
-  pre.src-sh:before    { content: 'sh'; }
-  pre.src-bash:before  { content: 'sh'; }
-  pre.src-emacs-lisp:before { content: 'Emacs Lisp'; }
-  pre.src-R:before     { content: 'R'; }
-  pre.src-perl:before  { content: 'Perl'; }
-  pre.src-java:before  { content: 'Java'; }
-  pre.src-sql:before   { content: 'SQL'; }
-
-  table { border-collapse:collapse; }
-  caption.t-above { caption-side: top; }
-  caption.t-bottom { caption-side: bottom; }
-  td, th { vertical-align:top;  }
-  th.right  { text-align: center;  }
-  th.left   { text-align: center;   }
-  th.center { text-align: center; }
-  td.right  { text-align: right;  }
-  td.left   { text-align: left;   }
-  td.center { text-align: center; }
-  dt { font-weight: bold; }
-  .footpara:nth-child(2) { display: inline; }
-  .footpara { display: block; }
-  .footdef  { margin-bottom: 1em; }
-  .figure { padding: 1em; }
-  .figure p { text-align: center; }
-  .inlinetask {
-    padding: 10px;
-    border: 2px solid gray;
-    margin: 10px;
-    background: #ffffcc;
-  }
-  #org-div-home-and-up
-   { text-align: right; font-size: 70%; white-space: nowrap; }
-  textarea { overflow-x: auto; }
-  .linenr { font-size: smaller }
-  .code-highlighted { background-color: #ffff00; }
-  .org-info-js_info-navigation { border-style: none; }
-  #org-info-js_console-label
-    { font-size: 10px; font-weight: bold; white-space: nowrap; }
-  .org-info-js_search-highlight
-    { background-color: #ffff00; color: #000000; font-weight: bold; }
-  /*]]>*/-->
-</style>
-<script type="text/javascript">
-/*
-@licstart  The following is the entire license notice for the
-JavaScript code in this tag.
-
-Copyright (C) 2012-2013 Free Software Foundation, Inc.
-
-The JavaScript code in this tag is free software: you can
-redistribute it and/or modify it under the terms of the GNU
-General Public License (GNU GPL) as published by the Free Software
-Foundation, either version 3 of the License, or (at your option)
-any later version.  The code is distributed WITHOUT ANY WARRANTY;
-without even the implied warranty of MERCHANTABILITY or FITNESS
-FOR A PARTICULAR PURPOSE.  See the GNU GPL for more details.
-
-As additional permission under GNU GPL version 3 section 7, you
-may distribute non-source (e.g., minimized or compacted) forms of
-that code without the copy of the GNU GPL normally required by
-section 4, provided you include this license notice and a URL
-through which recipients can access the Corresponding Source.
-
-
-@licend  The above is the entire license notice
-for the JavaScript code in this tag.
-*/
-<!--/*--><![CDATA[/*><!--*/
- function CodeHighlightOn(elem, id)
- {
-   var target = document.getElementById(id);
-   if(null != target) {
-     elem.cacheClassElem = elem.className;
-     elem.cacheClassTarget = target.className;
-     target.className = "code-highlighted";
-     elem.className   = "code-highlighted";
-   }
- }
- function CodeHighlightOff(elem, id)
- {
-   var target = document.getElementById(id);
-   if(elem.cacheClassElem)
-     elem.className = elem.cacheClassElem;
-   if(elem.cacheClassTarget)
-     target.className = elem.cacheClassTarget;
- }
-/*]]>*///-->
-</script>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Leda: Multiparadigm Programming</title>
+  <style>
+    html {
+      color: #1a1a1a;
+      background-color: #fdfdfd;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 36em;
+      padding-left: 50px;
+      padding-right: 50px;
+      padding-top: 50px;
+      padding-bottom: 50px;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
+    }
+    @media (max-width: 600px) {
+      body {
+        font-size: 0.9em;
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+    }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+        font-size: 12pt;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
+    p {
+      margin: 1em 0;
+    }
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
+    }
+    img {
+      max-width: 100%;
+    }
+    svg {
+      height: auto;
+      max-width: 100%;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin-top: 1.4em;
+    }
+    h5, h6 {
+      font-size: 1em;
+      font-style: italic;
+    }
+    h6 {
+      font-weight: normal;
+    }
+    ol, ul {
+      padding-left: 1.7em;
+      margin-top: 1em;
+    }
+    li > ol, li > ul {
+      margin-top: 0;
+    }
+    blockquote {
+      margin: 1em 0 1em 1.7em;
+      padding-left: 1em;
+      border-left: 2px solid #e6e6e6;
+      color: #606060;
+    }
+    code {
+      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
+      font-size: 85%;
+      margin: 0;
+      hyphens: manual;
+    }
+    pre {
+      margin: 1em 0;
+      overflow: auto;
+    }
+    pre code {
+      padding: 0;
+      overflow: visible;
+      overflow-wrap: normal;
+    }
+    .sourceCode {
+     background-color: transparent;
+     overflow: visible;
+    }
+    hr {
+      background-color: #1a1a1a;
+      border: none;
+      height: 1px;
+      margin: 1em 0;
+    }
+    table {
+      margin: 1em 0;
+      border-collapse: collapse;
+      width: 100%;
+      overflow-x: auto;
+      display: block;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    table caption {
+      margin-bottom: 0.75em;
+    }
+    tbody {
+      margin-top: 0.5em;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    th {
+      border-top: 1px solid #1a1a1a;
+      padding: 0.25em 0.5em 0.25em 0.5em;
+    }
+    td {
+      padding: 0.125em 0.5em 0.25em 0.5em;
+    }
+    header {
+      margin-bottom: 4em;
+      text-align: center;
+    }
+    #TOC li {
+      list-style: none;
+    }
+    #TOC ul {
+      padding-left: 1.3em;
+    }
+    #TOC > ul {
+      padding-left: 0;
+    }
+    #TOC a:not(:hover) {
+      text-decoration: none;
+    }
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+    /* CSS for syntax highlighting */
+    pre > code.sourceCode { white-space: pre; position: relative; }
+    pre > code.sourceCode > span { line-height: 1.25; }
+    pre > code.sourceCode > span:empty { height: 1.2em; }
+    .sourceCode { overflow: visible; }
+    code.sourceCode > span { color: inherit; text-decoration: inherit; }
+    div.sourceCode { margin: 1em 0; }
+    pre.sourceCode { margin: 0; }
+    @media screen {
+    div.sourceCode { overflow: auto; }
+    }
+    @media print {
+    pre > code.sourceCode { white-space: pre-wrap; }
+    pre > code.sourceCode > span { display: inline-block; text-indent: -5em; padding-left: 5em; }
+    }
+    pre.numberSource code
+      { counter-reset: source-line 0; }
+    pre.numberSource code > span
+      { position: relative; left: -4em; counter-increment: source-line; }
+    pre.numberSource code > span > a:first-child::before
+      { content: counter(source-line);
+        position: relative; left: -1em; text-align: right; vertical-align: baseline;
+        border: none; display: inline-block;
+        -webkit-touch-callout: none; -webkit-user-select: none;
+        -khtml-user-select: none; -moz-user-select: none;
+        -ms-user-select: none; user-select: none;
+        padding: 0 4px; width: 4em;
+        color: #aaaaaa;
+      }
+    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
+    div.sourceCode
+      {   }
+    @media screen {
+    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+    }
+    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
+    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
+    code span.at { color: #7d9029; } /* Attribute */
+    code span.bn { color: #40a070; } /* BaseN */
+    code span.bu { color: #008000; } /* BuiltIn */
+    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
+    code span.ch { color: #4070a0; } /* Char */
+    code span.cn { color: #880000; } /* Constant */
+    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
+    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
+    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
+    code span.dt { color: #902000; } /* DataType */
+    code span.dv { color: #40a070; } /* DecVal */
+    code span.er { color: #ff0000; font-weight: bold; } /* Error */
+    code span.ex { } /* Extension */
+    code span.fl { color: #40a070; } /* Float */
+    code span.fu { color: #06287e; } /* Function */
+    code span.im { color: #008000; font-weight: bold; } /* Import */
+    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
+    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
+    code span.op { color: #666666; } /* Operator */
+    code span.ot { color: #007020; } /* Other */
+    code span.pp { color: #bc7a00; } /* Preprocessor */
+    code span.sc { color: #4070a0; } /* SpecialChar */
+    code span.ss { color: #bb6688; } /* SpecialString */
+    code span.st { color: #4070a0; } /* String */
+    code span.va { color: #19177c; } /* Variable */
+    code span.vs { color: #4070a0; } /* VerbatimString */
+    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
+  </style>
 </head>
 <body>
-<div id="content">
+<header id="title-block-header">
 <h1 class="title">Leda: Multiparadigm Programming</h1>
-<div id="table-of-contents">
-<h2>Table of Contents</h2>
-<div id="text-table-of-contents">
+</header>
+<h1 id="leda-multiparadigm-programming">Leda: Multiparadigm
+Programming</h1>
+<h2 id="copyright"><a href="COPYING">Copyright</a></h2>
 <ul>
-<li><a href="#sec-1">1. Copyright</a></li>
-<li><a href="#sec-2">2. Overview of Leda</a></li>
-<li><a href="#sec-3">3. Original Sources</a></li>
-<li><a href="#sec-4">4. Documentation</a></li>
-<li><a href="#sec-5">5. Build and Test</a></li>
+<li>Copyright (C) 1993-2015 Timothy A. Budd</li>
 </ul>
-</div>
-</div>
-
-<div id="outline-container-sec-1" class="outline-2">
-<h2 id="sec-1"><span class="section-number-2">1</span> <a href="COPYING">Copyright</a></h2>
-<div class="outline-text-2" id="text-1">
-<ul class="org-ul">
-<li>Copyright (C) 1993-2015 Timothy A. Budd
-</li>
+<h2 id="overview-of-leda">Overview of Leda</h2>
+<p>The Leda programming is a multi-paradigm language which spans the
+boundaries of the well known programming language models: imperative,
+object-oriented, functional and logic.</p>
+<p>Leda was developed in the early 1990's by Timothy A. Budd an
+associate professor at Oregon State University Corvallis. The attempt to
+define a language that would support multiple programming paradigms was
+inspired by Budd's excitement about OOP and other innovations occuring
+in the development of programming languages at the time. The initial
+attempts at creating the new language started with the development of
+compilers by students under Budd's direction as well as other
+researchers at the University of Nice, in France. In 1993 Budd took a
+sabbatical leave from his University post at Oregon State to teach in
+Europe and complete research on the new programming language. During
+this year, he penned the definitive text on the Leda: <a
+href="http://web.engr.oregonstate.edu/~budd/Books/leda/index.html">"Multiparadigm
+Programming in Leda"</a>.</p>
+<p>The Leda syntax is influenced by the ALGOL-60 programming language
+and similar to many of the other languages that are direct decedents of
+ALGOL-60 including Pascal, SIMULA, Modula, Oberon and Ada.</p>
+<h2 id="original-sources">Original Sources</h2>
+<ul>
+<li><a
+href="http://web.engr.oregonstate.edu/~budd/Books/leda/info/ledainterp.tar">Leda
+Interpreter</a></li>
 </ul>
-</div>
-</div>
-
-<div id="outline-container-sec-2" class="outline-2">
-<h2 id="sec-2"><span class="section-number-2">2</span> Overview of Leda</h2>
-<div class="outline-text-2" id="text-2">
-<p>
-The Leda programming is a multi-paradigm language which spans the boundaries
-of the well known programming language models: imperative, object-oriented,
-functional and logic.
-</p>
-
-<p>
-Leda was developed in the early 1990's by Timothy A. Budd an associate
-professor at Oregon State University Corvallis.  The attempt to define a
-language that would support multiple programming paradigms was inspired by
-Budd's excitement about OOP and other innovations occuring in the development
-of programming languages at the time. The initial attempts at creating the new
-language started with the development of compilers by students under Budd's
-direction as well as other researchers at the University of Nice, in
-France.  In 1993 Budd took a sabbatical leave from his University post at
-Oregon State to teach in Europe and complete research on the new programming
-language.  During this year, he penned the definitive text on the Leda:
-<a href="http://web.engr.oregonstate.edu/~budd/Books/leda/index.html">"Multiparadigm
-Programming in Leda"</a>.
-</p>
-
-<p>
-The Leda syntax is influenced by the ALGOL-60 programming language and similar
-to many of the other languages that are direct decedents of ALGOL-60 including
-Pascal, SIMULA, Modula, Oberon and Ada.
-</p>
-</div>
-</div>
-
-<div id="outline-container-sec-3" class="outline-2">
-<h2 id="sec-3"><span class="section-number-2">3</span> Original Sources</h2>
-<div class="outline-text-2" id="text-3">
-<ul class="org-ul">
-<li><a href="http://web.engr.oregonstate.edu/~budd/Books/leda/info/ledainterp.tar">Leda
-Interpreter</a>
-</li>
+<h2 id="documentation">Documentation</h2>
+<ul>
+<li><a href="Papers/refmanual.pdf">Reference Manual</a></li>
+<li><a
+href="https://en.wikipedia.org/wiki/Leda_(programming_language)">Leda
+(programming language)</a></li>
+<li><a
+href="http://web.engr.oregonstate.edu/~budd/Books/leda/index.html">Multiparadigm
+Programming in Leda (out of print)</a></li>
+<li><a href="http://hdl.handle.net/1957/28709">A revised Leda language
+definition</a></li>
+<li><a
+href="http://courses.cs.vt.edu/~cs5314/Lang-Paper-Presentation/Papers/HoldPapers/LEDA.pdf">Study
+of Leda Programming Language</a></li>
+<li><a href="http://hdl.handle.net/1957/28613">Multiparadigm data
+structures in Leda</a></li>
+<li><a href="http://hdl.handle.net/1957/28610">LEDA : a blending of
+imperative and relational programming</a></li>
+<li><a href="http://hdl.handle.net/1957/28710">CLEDA - LEDA with
+constraint logic programming</a></li>
+<li><a
+href="http://web.engr.oregonstate.edu/~budd/Books/leda/info/pldi95.ps">Multiparadigm
+Programming in Leda (slides)</a></li>
 </ul>
-</div>
-</div>
-
-<div id="outline-container-sec-4" class="outline-2">
-<h2 id="sec-4"><span class="section-number-2">4</span> Documentation</h2>
-<div class="outline-text-2" id="text-4">
-<ul class="org-ul">
-<li><a href="Doc/refmanual.pdf">Reference Manual</a>
-</li>
-<li><a href="https://en.wikipedia.org/wiki/Leda_(programming_language)">Leda_(programming_language)</a>
-</li>
-<li><a href="http://web.engr.oregonstate.edu/~budd/Books/leda/index.html">Multiparadigm
-Programming in Leda (out of print)</a>
-</li>
-<li><a href="http://hdl.handle.net/1957/28709">A revised Leda language definition</a>
-</li>
-<li><a href="http://courses.cs.vt.edu/~cs5314/Lang-Paper-Presentation/Papers/HoldPapers/LEDA.pdf">Study of Leda Programming Language</a>
-</li>
-<li><a href="http://hdl.handle.net/1957/28613">Multiparadigm data structures in Leda</a>
-</li>
-<li><a href="http://hdl.handle.net/1957/28610">LEDA : a blending of imperative and relational programming</a>
-</li>
-<li><a href="http://hdl.handle.net/1957/28710">CLEDA - LEDA with constraint logic programming</a>
-</li>
-<li><a href="http://web.engr.oregonstate.edu/~budd/Books/leda/info/pldi95.ps">Multiparadigm Programming in Leda (slides)</a>
-</li>
-</ul>
-</div>
-</div>
-<div id="outline-container-sec-5" class="outline-2">
-<h2 id="sec-5"><span class="section-number-2">5</span> Build and Test</h2>
-<div class="outline-text-2" id="text-5">
-<p>
-On Linux, the default compiler is the system GCC and the executable uses
-the native architecture (including AMD64). No 32-bit libraries are needed
-on a 64-bit host. Leda integers remain 32-bit and reals single precision.
-</p>
+<h2 id="build-and-test">Build and Test</h2>
+<p>On Linux, the default compiler is the system GCC and the executable
+uses the native architecture (including AMD64). No 32-bit libraries are
+needed on a 64-bit host. Leda numeric values use the native pointer
+width: signed 32-bit integers and single-precision reals on 32-bit
+targets, signed 64-bit integers and double-precision reals on 64-bit
+targets.</p>
 <p>On Debian or Ubuntu, install the build dependencies:
-<code>sudo apt install build-essential bison flex</code>.</p>
-<ul class="org-ul">
-<li>Build the Leda interpreter: <code>make</code> (or <code>make lc</code>).</li>
-<li>Run the regression suite, including a small-heap GC test: <code>make test</code>.</li>
-<li>Run AddressSanitizer and UndefinedBehaviorSanitizer checks (Linux GCC or
-macOS Clang): <code>make test-sanitize</code>. This builds in
-<code>platforms/&lt;os&gt;/sanitize</code> and runs the regression suite and GC trace test.
-Leak detection is disabled by default; sanitizer errors fail the test.</li>
-<li>Repeat just the instrumented GC trace test: <code>make test-gc TARGET=sanitize</code>.
-See <code>Test/gc-sanitize.log</code> for the trace.</li>
-<li>Run a program: <code>cd Test &amp;&amp; ../platforms/linux/opt/lc chap2a.led</code>.</li>
-<li>Build the documentation separately: <code>make doc</code> (requires Emacs/Org and LaTeX).</li>
+<code>sudo apt install build-essential bison flex</code></p>
+<ul>
+<li>Build the Leda interpreter: <code>make</code> (or
+<code>make lc</code>).</li>
+<li>Run the regression suite, including a small-heap GC test:
+<code>make test</code>.</li>
+<li>Run AddressSanitizer and UndefinedBehaviorSanitizer checks (Linux
+GCC or macOS Clang): <code>make test-sanitize</code>. This builds in
+<code>platforms/&lt;os&gt;/sanitize</code> and runs the regression suite
+and GC trace test. Leak detection is disabled by default; sanitizer
+errors fail the test.</li>
+<li>Repeat just the instrumented GC trace test:
+<code>make test-gc TARGET=sanitize</code>. See
+<code>Test/gc-sanitize.log</code> for the trace.</li>
+<li>Run a program:
+<code>cd Test &amp;&amp; ../platforms/linux/opt/lc -I../Lib chap2a.led</code>.</li>
+<li>Build the documentation separately: <code>make doc</code> (requires
+the documentation tools, including Pandoc and LaTeX).</li>
 <li>To override the compiler, use e.g.
-<code>make CC="clang -std=c99 -D_GNU_SOURCE"</code>.
-Clean the previous build before changing compiler or architecture.</li>
+<code>make CC="clang -std=c99 -D_GNU_SOURCE"</code>. Clean the previous
+build before changing compiler or architecture.</li>
 </ul>
-</div>
-</div>
-</div>
-<div id="postamble" class="status">
-<p class="date">Created: 2015-10-10 Sat 22:10</p>
-<p class="creator"><a href="http://www.gnu.org/software/emacs/">Emacs</a> 24.5 (<a href="http://orgmode.org">Org</a> mode 8.2.10)</p>
-<p class="validation"><a href="http://validator.w3.org/check?uri=referer">Validate</a></p>
-</div>
+<h2 id="native-c-backend">Native C backend</h2>
+<p>The same Leda frontend can also translate programs to portable C99.
+The generated code implements Leda functions and control flow directly,
+using a small runtime for boxed values, method dispatch, closures,
+primitive operations and garbage collection. It does not contain an
+interpreter for Leda syntax or intermediate code.</p>
+<p>Build with <code>make</code>. For example, from the repository root
+on Linux:</p>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> Test</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">../platforms/linux/opt/lc</span> <span class="at">-I..</span>/Lib <span class="at">-C</span> hello.c chap2a.led</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">cc</span> <span class="at">-std</span><span class="op">=</span>c99 <span class="at">-O2</span> <span class="at">-I..</span>/Src hello.c ../platforms/linux/opt/libleda.a <span class="at">-o</span> hello</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="ex">./hello</span></span></code></pre></div>
+<p>On macOS, substitute <code>darwin</code> for <code>linux</code>; on
+MSYS, use <code>make BUILDENV=msys</code>, substitute <code>msys</code>,
+and use <code>lc.exe</code> and <code>hello.exe</code>.
+<code>-I directory</code>, <code>-m heap-words</code> and
+<code>-s static-words</code> retain their normal meanings; the memory
+sizes are embedded in generated C. The executable needs neither lc nor
+the source/includes at runtime. Generate C using an lc of the same word
+width as the target runtime. <code>lc --word-size</code> reports 4 or 8
+(bytes). Integer operations wrap at the native width; decimal integer
+literals may specify any unsigned word-sized bit pattern (including the
+magnitude of the signed minimum). Larger literals, division by zero and
+out-of-range real-to-integer conversions are diagnosed. The 64-bit real
+formatter uses enough significant digits to round-trip double values;
+32-bit formatting is unchanged. It retains the interpreter's execution
+banners for output compatibility. Set <code>LEDA_GC_TRACE=1</code> to
+diagnose collections in a native executable.</p>
+<p>Run <code>make test-native</code> to compile, link and execute the
+existing regression programs, closure/argument tests and numeric
+unboxing tests; it also checks collection under a small heap. Run
+<code>make test-native-sanitize</code> for the instrumented build.
+Numeric expression trees use native-width scalar temporaries for integer
+and real literals, arithmetic, comparisons, bit operations and
+conversions. The backend recognizes primitive method bodies and guards
+the receiver class and method entry before bypassing a call frame. Other
+methods (including overrides in subclasses) retain normal dynamic
+dispatch. Intermediate numeric results can remain unboxed until a
+general object, argument or return boundary; small cached integers
+retain their object identity. Private numeric locals can retain native
+scalar values across statements, including loop counters and
+accumulators. The compiler analyzes frame and reference escapes. A
+promoted local is lazily boxed in its original collector-traced slot
+when object identity or an ordinary call requires it. Address-taken
+slots and frames captured by closures or by-name thunks stay boxed; the
+analysis is intentionally conservative. Direct calls to declared global
+functions and guarded methods with non-escaping frames, by-value
+parameters and a declared numeric result may use a parallel numeric
+entry. Procedures with numeric by-value inputs may also specialize.
+Other by-value parameters retain boxed frame slots; generic function
+declarations, reference/name parameters and escaping frames keep the
+boxed entry. The compiler checks the actual receiver method descriptor
+before evaluating arguments and falls back on a mismatch. Fresh numeric
+arguments and results can traverse these entries without boxing. An
+existing parameter can be transferred at its sole syntactic use in an
+acyclic frame; repeated or potentially repeated uses materialize the
+original slot as needed. A private local or parameter can also transfer
+in a terminal call when no other argument or receiver observes that
+slot. Aliasing reads, indirect calls and general object boundaries
+retain ordinary boxing. The trampoline accepts both boxed and numeric
+tail transfers, including multiargument direct or guarded method returns
+from numeric entries, without growing the C call stack. The original
+frame offsets, boxed calling ABI, globals, and collector remain
+unchanged. The optimization does not remove call frames or specialize
+arbitrary polymorphic closures.</p>
+<p>Standard array literals and <code>newArray</code> can use adaptive
+integer/real backing storage. Fresh scalar values occupy contiguous
+native words in a GC-managed binary sidecar with per-element tags; boxed
+elements (including subclasses, aliases, strings and NIL) stay in the
+original traced slots. The generic array object and its public methods
+are unchanged. The backing has a private two-slot trailer, excluded from
+the logical primitive index range. The guarded <code>atPut</code> entry
+transfers fresh values, and guarded arithmetic-only <code>at</code>
+reads can consume scalar payloads without allocating. Other reads
+materialize the exact object once in its original slot; dynamic
+overrides and indirect calls retain normal dispatch. The optimizer falls
+back to boxing when a shadow cannot be created without extra heap
+pressure.</p>
+<p>Class instances with explicitly declared integer or real fields can
+retain freshly initialized or assigned scalar payloads. A static class
+layout maps declared fields (including inherited offsets) to dense
+entries in a lazily allocated, collector-managed binary sidecar. The
+original class/context and field offsets are unchanged; three private
+trailing slots identify the representation and are excluded from logical
+primitive bounds. Other fields, including generic type parameters,
+remain boxed. Arithmetic-only reads may peek at the payload under the
+same method-guard and evaluation-order rules as array reads. General
+reads, alias transfers, by-reference access and pattern binding
+materialize the original slot as needed; writes through references
+retain the boxed convention. Standard array instance layout remains
+unchanged. Ordinary classes without eligible fields require no new
+storage. The private trailers and sidecar can increase live heap usage
+for short-lived instances or sparse numeric fields; skip the extra
+allocation when the heap has insufficient room. The backend does not
+provide an FFI beyond the existing Leda primitives.</p>
+<p>For performance measurement, run <code>make benchmark-native</code>
+(Python 3). It checks output against the interpreter, reports execution
+timing separately from C compilation and measures garbage collections.
+Run <code>make release-check</code> for the interpreter and native
+regressions, and <code>make pack</code> to create the source archive.
+See <code>Doc/NativeRelease.md</code> for benchmark options and the
+release checklist. Regenerate generated C with the matching
+compiler/runtime headers when upgrading the native backend.</p>
+<h2 id="alternative-garbage-collector">Alternative garbage
+collector</h2>
+<p>The default copying collector requires no external GC library. With
+the Boehm GC development package installed, <code>make GC=boehm</code>
+builds the optional conservative, nonmoving collector in a separate
+<code>platforms/&lt;host&gt;/opt-boehm</code> directory. Run
+<code>make GC=boehm test</code>, <code>make GC=boehm test-native</code>
+and <code>make GC=boehm test-gc</code>. A generated native program
+linked against the Boehm runtime archive must also link libgc. See <a
+href="Doc/NativeRelease.md">Native C performance and release notes</a>
+for dependencies, linker overrides, memory-size semantics and
+benchmarks.</p>
+<h2 id="constraint-logic-programming-cleda">Constraint logic programming
+(CLEDA)</h2>
+<p>The opt-in <code>--clp</code> dialect supports Boolean predicates,
+reversible assignments and user-defined constraint domains in both the
+interpreter and native C backend.</p>
+<p>See <a href="Doc/CLEDA.md">CLEDA language and branch
+documentation</a> and the <a href="Doc/CLP.md">CLP library
+reference</a>. Reusable modules are in <a href="Lib/README.md">Lib/</a>,
+tests and examples in <a href="Test/README.md">Test/</a>. Pass
+<code>-ILib</code> from the repository root or <code>-I../Lib</code>
+from Test.</p>
 </body>
 </html>

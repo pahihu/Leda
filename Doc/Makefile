@@ -17,7 +17,8 @@ refmanual.pdf: refmanual.tex grammar.tex std.tex  trouble.tex cprog.sty
 	$M pdflatex refmanual.tex
 	$M pdflatex refmanual.tex
 
-ReleaseNotes.html: ReleaseNotes.org
+ReleaseNotes.html: ReleaseNotes.md
+	$M pandoc -f gfm -t html5 --standalone -M title="Leda release notes" $< -o $@
 
 ###-----------------------------------------------------------------------------
 ### Include the build rules

@@ -1472,10 +1472,12 @@ void doInclude(char* name)
     if (testInclude(name)) return;
     for (i = 0; i < includeDirTop; i++)
     {
-        strcpy(namebuffer, includeDirectories[i]);
-        strcat(namebuffer, "/");
-        strcat(namebuffer, name);
-        if (testInclude(namebuffer)) return;
+        int n = snprintf(namebuffer, sizeof(namebuffer), "%s/%s",
+                         includeDirectories[i], name);
+        if (n < 0 || (size_t)n >= sizeof(namebuffer))
+            yyserror("include path too long for %s", name);
+        /* The lexer retains fileName until the included file is consumed. */
+        if (testInclude(newString(namebuffer))) return;
     }
 
     yyserror("unable to open include file %s", name);

@@ -2,7 +2,7 @@
 """Independent symbolic-unification oracle for CLEDA's finite-tree solver.
 
 Run from Test:
-    python3 clp-tree-check.py ../platforms/linux/opt/lc
+    python3 clp-tree-check.py ../platforms/linux/opt/lc -I../Lib
 
 Uses only the Python standard library. The normal regression needs no Python.
 """

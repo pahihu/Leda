@@ -135,14 +135,6 @@ predepend:
 	$M rm -f $*.c
 
 ###---------------------------------------------------------------------
-### Org-mode documentation building
-###---------------------------------------------------------------------
-.SUFFIXES: .org .html
-.org.html:
-	$B eemacs $< -q -l ~/.emacs.d/init-eemacs.el --batch \
-            --eval "(org-html-export-to-html)"
-
-###-----------------------------------------------------------------------------
 ### Include dependencies from current directory
 ###-----------------------------------------------------------------------------
 # Build and include the dependencies only if SOURCES is defined,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exhaustive oracle for bounds, reification, scheduling and optimization.
 
-From Test/: python3 clp-fd-advanced-check.py ../platforms/linux/opt/lc
+From Test/: python3 clp-fd-advanced-check.py ../platforms/linux/opt/lc -I../Lib
 A native-run.sh command with its usual environment is also accepted.
 """
 import itertools

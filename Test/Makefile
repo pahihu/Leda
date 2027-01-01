@@ -15,7 +15,7 @@ include $(P_DIR)/Make/Makefile.config
 TARGET = opt
 
 ###-----------------------------------------------------------------------------
-LC = $(RUNNER) $(OBJDIR)/lc$(EXE)
+LC = $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
 WORD_BYTES = $(shell $(RUNNER) $(OBJDIR)/lc$(EXE) --word-size)
 BOOK_REF = $(if $(filter 8,$(WORD_BYTES)),ref64,ref)
 GC_REF = $(if $(filter 8,$(WORD_BYTES)),amd64-64.ref,amd64.ref)
@@ -498,13 +498,13 @@ native-regression:
 	$(RUNNER) $(OBJDIR)/native-gc-runtime$(EXE)
 	$(CC) $(CFLAGS) -I../Src native-string-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-string-runtime$(EXE)
 	@sh ./native-string-primitives.sh $(RUNNER) $(OBJDIR)/native-string-runtime$(EXE)
-	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE)
-	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
-	@sh ./native-locals.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
-	@sh ./native-calls.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
-	@sh ./native-arrays.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
-	@sh ./native-fields.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
-	@sh ./native-interproc.sh $(RUNNER) $(OBJDIR)/lc$(EXE)
+	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
+	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
+	@sh ./native-locals.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
+	@sh ./native-calls.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
+	@sh ./native-arrays.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
+	@sh ./native-fields.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
+	@sh ./native-interproc.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
 	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-array-storage$(EXE)
 	$(RUNNER) $(OBJDIR)/native-array-storage$(EXE)
 	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-field-storage$(EXE)

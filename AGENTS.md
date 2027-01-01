@@ -38,6 +38,18 @@
   out of commits. Build products belong under `platforms/<os>/<target>/`.
   Do not claim native macOS/MSYS tests unless actually run on those hosts.
 
+## Repository layout and documentation
+
+- Reusable Leda source modules live in `Lib/`; regression programs, book
+  examples, oracles and reference outputs live in `Test/`. Keep new reusable
+  CLP modules out of Test. Include `std.led` first; pass `-ILib` from the
+  root or `-I../Lib` from Test. Test Makefiles supply the latter automatically.
+- Use Markdown for structured documentation and .txt for plain text; do
+  not use .org as an "original" suffix. `Doc/CLEDA.md` documents the dialect
+  and branch-specific compiler behavior; `Doc/CLP.md` is the library reference.
+  Update the typed API catalogue and example links when adding CLP interfaces.
+  Keep README.md and index.md in sync; Pandoc generates the HTML pages.
+
 ## Architecture
 
 - `Src/gram.y`, `lexer.l`, `lc.c`, `types.c`, and `gen.c` form the

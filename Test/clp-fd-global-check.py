@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check FD support pruning and labeling against exhaustive Python models.
 
-Run from Test/: python3 clp-fd-global-check.py ../platforms/linux/opt/lc
+Run from Test/: python3 clp-fd-global-check.py ../platforms/linux/opt/lc -I../Lib
 The compiler command may also be a native-run.sh wrapper with its environment.
 """
 import itertools

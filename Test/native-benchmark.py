@@ -143,7 +143,7 @@ def main():
         for heap in args.heaps:
             for case in args.case or CASES:
                 source = CASES[case]
-                interpreter = runner + [str(builds["native"][0] / ("lc" + args.exe)),
+                interpreter = runner + [str(builds["native"][0] / ("lc" + args.exe)), "-I../Lib",
                                          "-m", str(heap), source]
                 expected, _ = execute(interpreter, env, args.timeout)
                 if not expected.endswith(b"execution ended normally\n"):
@@ -153,13 +153,13 @@ def main():
                 for index, (name, (build, include)) in enumerate(builds.items()):
                     if args.compare_interpreters and name != "native":
                         interp_name = "interp-" + name
-                        commands[interp_name] = runner + [str(build / ("lc" + args.exe)),
+                        commands[interp_name] = runner + [str(build / ("lc" + args.exe)), "-I../Lib",
                                                            "-m", str(heap), source]
                         measures[interp_name] = (None, None, None)
                     generated = temp / f"case{index}.c"
                     binary = temp / f"case{index}{args.exe}"
                     lc = build / ("lc" + args.exe)
-                    _, gen_time = execute(runner + [str(lc), "-m", str(heap), "-C",
+                    _, gen_time = execute(runner + [str(lc), "-I../Lib", "-m", str(heap), "-C",
                                                   str(generated), source], env, args.timeout)
                     _, link_time = execute(cc + ["-std=c99", "-I" + str(include)] + cflags +
                                            [str(generated), str(build / "libleda.a")] +
