@@ -387,10 +387,32 @@ resource-time products must fit capacity times window width. Candidate
 fixing rechecks these windows and can prune even without compulsory
 parts. Window widths or budgets exceeding the signed native-word range
 are skipped conservatively, and representable budgets are decremented
-without overflowing. This is not full edge finding or exact partial
-schedule feasibility. There is no horizon-sized array, optional task
-presence or variable duration/demand yet. Stronger filtering may change
-first-fail labeling order without changing the assignments.
+without overflowing. Forward and backward edge finding also packs
+mutually incompatible tasks in release/deadline order. Tasks demanding
+more than half the capacity form a unary resource; for each other task
+incompatible with every member of such a subset, the propagator checks
+whether it must precede or follow that subset. This includes the
+single-machine case. The checks are sound but are not general cumulative
+edge finding or exact partial schedule feasibility. No horizon-sized
+array is allocated.
+
+=FDVarTask(start,duration,demand,presence,next)= supports finite-domain
+start, duration and demand, and an FDInt presence flag (0 absent,
+1 present); NIL presence means mandatory. Post the list with
+=fdCumulativeVars(s,tasks,capacity)=. For constant duration and demand,
+=fdOptionalTask(s,start,duration,demand,presence,next)= constructs a
+list node with singleton duration/demand cells. Capacity remains a
+nonnegative constant. All cells must belong to the same store, and
+duration and demand are constrained to nonnegative values even if
+the task is absent. An absent task has no resource or end-time
+restriction. For present tasks the existing interval semantics apply.
+During propagation, lower bounds on duration and demand are safe
+relaxations; only tasks that cannot be absent contribute compulsory
+load. Testing a candidate fixes every affine occurrence of its cell,
+including presence, duration, demand and start aliases. Once all cells
+are singleton the checks are exact. All restrictions are trailed,
+including forced absence. Stronger filtering may change first-fail
+labeling order without changing the assignments.
 
 ** Bounded and variable global cardinality
 
@@ -436,12 +458,18 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
 - =fdSubcircuit(s,successors)= permits omitted vertices represented by
   self-loops. The remaining vertices must form exactly one nontrivial
   cycle; the all-self-loop assignment (and empty list) is allowed.
-  Each feasibility probe filters invalid successor indices, tests a
-  perfect matching, checks mutual reachability of mandatory vertices
-  in the possible graph, and rejects forced closed cycles with mandatory
-  vertices outside them. A candidate fixes all affine occurrences of
-  its base cell. These polynomial necessary tests are exact on complete
-  assignments, but do not promise global arc consistency for circuits.
+  Each feasibility probe filters invalid successor indices and uses a
+  perfect matching and alternating-cycle reachability to delete arcs
+  unsupported by any permutation. Directed reachability then deletes
+  nonself arcs not on a possible cycle and excludes cycles outside the
+  mandatory strongly connected region. Forced successor paths cannot
+  close prematurely if mandatory vertices remain outside; once a
+  nontrivial cycle closes, all outside vertices must be omitted.
+  These scratch-graph checks iterate to a fixpoint. A candidate fixes
+  all affine occurrences of its base cell; matching and reachability
+  relax remaining aliases. The polynomial necessary tests are exact
+  on complete assignments, but do not promise global arc consistency
+  for circuits. The extra filtering has a cost on dense graphs.
 - =FDTransition(source,symbol,target,next)= builds a list of deterministic
   automaton edges with signed integer state and symbol labels. Missing
   edges reject; conflicting targets for the same source and symbol
@@ -1387,3 +1415,11 @@ The regression suite runs the CLP examples and revised-syntax tests
 against independent reference files in the interpreter and native C
 backend. It also checks backtracking of small finite-domain, linear-real and
 finite-tree models under forced collection.
+
+The flexible scheduling and circuit regression covers hidden forward
+and backward edge-finding conflicts, optional presence and aliased
+duration/demand, representable endpoints, subtour elimination and
+restoration. =clp-fd-flexible-check.py= independently enumerates small
+scheduling and circuit instances and compares every solution and
+restored domain size. The small-heap regression is also run under
+forced collection in both backends.

@@ -1,23 +1,32 @@
 { Circuit and regular-language constraints. Include after clp-fd-global. }
 
+{ Scratch reachability: mark each discovered vertex only once. }
 function fdGraphReach(arcs : array[FDValue], n,root : integer,
                       backward : boolean)->FDValue;
-var seen,p : FDValue;
-    i : integer;
-    changed : boolean;
+var seen,work,p : FDValue;
+    marks : array[integer];
+    i,v : integer;
 begin
-    seen := FDValue(root,NIL); changed := true;
-    while changed do begin
-        changed := false;
-        for i := 1 to n do begin
-            p := arcs.at(i);
+    seen := FDValue(root,NIL);
+    if n <= 1 then return seen;
+    work := seen; marks := newArray[integer](1,n);
+    for i := 1 to n do marks.atPut(i,0);
+    marks.atPut(root,1);
+    while defined(work) do begin
+        v := work.number; work := work.next;
+        if backward then begin
+            for i := 1 to n do
+                if marks.at(i) = 0 & fdContains(arcs.at(i),v) then begin
+                    marks.atPut(i,1);
+                    seen := FDValue(i,seen); work := FDValue(i,work);
+                end;
+        end else begin
+            p := arcs.at(v);
             while defined(p) do begin
-                if backward then begin
-                    if fdContains(seen,p.number) & ~fdContains(seen,i) then begin
-                        seen := FDValue(i,seen); changed := true;
-                    end;
-                end else if fdContains(seen,i) & ~fdContains(seen,p.number) then begin
-                    seen := FDValue(p.number,seen); changed := true;
+                i := p.number;
+                if marks.at(i) = 0 then begin
+                    marks.atPut(i,1);
+                    seen := FDValue(i,seen); work := FDValue(i,work);
                 end;
                 p := p.next;
             end;
@@ -26,11 +35,158 @@ begin
     return seen;
 end;
 
+function fdCircuitOwners(arcs : array[FDValue], n : integer)->array[integer];
+var owners,marks : array[integer];
+    i : integer;
+begin
+    owners := newArray[integer](1,n); marks := newArray[integer](1,n);
+    for i := 1 to n do begin owners.atPut(i,0); marks.atPut(i,0); end;
+    for i := 1 to n do
+        if ~fdSlotAugment(i,i,arcs,owners,marks) then return NIL;
+    return owners;
+end;
+
+{ Given one perfect matching, an arc i->j is in another perfect matching
+  iff it belongs to an alternating cycle, or is already matched.
+  Contract value vertices onto their current owners and test reachability
+  in that residual graph. This filters all rows with one matching. }
+function fdCircuitMatchingPrune(arcs : array[FDValue], n : integer,
+                                var changed : boolean)->boolean;
+var owners : array[integer];
+    residual,reach : array[FDValue];
+    p,row : FDValue;
+    i,j : integer;
+    same : boolean;
+begin
+    owners := fdCircuitOwners(arcs,n);
+    if ~defined(owners) then return false;
+    residual := newArray[FDValue](1,n); reach := newArray[FDValue](1,n);
+    for i := 1 to n do begin
+        p := arcs.at(i); row := NIL;
+        while defined(p) do begin
+            row := FDValue(owners.at(p.number),row); p := p.next;
+        end;
+        residual.atPut(i,row);
+    end;
+    for i := 1 to n do reach.atPut(i,fdGraphReach(residual,n,i,false));
+    for i := 1 to n do begin
+        p := arcs.at(i); row := NIL; same := true;
+        while defined(p) do begin
+            j := owners.at(p.number);
+            if fdContains(reach.at(j),i) then row := FDValue(p.number,row)
+            else same := false;
+            p := p.next;
+        end;
+        if ~defined(row) then return false;
+        if ~same then begin arcs.atPut(i,row); changed := true; end;
+    end;
+    return true;
+end;
+
+function fdCircuitMandatory(arcs : array[FDValue], n : integer,
+                             optional : boolean)->FDValue;
+var p : FDValue;
+    i : integer;
+begin
+    for i := 1 to n do
+        if ~optional | ~fdContains(arcs.at(i),i) then p := FDValue(i,p);
+    return p;
+end;
+
+{ Every non-self arc of a circuit belongs to a strongly connected
+  component. If a mandatory vertex exists, all mandatory vertices and
+  all selected non-self arcs must lie in its component. }
+function fdCircuitConnectivityPrune(arcs : array[FDValue], n : integer,
+                                     optional : boolean, var changed : boolean)->boolean;
+var reach : array[FDValue];
+    mandatory,p,row : FDValue;
+    i,j,root : integer;
+    same,inComponent : boolean;
+begin
+    mandatory := fdCircuitMandatory(arcs,n,optional);
+    reach := newArray[FDValue](1,n);
+    for i := 1 to n do reach.atPut(i,fdGraphReach(arcs,n,i,false));
+    if defined(mandatory) then begin
+        root := mandatory.number; p := mandatory;
+        while defined(p) do begin
+            if ~fdContains(reach.at(root),p.number) | ~fdContains(reach.at(p.number),root) then
+                return false;
+            p := p.next;
+        end;
+    end;
+    for i := 1 to n do begin
+        inComponent := true;
+        if defined(root) then
+            inComponent := fdContains(reach.at(root),i) & fdContains(reach.at(i),root);
+        p := arcs.at(i); row := NIL; same := true;
+        while defined(p) do begin
+            j := p.number;
+            if j = i | (inComponent & fdContains(reach.at(j),i)) then
+                row := FDValue(j,row)
+            else same := false;
+            p := p.next;
+        end;
+        if ~defined(row) then return false;
+        if ~same then begin arcs.atPut(i,row); changed := true; end;
+    end;
+    return true;
+end;
+
+function fdCircuitOutside(mandatory,chain : FDValue)->boolean;
+begin
+    while defined(mandatory) do begin
+        if ~fdContains(chain,mandatory.number) then return true;
+        mandatory := mandatory.next;
+    end;
+    return false;
+end;
+
+{ Follow singleton non-self paths. Prohibit premature closure when
+  mandatory vertices remain outside; once a nontrivial cycle closes,
+  all outside vertices must be omitted (self-loops). }
+function fdCircuitSubtourPrune(arcs : array[FDValue], n : integer,
+                                optional : boolean, var changed : boolean)->boolean;
+var mandatory,chain,row,d : FDValue;
+    i,j,k : integer;
+begin
+    mandatory := fdCircuitMandatory(arcs,n,optional);
+    for i := 1 to n do begin
+        j := i; chain := NIL; row := arcs.at(j);
+        while defined(row) & ~defined(row.next) & row.number <> j &
+              ~fdContains(chain,j) do begin
+            chain := FDValue(j,chain);
+            j := row.number; row := arcs.at(j);
+        end;
+        if defined(chain) then begin
+            if j = i then begin
+                if fdCircuitOutside(mandatory,chain) then return false;
+                for k := 1 to n do
+                    if ~fdContains(chain,k) then begin
+                        d := arcs.at(k);
+                        if ~fdContains(d,k) then return false;
+                        if defined(d.next) then begin
+                            arcs.atPut(k,FDValue(k,NIL)); changed := true;
+                        end;
+                    end;
+            end else if ~fdContains(chain,j) then begin
+                chain := FDValue(j,chain);
+                if fdCircuitOutside(mandatory,chain) & fdContains(row,i) then begin
+                    d := fdRemove(row,i);
+                    if ~defined(d) then return false;
+                    arcs.atPut(j,d); changed := true;
+                end;
+            end;
+        end;
+    end;
+    return true;
+end;
+
 function fdCircuitPossible(vars : FDVars, n : integer, optional : boolean,
                            fixed : FDCell, base : integer)->boolean;
 var arcs : array[FDValue];
-    d,row,mandatory,forward,backward,cycle,p : FDValue;
-    i,j : integer;
+    d,row : FDValue;
+    i : integer;
+    changed : boolean;
 begin
     if n = 0 then return optional;
     if n = 1 then return fdContains(fdActualDomain(vars.item,fixed,base),1);
@@ -38,43 +194,21 @@ begin
     for i := 1 to n do begin
         d := fdActualDomain(vars.item,fixed,base); row := NIL;
         while defined(d) do begin
-            if d.number >= 1 & d.number <= n &
-               (optional | n = 1 | d.number <> i) then
+            if d.number >= 1 & d.number <= n & (optional | d.number <> i) then
                 row := FDValue(d.number,row);
             d := d.next;
         end;
         if ~defined(row) then return false;
-        arcs.atPut(i,row);
-        if ~optional | ~fdContains(row,i) then mandatory := FDValue(i,mandatory);
-        vars := vars.next;
+        arcs.atPut(i,row); vars := vars.next;
     end;
-    if ~fdSlotFlow(arcs,n) then return false;
-    { All mandatory vertices must be mutually reachable. }
-    if defined(mandatory) then begin
-        forward := fdGraphReach(arcs,n,mandatory.number,false);
-        backward := fdGraphReach(arcs,n,mandatory.number,true);
-        p := mandatory;
-        while defined(p) do begin
-            if ~fdContains(forward,p.number) | ~fdContains(backward,p.number) then return false;
-            p := p.next;
-        end;
-    end;
-    { A forced nontrivial cycle cannot coexist with mandatory vertices
-      outside that cycle. All vertices of a full tour are mandatory. }
-    for i := 1 to n do begin
-        j := i; cycle := NIL; row := arcs.at(j);
-        while defined(row) & ~defined(row.next) & row.number <> j &
-              ~fdContains(cycle,j) do begin
-            cycle := FDValue(j,cycle);
-            j := row.number; row := arcs.at(j);
-        end;
-        if j = i & defined(cycle) then begin
-            p := mandatory;
-            while defined(p) do begin
-                if ~fdContains(cycle,p.number) then return false;
-                p := p.next;
-            end;
-        end;
+    { All scratch filters are monotone; candidate fixing includes every
+      affine occurrence but other repeated cells are relaxed. }
+    changed := true;
+    while changed do begin
+        changed := false;
+        if ~fdCircuitMatchingPrune(arcs,n,changed) |
+           ~fdCircuitConnectivityPrune(arcs,n,optional,changed) |
+           ~fdCircuitSubtourPrune(arcs,n,optional,changed) then return false;
     end;
     return true;
 end;

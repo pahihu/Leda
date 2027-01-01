@@ -1,0 +1,21 @@
+parse ok, starting execution
+edge detects hidden conflict
+backward edge conflict
+edge starts 7 or 8 or 9 : 3 or 4 : 1 or 2
+edge solutions 7 restored 6 3 4
+optional removed 0
+presence restored -1 or 0 or 1 or 2
+optional start initially 0 or 1 or 2 or 3
+present starts 2 or 3
+variable duration 0 or 1 or 2
+variable demand 0 or 1
+presence-duration alias 0
+overflow optional 0
+zero length at max 0 or 1
+wide horizon flexible
+matching exposes split cycles
+closed subtour omits 3 4
+subcircuit restored 2 2
+forced chain 4 1
+
+execution ended normally

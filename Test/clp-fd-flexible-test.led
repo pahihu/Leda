@@ -1,0 +1,93 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+
+var s,t : FDStore;
+    a,b,c,d,p,q,u,v : FDInt;
+    vars : FDVars;
+    tasks : FDTask;
+    flex : FDVarTask;
+    ranges : FDEnergyTask;
+    n,minint,maxint : integer;
+begin
+    { Energy alone admits the probe a=6; unary packing shows that a
+      must follow the other two jobs. }
+    ranges := FDEnergyTask(6,6,1,1,FDEnergyTask(2,4,4,1,FDEnergyTask(1,4,2,1,NIL)));
+    if fdEnergyPossible(ranges,1) & ~fdEdgePossible(ranges,1) then print("edge detects hidden conflict\n");
+    { Mirrored time coordinates exercise backward edge finding. }
+    ranges := FDEnergyTask(-7,-7,1,1,FDEnergyTask(-8,-6,4,1,FDEnergyTask(-6,-3,2,1,NIL)));
+    if fdEnergyPossible(ranges,1) & ~fdEdgePossible(ranges,1) then print("backward edge conflict\n");
+
+    s := newFDStore(); a := fdInt(s,4,9); b := fdInt(s,2,4); c := fdInt(s,1,4);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    tasks := FDTask(a,1,1,FDTask(b,4,1,FDTask(c,2,1,NIL)));
+    n := 0;
+    for fdCumulative(s,tasks,1) do begin
+        print("edge starts " + a.asString() + " : " + b.asString() + " : " + c.asString() + "\n");
+        for fdLabel(s,vars,true,false) do n := n+1;
+    end;
+    print("edge solutions " + n + " restored " + a.size() + " " + b.size() + " " + c.size() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,0); b := fdInt(s,1,1); p := fdInt(s,-1,2);
+    flex := fdOptionalTask(s,a,3,1,NIL,fdOptionalTask(s,b,1,1,p,NIL));
+    for fdCumulativeVars(s,flex,1) do print("optional removed " + p.value() + "\n");
+    print("presence restored " + p.asString() + "\n");
+    if defined(s.hooks) then print("unexpected residual hook\n");
+
+    s := newFDStore(); a := fdInt(s,0,0); b := fdInt(s,0,3); p := fdInt(s,0,1);
+    flex := fdOptionalTask(s,a,2,1,NIL,fdOptionalTask(s,b,1,1,p,NIL));
+    if fdCumulativeVars(s,flex,1) then begin
+        print("optional start initially " + b.asString() + "\n");
+        if fdBind(p,1) then print("present starts " + b.asString() + "\n");
+    end;
+
+    s := newFDStore(); a := fdInt(s,0,0); b := fdInt(s,2,2);
+    d := fdInt(s,-1,4); q := fdInt(s,1,1);
+    flex := FDVarTask(a,d,q,NIL,fdOptionalTask(s,b,2,1,NIL,NIL));
+    if fdCumulativeVars(s,flex,1) then print("variable duration " + d.asString() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,0); b := fdInt(s,0,0);
+    d := fdInt(s,1,2); q := fdInt(s,-1,3);
+    flex := FDVarTask(a,d,q,NIL,fdOptionalTask(s,b,1,1,NIL,NIL));
+    if fdCumulativeVars(s,flex,2) then print("variable demand " + q.asString() + "\n");
+
+    s := newFDStore(); a := fdInt(s,0,0); p := fdInt(s,-1,2); q := fdInt(s,1,1);
+    flex := FDVarTask(a,p+1,q,p,NIL);
+    if fdCumulativeVars(s,flex,0) then print("presence-duration alias " + p.value() + "\n");
+    t := newFDStore(); u := fdInt(t,0,1);
+    if fdCumulativeVars(s,FDVarTask(a,p+1,q,u,NIL),0) then print("unexpected mixed store\n");
+
+    minint := 1; while minint > 0 do minint := minint*2;
+    maxint := minint-1;
+    s := newFDStore(); a := fdInt(s,maxint,maxint); p := fdInt(s,0,1);
+    if fdCumulativeVars(s,fdOptionalTask(s,a,1,1,p,NIL),1) then
+        print("overflow optional " + p.value() + "\n");
+    s := newFDStore(); a := fdInt(s,maxint,maxint); p := fdInt(s,0,1);
+    if fdCumulativeVars(s,fdOptionalTask(s,a,0,1,p,NIL),0) then
+        print("zero length at max " + p.asString() + "\n");
+    s := newFDStore(); a := fdInt(s,minint,minint); b := fdInt(s,maxint-1,maxint-1);
+    if fdCumulativeVars(s,fdOptionalTask(s,a,1,1,NIL,fdOptionalTask(s,b,1,1,NIL,NIL)),1) then
+        print("wide horizon flexible\n");
+
+    { Matching removes apparent bridges, leaving two disjoint cycles. }
+    s := newFDStore(); a := fdInt(s,3,3); b := fdInt(s,3,4);
+    c := fdInt(s,1,2); d := fdInt(s,2,2);
+    vars := FDVars(a,FDVars(b,FDVars(c,FDVars(d,NIL))));
+    if ~fdCircuitPossible(vars,4,false,NIL,0) then print("matching exposes split cycles\n");
+    if fdCircuit(s,vars) then print("unexpected disconnected circuit\n");
+
+    s := newFDStore(); a := fdInt(s,2,2); b := fdInt(s,1,1);
+    c := fdInt(s,3,4); d := fdInt(s,3,4);
+    vars := FDVars(a,FDVars(b,FDVars(c,FDVars(d,NIL))));
+    for fdSubcircuit(s,vars) do print("closed subtour omits " + c.value() + " " + d.value() + "\n");
+    print("subcircuit restored " + c.size() + " " + d.size() + "\n");
+    if defined(s.hooks) then print("unexpected residual circuit hook\n");
+
+    s := newFDStore(); a := fdInt(s,2,2); b := fdInt(s,3,3);
+    c := fdFromValues(s,FDValue(1,FDValue(4,NIL))); d := fdInt(s,1,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,FDVars(d,NIL))));
+    if fdCircuit(s,vars) then print("forced chain " + c.value() + " " + d.value() + "\n");
+end;
