@@ -235,7 +235,12 @@ end;
 - =fdCount(s,vars,value,count)= relates the number of occurrences of a
   constant to an FDInt. =fdCardinality(s,vars,keys,counts)= constrains
   every listed key to its fixed occurrence count, disallowing unlisted
-  values. Keys must be distinct and counts nonnegative.
+  values. Keys must be distinct, counts nonnegative, and their sum must
+  equal the number of positions. For independent base cells this uses
+  bipartite network flow: each demanded occurrence supplies one unit
+  slot and augmenting paths find a complete assignment. Fixing each
+  candidate and checking flow gives generalized arc consistency without
+  enumerating tuples. Repeated affine cells retain exact support search.
 - =fdLabel(s,vars,firstFail,descending)= labels the specified variables
   with backtracking. First fail chooses the smallest nonsingleton domain
   (ties in list order), otherwise it follows list order; descending
@@ -271,7 +276,7 @@ large domains and deep searches can exhaust the existing runtime root
 or stack limits. Arithmetic intentionally uses Leda native-word modular
 integers; use values and coefficients whose mathematical results fit if
 ordinary unbounded integer arithmetic is desired. There is no arbitrary
-precision, scheduling/cumulative or general nonlinear expression parser.
+precision or general nonlinear expression parser; see the additional libraries below.
 The tests cover Hall pruning, matching, aliasing, arithmetic, reification,
 cardinality, sparse domains, optimization ties, four queens, interaction
 with existing edges, rollback, and forced garbage collection on both
@@ -340,8 +345,8 @@ end;
   the existing exact modular support search. A candidate whose
   reordered interval calculation is unsafe is conservatively retained,
   never incorrectly discarded. At singleton assignments the check is
-  exact. No arbitrary-precision arithmetic or nonlinear expressions
-  are introduced.
+  exact. The separate nonlinear expression library below handles products
+  and other non-linear operations without changing the linear API.
 - =e.reify(f,rel,truth)= posts a two-way reified comparison: the truth
   FDInt is constrained to 0 or 1. Its value restricts the expressions
   and their possible comparison outcomes restrict it. Aliasing truth
@@ -374,11 +379,84 @@ The propagator intersects compulsory intervals (latest start to earliest
 end), tests the load at compulsory starts rather than iterating over
 every time unit, and tests each candidate by fixing its entire affine
 base cell. It rejects mandatory overloads before labeling and checks
-the exact load when starts are fixed. It is a time-table propagator,
-not an energetic-reasoning/edge-finding implementation: some infeasible
-partial schedules are necessarily left for search. There is no
-horizon-sized array, optional task presence or variable duration/demand
-yet.
+the exact load when starts are fixed. In addition, energetic reasoning
+checks windows from each earliest start to each latest finish.
+The minimum possible overlap of a task with a window is the smaller
+overlap at its two start-domain extrema; the sum of those unavoidable
+resource-time products must fit capacity times window width. Candidate
+fixing rechecks these windows and can prune even without compulsory
+parts. Window widths or budgets exceeding the signed native-word range
+are skipped conservatively, and representable budgets are decremented
+without overflowing. This is not full edge finding or exact partial
+schedule feasibility. There is no horizon-sized array, optional task
+presence or variable duration/demand yet. Stronger filtering may change
+first-fail labeling order without changing the assignments.
+
+** Circuit, subcircuit and regular-language constraints
+
+Include =clp-fd-graph.led= after =clp-fd-global.led=.
+
+- =fdCircuit(s,successors)= requires a Hamiltonian cycle through all
+  positions, numbered 1 through n. For n=1 the sole successor is 1;
+  an empty full circuit fails.
+- =fdSubcircuit(s,successors)= permits omitted vertices represented by
+  self-loops. The remaining vertices must form exactly one nontrivial
+  cycle; the all-self-loop assignment (and empty list) is allowed.
+  Each feasibility probe filters invalid successor indices, tests a
+  perfect matching, checks mutual reachability of mandatory vertices
+  in the possible graph, and rejects forced closed cycles with mandatory
+  vertices outside them. A candidate fixes all affine occurrences of
+  its base cell. These polynomial necessary tests are exact on complete
+  assignments, but do not promise global arc consistency for circuits.
+- =FDTransition(source,symbol,target,next)= builds a list of deterministic
+  automaton edges with signed integer state and symbol labels. Missing
+  edges reject; conflicting targets for the same source and symbol
+  invalidate the automaton. Duplicate identical transitions are harmless.
+  =fdRegular(s,vars,initial,finals,transitions)= and its synonym
+  =fdAutomaton= require the input word to end in one of the states in
+  the FDValue finals list. Empty words are accepted iff initial is final.
+  Layered reachability with each candidate fixed yields generalized arc
+  consistency for independent cells; affine aliases use exact tuple
+  support rather than treating occurrences as independent.
+
+** Nonlinear finite-domain expressions
+
+Include =clp-fd-nonlinear.led= after =clp-fd-expr.led=. The separate
+=FDNonlinear= class leaves the optimized linear expression API intact.
+=fdNonlinear(x)= lifts an affine FDInt and
+=fdNonlinearConst(s,n)= makes a constant. Build expressions with
+=+=, =-=, =*=, =/=, unary minus, =square()= and =remainder(other)=;
+post any of the six comparisons or =e.post(f,rel)=, or reify via
+=e.reify(f,rel,truth)=. For example:
+
+#+begin_src text
+if fdNonlinear(x).square() + fdNonlinear(y).square() =
+   fdNonlinearConst(s,25) then
+    for fdLabel(s,FDVars(x,FDVars(y,NIL)),true,false) do
+        print("" + x.value() + " " + y.value() + "\n");
+#+end_src
+
+Add/subtract/multiply follow native-word modular arithmetic. Division
+and remainder follow the standard integer operations, except zero
+divisors and the unrepresentable signed minimum divided by -1 reject
+that assignment (including when reified), instead of trapping.
+The expression tree collects distinct base cells and evaluates the
+exact expression on candidate tuples, preserving aliases and offsets.
+This is generalized arc consistency for each posted relation, but
+may be exponential in the number of distinct cells and domain sizes.
+Use =FDExpr= for scalable linear bounds propagation. There is no
+nonlinear real solver or automatic conversion of arbitrary Leda syntax.
+
+For the combined libraries use =--clp -s 8000=, e.g.
+=lc --clp -s 8000 -m 100000 clp-fd-graph-test.led=.
+The graph regression covers tours, disconnected cycles, affine
+aliases, epsilon/partial automata, cardinality Hall filtering,
+signed nonlinear arithmetic and overflow, mixed stores, energetic
+overloads and candidate pruning. The small-heap regression checks
+rollback for combined constraints. An independent exhaustive oracle
+generates 60 graph, cardinality, nonlinear/reified and scheduling
+models and compares solution sets:
+=python3 clp-fd-graph-check.py ../platforms/linux/opt/lc= from =Test/=.
 
 ** Branch-and-bound optimization
 

@@ -1,0 +1,104 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-graph.led";
+include "clp-fd-nonlinear.led";
+include "clp-fd-schedule.led";
+
+var s,t : FDStore;
+    a,b,c,d : FDInt;
+    vars : FDVars;
+    transitions : FDTransition;
+    count,minint,maxint : integer;
+    x,y : FDNonlinear;
+begin
+    s := newFDStore();
+    a := fdInt(s,1,3); b := fdInt(s,1,3); c := fdInt(s,1,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    count := 0;
+    for fdCircuit(s,vars) & fdLabel(s,vars,true,false) do begin
+        count := count+1;
+        print("tour " + a.value() + " " + b.value() + " " + c.value() + "\n");
+    end;
+    print("tours " + count + " restored " + a.size() + " " + b.size() + " " + c.size() + "\n");
+    count := 0;
+    for fdSubcircuit(s,vars) & fdLabel(s,vars,true,false) do count := count+1;
+    print("subtours " + count + "\n");
+    if fdCircuit(s,NIL) then print("unexpected empty circuit\n");
+    if fdSubcircuit(s,NIL) then print("empty subcircuit\n");
+    if defined(s.hooks) then print("unexpected residual hook\n");
+    if fdCircuit(s,FDVars(a,NIL)) then print("singleton circuit " + a.value() + "\n");
+
+    s := newFDStore(); a := fdInt(s,2,2); b := fdInt(s,1,1);
+    c := fdInt(s,4,4); d := fdInt(s,3,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,FDVars(d,NIL))));
+    if fdCircuit(s,vars) | fdSubcircuit(s,vars) then print("unexpected split cycle\n");
+    if ~defined(s.hooks) then print("split cycles rejected\n");
+
+    s := newFDStore(); a := fdInt(s,1,3); b := fdInt(s,1,3);
+    if fdCircuit(s,FDVars(a,FDVars(a+1,FDVars(b,NIL)))) then
+        print("aliased circuit " + a.value() + " " + b.value() + "\n");
+
+    transitions := FDTransition(0,0,0,FDTransition(0,1,1,
+                   FDTransition(1,0,1,FDTransition(1,1,0,NIL))));
+    s := newFDStore(); a := fdInt(s,0,2); b := fdInt(s,0,1); c := fdInt(s,0,1);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    count := 0;
+    for fdRegular(s,vars,0,FDValue(0,NIL),transitions) &
+        fdLabel(s,vars,true,false) do count := count+1;
+    print("even strings " + count + " restored " + a.size() + "\n");
+    if fdAutomaton(s,FDVars(a,FDVars(a+1,NIL)),0,FDValue(1,NIL),transitions) then
+        print("aliased regular " + a.value() + "\n");
+    if fdRegular(s,NIL,0,FDValue(0,NIL),NIL) then print("epsilon accepted\n");
+    if fdRegular(s,NIL,0,FDValue(1,NIL),NIL) then print("unexpected epsilon\n");
+    if fdRegular(s,vars,0,FDValue(0,NIL),FDTransition(0,0,1,transitions)) then
+        print("unexpected nondeterminism\n");
+
+    s := newFDStore(); a := fdInt(s,1,2); b := fdInt(s,1,2); c := fdInt(s,1,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    if fdCardinality(s,vars,FDValue(1,FDValue(2,FDValue(3,NIL))),
+                           FDValue(1,FDValue(1,FDValue(1,NIL)))) then
+        print("flow forces " + c.value() + "\n");
+    if fdCardinality(s,FDVars(a,FDVars(a,NIL)),FDValue(1,FDValue(2,NIL)),
+                          FDValue(1,FDValue(1,NIL))) then print("unexpected aliased flow\n");
+
+    if fdCardinality(s,vars,FDValue(1,NIL),FDValue(2,NIL)) then print("unexpected short count\n");
+    if fdCardinality(s,vars,FDValue(1,NIL),FDValue(4,NIL)) then print("unexpected long count\n");
+
+    s := newFDStore(); a := fdInt(s,-3,3); b := fdInt(s,-2,2);
+    x := fdNonlinear(a); y := fdNonlinear(b);
+    if x.square() = fdNonlinearConst(s,4) then print("square " + a.asString() + "\n");
+    if x*y = fdNonlinearConst(s,4) & fdBind(a,-2) then print("product " + b.value() + "\n");
+    s := newFDStore(); a := fdInt(s,-2,2); b := fdInt(s,-2,2);
+    x := fdNonlinearConst(s,3).divide(fdNonlinear(a));
+    if x.post(fdNonlinear(b),0) then print("nonzero divisor " + a.asString() + "\n");
+    s := newFDStore(); a := fdInt(s,-2,2);
+    if fdNonlinear(a).remainder(fdNonlinearConst(s,2)).post(fdNonlinearConst(s,1),0) then
+        print("remainder " + a.asString() + "\n");
+    s := newFDStore(); a := fdInt(s,0,3); b := fdInt(s,0,3);
+    if fdNonlinear(a)-fdNonlinear(b) = fdNonlinearConst(s,2) then
+        print("difference " + a.asString() + " : " + b.asString() + "\n");
+    s := newFDStore(); a := fdInt(s,0,2);
+    if fdNonlinear(a).square().reify(fdNonlinearConst(s,1),0,a) then
+        print("aliased reification " + a.asString() + "\n");
+    minint := 1; while minint > 0 do minint := minint*2;
+    maxint := minint-1;
+    if fdNonlinearConst(s,maxint)*fdNonlinearConst(s,2) = fdNonlinearConst(s,-2) then
+        print("modular product\n");
+    if fdNonlinearConst(s,minint).divide(fdNonlinearConst(s,-1)).post(fdNonlinearConst(s,minint),0) then
+        print("unexpected overflow division\n");
+    t := newFDStore(); c := fdInt(t,0,1);
+    if fdNonlinear(a)*fdNonlinear(c) = fdNonlinearConst(s,0) then print("unexpected mixed expression\n");
+
+    s := newFDStore(); a := fdInt(s,0,2); b := fdInt(s,0,2); c := fdInt(s,0,2);
+    if fdCumulative(s,FDTask(a,2,1,FDTask(b,2,1,FDTask(c,2,1,NIL))),1) then
+        print("unexpected energetic overload\n");
+    if ~defined(s.hooks) then print("energy overload rejected\n");
+    c := fdInt(s,0,4);
+    if fdCumulative(s,FDTask(a,2,1,FDTask(b,2,1,FDTask(c,2,1,NIL))),1) then
+        print("energy candidate " + c.value() + "\n");
+    s := newFDStore(); a := fdInt(s,minint,minint); b := fdInt(s,maxint-1,maxint-1);
+    if fdCumulative(s,FDTask(a,1,maxint,FDTask(b,1,maxint,NIL)),maxint) then
+        print("wide horizon accepted\n");
+end;

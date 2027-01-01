@@ -1,0 +1,128 @@
+{ Exact nonlinear arithmetic over finite domains. Include after
+  clp-fd-expr.led. Expressions are immutable trees; no intermediate
+  FD variables or machine-width assumptions are introduced. }
+
+class FDNonlinear;
+var store : FDStore;
+    op : integer; { 0 constant, 1 view, 2 add, 3 subtract, 4 multiply,
+                    5 divide, 6 remainder }
+    number : integer;
+    cell : FDCell;
+    left : FDNonlinear;
+    right : FDNonlinear;
+    valid : boolean;
+
+    function variables(vars : FDVars)->FDVars;
+    var p : FDVars;
+    begin
+        if op = 0 then return vars;
+        if op = 1 then begin
+            p := vars;
+            while defined(p) do begin
+                if p.item.cell == cell then return vars;
+                p := p.next;
+            end;
+            return FDVars(FDInt(store,cell,0),vars);
+        end;
+        return right.variables(left.variables(vars));
+    end;
+
+    function evaluate(vars : FDVars, values : FDValue)->integer;
+    var a,b : integer;
+    begin
+        if op = 0 then return number;
+        if op = 1 then return fdLinLookup(vars,values,cell)+number;
+        a := left.evaluate(vars,values); b := right.evaluate(vars,values);
+        if ~defined(a) | ~defined(b) then return NIL;
+        if op = 2 then return a+b;
+        if op = 3 then return a-b;
+        if op = 4 then return a*b;
+        if b = 0 then return NIL;
+        { Division of signed minimum by -1 is not representable. }
+        if b = -1 & a < 0 & -a = a then return NIL;
+        if op = 5 then return a/b;
+        return a.remainder(b);
+    end;
+
+    function combine(other : FDNonlinear, operation : integer)->FDNonlinear;
+    var ok : boolean;
+    begin
+        ok := defined(other) & valid;
+        if ok then ok := other.valid & store == other.store;
+        return FDNonlinear(store,operation,0,NIL,self,other,ok);
+    end;
+    function plus(other : FDNonlinear)->FDNonlinear;
+    begin return combine(other,2); end;
+    function minus(other : FDNonlinear)->FDNonlinear;
+    begin return combine(other,3); end;
+    function times(other : FDNonlinear)->FDNonlinear;
+    begin return combine(other,4); end;
+    function divide(other : FDNonlinear)->FDNonlinear;
+    begin return combine(other,5); end;
+    function remainder(other : FDNonlinear)->FDNonlinear;
+    begin return combine(other,6); end;
+    function square()->FDNonlinear;
+    begin return self*self; end;
+    function negation()->FDNonlinear;
+    begin return FDNonlinear(store,0,0,NIL,NIL,NIL,valid)-self; end;
+
+    function constrain(other : FDNonlinear, rel : integer, truth : FDInt)->boolean;
+    var vars,p : FDVars;
+        lhs : FDNonlinear;
+    begin
+        if ~valid | ~defined(other) then return false;
+        if ~other.valid | ~(store == other.store) | rel < -2 | rel > 3 then return false;
+        vars := other.variables(variables(NIL));
+        if defined(truth) then begin
+            if ~fdValidVars(store,FDVars(truth,NIL)) then return false;
+            p := vars;
+            while defined(p) & ~(p.item.cell == truth.cell) do p := p.next;
+            if ~defined(p) then vars := FDVars(FDInt(store,truth.cell,0),vars);
+        end;
+        lhs := self;
+        return fdGlobal(store,vars,NIL,function(values:FDValue)->boolean;
+            var a,b,t : integer;
+            begin
+                a := lhs.evaluate(vars,values); b := other.evaluate(vars,values);
+                if ~defined(a) | ~defined(b) then return false;
+                if ~defined(truth) then return fdCompare(a,b,rel);
+                t := fdLinLookup(vars,values,truth.cell)+truth.offset;
+                return (t = 1 & fdCompare(a,b,rel)) |
+                       (t = 0 & fdCompare(a,b,fdOpposite(rel)));
+            end);
+    end;
+    function post(other : FDNonlinear, rel : integer)->boolean;
+    begin return constrain(other,rel,NIL); end;
+    function equals(other : FDNonlinear)->boolean;
+    begin return post(other,0); end;
+    function notEquals(other : FDNonlinear)->boolean;
+    begin return post(other,3); end;
+    function less(other : FDNonlinear)->boolean;
+    begin return post(other,-2); end;
+    function lessEqual(other : FDNonlinear)->boolean;
+    begin return post(other,-1); end;
+    function greater(other : FDNonlinear)->boolean;
+    begin return post(other,2); end;
+    function greaterEqual(other : FDNonlinear)->boolean;
+    begin return post(other,1); end;
+    function reify(other : FDNonlinear, rel : integer, truth : FDInt)->boolean;
+    begin
+        if ~defined(truth) then return false;
+        return constrain(other,rel,truth);
+    end;
+end;
+
+function fdNonlinear(x : FDInt)->FDNonlinear;
+var ok : boolean;
+begin
+    if ~defined(x) then return FDNonlinear(NIL,0,0,NIL,NIL,NIL,false);
+    ok := fdValidVars(x.store,FDVars(x,NIL));
+    return FDNonlinear(x.store,1,x.offset,x.cell,NIL,NIL,ok);
+end;
+
+function fdNonlinearConst(s : FDStore, n : integer)->FDNonlinear;
+var ok : boolean;
+begin
+    ok := defined(s);
+    return FDNonlinear(s,0,n,NIL,NIL,NIL,ok);
+end;

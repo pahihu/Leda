@@ -1,0 +1,33 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-graph.led";
+include "clp-fd-nonlinear.led";
+include "clp-fd-schedule.led";
+var s : FDStore;
+    a,b,c : FDInt;
+    vars : FDVars;
+    count : integer;
+begin
+    s := newFDStore(); a := fdInt(s,1,3); b := fdInt(s,1,3); c := fdInt(s,1,3);
+    vars := FDVars(a,FDVars(b,FDVars(c,NIL)));
+    count := 0;
+    for fdCircuit(s,vars) &
+        fdCardinality(s,vars,FDValue(1,FDValue(2,FDValue(3,NIL))),
+                           FDValue(1,FDValue(1,FDValue(1,NIL)))) &
+        fdNonlinear(a)*fdNonlinear(b) = fdNonlinearConst(s,6) &
+        fdLabel(s,vars,true,false) do begin
+        count := count+1;
+        print("tour " + a.value() + " " + b.value() + " " + c.value() + "\n");
+    end;
+    print("solutions " + count + " restored " + a.size() + " " + b.size() + " " + c.size() + "\n");
+    if defined(s.hooks) then print("unexpected residual hook\n");
+    s := newFDStore(); a := fdInt(s,0,1); b := fdInt(s,0,1);
+    vars := FDVars(a,FDVars(b,NIL)); count := 0;
+    for fdRegular(s,vars,0,FDValue(0,NIL),
+        FDTransition(0,0,0,FDTransition(0,1,1,FDTransition(1,0,1,FDTransition(1,1,0,NIL))))) &
+        fdNoOverlap(s,a,1,b+1,1) & fdLabel(s,vars,true,false) do count := count+1;
+    print("regular schedules " + count + " restored " + a.size() + " " + b.size() + "\n");
+    if defined(s.hooks) then print("unexpected residual hook\n");
+end;

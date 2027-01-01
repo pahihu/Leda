@@ -521,17 +521,141 @@ begin
         end);
 end;
 
+{ Generic candidate feasibility filtering with trailed writes. The
+  test must be necessary for every completion and exact for singletons. }
+function fdCandidatePass(vars : FDVars,
+                         possible : function(FDCell,integer)->boolean,
+                         var changed : boolean)->boolean;
+var d,out : FDValue;
+    same : boolean;
+begin
+    if ~possible(NIL,0) then return false;
+    while defined(vars) do begin
+        d := vars.item.cell.domain; out := NIL; same := true;
+        while defined(d) do begin
+            if possible(vars.item.cell,d.number) then out := FDValue(d.number,out)
+            else same := false;
+            d := d.next;
+        end;
+        if ~defined(out) then return false;
+        if ~same then begin
+            vars.item.cell.domain <- fdReverse(out); changed := true;
+        end;
+        vars := vars.next;
+    end;
+    return true;
+end;
+
+function fdIndependent(vars : FDVars)->boolean;
+var p : FDVars;
+begin
+    while defined(vars) do begin
+        p := vars.next;
+        while defined(p) do begin
+            if p.item.cell == vars.item.cell then return false;
+            p := p.next;
+        end;
+        vars := vars.next;
+    end;
+    return true;
+end;
+
+function fdActualDomain(x : FDInt, fixed : FDCell, base : integer)->FDValue;
+var p,out : FDValue;
+begin
+    if x.cell == fixed then return FDValue(base+x.offset,NIL);
+    p := x.cell.domain;
+    while defined(p) do begin
+        out := FDValue(p.number+x.offset,out); p := p.next;
+    end;
+    return out;
+end;
+
+{ Bipartite unit-capacity flow using augmenting paths. Each row lists
+  admissible numbered slots. Owners and marks are private scratch. }
+function fdSlotAugment(row,stamp : integer, arcs : array[FDValue],
+                       owners,marks : array[integer])->boolean;
+var p : FDValue;
+    k,old : integer;
+begin
+    p := arcs.at(row);
+    while defined(p) do begin
+        k := p.number;
+        if marks.at(k) <> stamp then begin
+            marks.atPut(k,stamp);
+            old := owners.at(k);
+            if old = 0 | fdSlotAugment(old,stamp,arcs,owners,marks) then begin
+                owners.atPut(k,row);
+                return true;
+            end;
+        end;
+        p := p.next;
+    end;
+    return false;
+end;
+
+function fdSlotFlow(arcs : array[FDValue], n : integer)->boolean;
+var owners,marks : array[integer];
+    i : integer;
+begin
+    if n = 0 then return true;
+    if n = 1 then return fdContains(arcs.at(1),1);
+    owners := newArray[integer](1,n); marks := newArray[integer](1,n);
+    for i := 1 to n do begin owners.atPut(i,0); marks.atPut(i,0); end;
+    for i := 1 to n do
+        if ~fdSlotAugment(i,i,arcs,owners,marks) then return false;
+    return true;
+end;
+
+function fdCardinalityFlow(vars : FDVars, slots : FDValue, n : integer,
+                           fixed : FDCell, base : integer)->boolean;
+var arcs : array[FDValue];
+    p,d,row : FDValue;
+    i,j : integer;
+begin
+    if n = 0 then return true;
+    if n = 1 then return fdContains(fdActualDomain(vars.item,fixed,base),slots.number);
+    arcs := newArray[FDValue](1,n);
+    i := 1;
+    while defined(vars) do begin
+        d := fdActualDomain(vars.item,fixed,base);
+        p := slots; row := NIL; j := 1;
+        while defined(p) do begin
+            if fdContains(d,p.number) then row := FDValue(j,row);
+            j := j+1; p := p.next;
+        end;
+        if ~defined(row) then return false;
+        arcs.atPut(i,row); i := i+1; vars := vars.next;
+    end;
+    return fdSlotFlow(arcs,n);
+end;
+
 { Closed global cardinality: only listed keys are permitted; each
   occurrence count must equal its corresponding (constant) count. }
 function fdCardinality(s : FDStore, vars : FDVars, keys,counts : FDValue)->boolean;
-var k,c : FDValue;
+var k,c,slots : FDValue;
+    n,i,remaining : integer;
 begin
+    if ~fdValidVars(s,vars) then return false;
+    n := fdArity(vars); remaining := n;
     k := keys; c := counts;
     while defined(k) & defined(c) do begin
-        if fdContains(k.next,k.number) | c.number < 0 then return false;
+        if fdContains(k.next,k.number) | c.number < 0 | c.number > remaining then return false;
+        remaining := remaining-c.number;
+        for i := 1 to c.number do slots := FDValue(k.number,slots);
         k := k.next; c := c.next;
     end;
-    if defined(k) | defined(c) then return false;
+    if defined(k) | defined(c) | remaining <> 0 then return false;
+    if n = 0 then return true;
+    if fdIndependent(vars) then begin
+        s.hooks <- FDHook(function(var changed:boolean)->boolean;
+            begin return fdCandidatePass(vars,
+                function(fixed:FDCell,base:integer)->boolean;
+                begin return fdCardinalityFlow(vars,slots,n,fixed,base); end,
+                changed); end,s.hooks);
+        return fdPropagate(s);
+    end;
+    { Repeated affine cells require exact tuple support. }
     return fdGlobal(s,vars,
         function(p:FDValue)->boolean;
         begin return fdContains(keys,p.number); end,

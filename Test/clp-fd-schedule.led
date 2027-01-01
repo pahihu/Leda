@@ -42,6 +42,65 @@ begin
     return FDInterval(low,high);
 end;
 
+{ Energetic reasoning over windows bounded by feasible earliest
+  starts and latest finishes. Minimum overlap over a sparse start
+  domain is attained at one of its extrema (overlap is unimodal). }
+class FDEnergyTask;
+var earliest : integer;
+    latest : integer;
+    duration : integer;
+    demand : integer;
+    next : FDEnergyTask;
+end;
+
+function fdOverlap(start,duration,low,high : integer)->integer;
+var finish : integer;
+begin
+    finish := start+duration; { already checked by fdTaskRange }
+    if start < low then start := low;
+    if finish > high then finish := high;
+    if finish <= start then return 0;
+    return finish-start; { at most duration, hence representable }
+end;
+
+function fdEnergyWindow(tasks : FDEnergyTask, capacity,low,high : integer)->boolean;
+var width,budget,a,b,energy : integer;
+begin
+    if high <= low then return true;
+    width := high-low;
+    { Positive mathematical widths or budgets exceeding the signed
+      range are conservatively skipped. Do not compare wrapped energy. }
+    if width <= 0 then return true;
+    budget := fdCheckedMul(width,capacity);
+    if ~defined(budget) then return true;
+    while defined(tasks) do begin
+        a := fdOverlap(tasks.earliest,tasks.duration,low,high);
+        b := fdOverlap(tasks.latest,tasks.duration,low,high);
+        if b < a then a := b;
+        energy := fdCheckedMul(a,tasks.demand);
+        if ~defined(energy) then return false;
+        if energy > budget then return false;
+        budget := budget-energy;
+        tasks := tasks.next;
+    end;
+    return true;
+end;
+
+function fdEnergyPossible(tasks : FDEnergyTask, capacity : integer)->boolean;
+var p,q : FDEnergyTask;
+begin
+    p := tasks;
+    while defined(p) do begin
+        q := tasks;
+        while defined(q) do begin
+            if ~fdEnergyWindow(tasks,capacity,p.earliest,q.latest+q.duration) then return false;
+            q := q.next;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
 { For each task, [latest start, earliest end) is occupied in every
   completion. The peak compulsory load occurs at a compulsory start,
   so there is no iteration over time units and no horizon-sized array.
@@ -50,6 +109,7 @@ function fdSchedulePossible(tasks : FDTask, capacity : integer,
                             fixed : FDCell, base : integer)->boolean;
 var p : FDTask;
     intervals,q,r : FDCompulsory;
+    energyTasks : FDEnergyTask;
     range : FDInterval;
     finish,load : integer;
 begin
@@ -59,6 +119,7 @@ begin
         if ~defined(range) then return false;
         if p.duration > 0 & p.demand > 0 then begin
             if p.demand > capacity then return false;
+            energyTasks := FDEnergyTask(range.low,range.high,p.duration,p.demand,energyTasks);
             finish := fdCheckedAdd(range.low,p.duration);
             if range.high < finish then
                 intervals := FDCompulsory(range.high,finish,p.demand,intervals);
@@ -77,7 +138,7 @@ begin
         end;
         q := q.next;
     end;
-    return true;
+    return fdEnergyPossible(energyTasks,capacity);
 end;
 
 function fdSchedulePass(tasks : FDTask, capacity : integer, vars : FDVars,

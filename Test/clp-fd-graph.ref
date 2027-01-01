@@ -1,0 +1,25 @@
+parse ok, starting execution
+tour 2 3 1
+tour 3 1 2
+tours 2 restored 3 3 3
+subtours 6
+empty subcircuit
+singleton circuit 1
+split cycles rejected
+aliased circuit 2 1
+even strings 4 restored 3
+aliased regular 0
+epsilon accepted
+flow forces 3
+square -2 or 2
+product -2
+nonzero divisor -2 or 2
+remainder -1 or 1
+difference 2 or 3 : 0 or 1
+aliased reification 0 or 1
+modular product
+energy overload rejected
+energy candidate 4
+wide horizon accepted
+
+execution ended normally

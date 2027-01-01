@@ -1,0 +1,190 @@
+{ Circuit and regular-language constraints. Include after clp-fd-global. }
+
+function fdGraphReach(arcs : array[FDValue], n,root : integer,
+                      backward : boolean)->FDValue;
+var seen,p : FDValue;
+    i : integer;
+    changed : boolean;
+begin
+    seen := FDValue(root,NIL); changed := true;
+    while changed do begin
+        changed := false;
+        for i := 1 to n do begin
+            p := arcs.at(i);
+            while defined(p) do begin
+                if backward then begin
+                    if fdContains(seen,p.number) & ~fdContains(seen,i) then begin
+                        seen := FDValue(i,seen); changed := true;
+                    end;
+                end else if fdContains(seen,i) & ~fdContains(seen,p.number) then begin
+                    seen := FDValue(p.number,seen); changed := true;
+                end;
+                p := p.next;
+            end;
+        end;
+    end;
+    return seen;
+end;
+
+function fdCircuitPossible(vars : FDVars, n : integer, optional : boolean,
+                           fixed : FDCell, base : integer)->boolean;
+var arcs : array[FDValue];
+    d,row,mandatory,forward,backward,cycle,p : FDValue;
+    i,j : integer;
+begin
+    if n = 0 then return optional;
+    if n = 1 then return fdContains(fdActualDomain(vars.item,fixed,base),1);
+    arcs := newArray[FDValue](1,n);
+    for i := 1 to n do begin
+        d := fdActualDomain(vars.item,fixed,base); row := NIL;
+        while defined(d) do begin
+            if d.number >= 1 & d.number <= n &
+               (optional | n = 1 | d.number <> i) then
+                row := FDValue(d.number,row);
+            d := d.next;
+        end;
+        if ~defined(row) then return false;
+        arcs.atPut(i,row);
+        if ~optional | ~fdContains(row,i) then mandatory := FDValue(i,mandatory);
+        vars := vars.next;
+    end;
+    if ~fdSlotFlow(arcs,n) then return false;
+    { All mandatory vertices must be mutually reachable. }
+    if defined(mandatory) then begin
+        forward := fdGraphReach(arcs,n,mandatory.number,false);
+        backward := fdGraphReach(arcs,n,mandatory.number,true);
+        p := mandatory;
+        while defined(p) do begin
+            if ~fdContains(forward,p.number) | ~fdContains(backward,p.number) then return false;
+            p := p.next;
+        end;
+    end;
+    { A forced nontrivial cycle cannot coexist with mandatory vertices
+      outside that cycle. All vertices of a full tour are mandatory. }
+    for i := 1 to n do begin
+        j := i; cycle := NIL; row := arcs.at(j);
+        while defined(row) & ~defined(row.next) & row.number <> j &
+              ~fdContains(cycle,j) do begin
+            cycle := FDValue(j,cycle);
+            j := row.number; row := arcs.at(j);
+        end;
+        if j = i & defined(cycle) then begin
+            p := mandatory;
+            while defined(p) do begin
+                if ~fdContains(cycle,p.number) then return false;
+                p := p.next;
+            end;
+        end;
+    end;
+    return true;
+end;
+
+function fdCircuitPost(s : FDStore, vars : FDVars, optional : boolean)->boolean;
+var n : integer;
+begin
+    if ~fdValidVars(s,vars) then return false;
+    n := fdArity(vars);
+    if n = 0 then return optional;
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdCandidatePass(vars,
+            function(fixed:FDCell,base:integer)->boolean;
+            begin return fdCircuitPossible(vars,n,optional,fixed,base); end,
+            changed); end,s.hooks);
+    return fdPropagate(s);
+end;
+
+{ Successor lists are indexed 1..n. A singleton full circuit is [1].
+  Subcircuits permit self-loops at omitted vertices, including an
+  entirely empty tour. A zero-length full circuit is false. }
+function fdCircuit(s : FDStore, vars : FDVars)->boolean;
+begin return fdCircuitPost(s,vars,false); end;
+function fdSubcircuit(s : FDStore, vars : FDVars)->boolean;
+begin return fdCircuitPost(s,vars,true); end;
+
+class FDTransition;
+var source : integer;
+    symbol : integer;
+    target : integer;
+    next : FDTransition;
+end;
+
+function fdDFAValid(transitions : FDTransition)->boolean;
+var q : FDTransition;
+begin
+    while defined(transitions) do begin
+        q := transitions.next;
+        while defined(q) do begin
+            if q.source = transitions.source & q.symbol = transitions.symbol &
+               q.target <> transitions.target then return false;
+            q := q.next;
+        end;
+        transitions := transitions.next;
+    end;
+    return true;
+end;
+
+function fdDFAStep(states, symbols : FDValue, transitions : FDTransition)->FDValue;
+var out : FDValue;
+begin
+    while defined(transitions) do begin
+        if fdContains(states,transitions.source) &
+           fdContains(symbols,transitions.symbol) &
+           ~fdContains(out,transitions.target) then
+            out := FDValue(transitions.target,out);
+        transitions := transitions.next;
+    end;
+    return out;
+end;
+
+function fdDFAPossible(vars : FDVars, initial : integer, finals : FDValue,
+                       transitions : FDTransition, fixed : FDCell, base : integer)->boolean;
+var states : FDValue;
+begin
+    states := FDValue(initial,NIL);
+    while defined(vars) do begin
+        states := fdDFAStep(states,fdActualDomain(vars.item,fixed,base),transitions);
+        if ~defined(states) then return false;
+        vars := vars.next;
+    end;
+    while defined(states) do begin
+        if fdContains(finals,states.number) then return true;
+        states := states.next;
+    end;
+    return false;
+end;
+
+function fdDFAAccept(values : FDValue, initial : integer, finals : FDValue,
+                     transitions : FDTransition)->boolean;
+var states : FDValue;
+begin
+    states := FDValue(initial,NIL);
+    while defined(values) do begin
+        states := fdDFAStep(states,FDValue(values.number,NIL),transitions);
+        if ~defined(states) then return false;
+        values := values.next;
+    end;
+    return fdContains(finals,states.number);
+end;
+
+{ Layered automaton reachability under each candidate gives exact
+  supports for independent positions. Repeated cells require the
+  full alias-aware support search. States and symbols are signed words. }
+function fdRegular(s : FDStore, vars : FDVars, initial : integer, finals : FDValue,
+                   transitions : FDTransition)->boolean;
+begin
+    if ~fdValidVars(s,vars) | ~fdDFAValid(transitions) then return false;
+    if ~defined(vars) then return fdContains(finals,initial);
+    if ~fdIndependent(vars) then
+        return fdGlobal(s,vars,NIL,function(values:FDValue)->boolean;
+            begin return fdDFAAccept(values,initial,finals,transitions); end);
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdCandidatePass(vars,
+            function(fixed:FDCell,base:integer)->boolean;
+            begin return fdDFAPossible(vars,initial,finals,transitions,fixed,base); end,
+            changed); end,s.hooks);
+    return fdPropagate(s);
+end;
+
+function fdAutomaton(s : FDStore, vars : FDVars, initial : integer, finals : FDValue,
+                     transitions : FDTransition)->boolean;
+begin return fdRegular(s,vars,initial,finals,transitions); end;
