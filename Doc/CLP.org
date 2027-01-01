@@ -1860,9 +1860,10 @@ arguments binds the optimum after unwinding the probe and enumerates
 all ties. When only non-start decisions remain, the objective, if
 selected, is split in the improving direction.
 
-The resource-order heuristic intentionally does not infer disjunctions
+The fixed-task resource-order heuristic does not infer disjunctions
 from flexible durations, optional activities, variable capacities or
-sequence setup times. These models can use the general interval search.
+sequence setup times. Flexible resource activities have their own
+search library (see below); sequence models can use general interval search.
 The fixed-task cumulative propagator now filters large start domains
 by compressed intervals (see below); the search depth alone still does
 not bound the total cost of scheduling propagation. The job-shop example compares both search
@@ -1982,7 +1983,66 @@ inversion and parity conflict, duration/demand coupling and
 whole-word shifted ends, explicit finish profile cuts and presence
 aliases. The exhaustive resource oracle also covers six new wide
 coupled models. The scale benchmark includes explicit and
-coupled models at 1,000 and 1,000,000,000 upper bounds. Specialized
-flexible scheduling search and variable-setup search remain the
-next development stages; additional partial-overlap energetic
-rules remain incomplete.
+coupled models at 1,000 and 1,000,000,000 upper bounds. Specialized flexible scheduling search is described below.
+Variable-setup search and additional partial-overlap energetic
+rules remain future development stages.
+
+
+** Flexible resource scheduling search
+
+Include =clp-fd-flex-search.led= after =clp-fd-schedule.led= and
+=clp-fd-search.led=. Supply =FDSearchFlexResource(tasks,capacity,next)=
+descriptors referring to the *same* task chains and capacity views
+already posted using =fdCumulativeResource=. These are search hints,
+not a substitute for resource posting. All start, duration, demand,
+presence, explicit finish and capacity base cells are automatically
+included alongside supplied decision variables.
+
+=fdFlexibleScheduleLabel(s,vars,resources)= first decides presence,
+then zero versus positive duration/demand for present activities.
+The bounded candidate list holds at most 64 potential pairs after
+4096 pair inspections. At each node reconsider presence, positive
+minimum durations and demands, maximum capacity and finish/start
+bounds. Only pairs that cannot coexist at even maximum capacity
+are split into exclusive orders. Capacity or demand narrowing may
+expose new pairs. An already imposed order is remembered on the
+current path, including duplicate descriptors of the same tasks.
+
+Reversible precedence propagators use checked signed end-before-start
+bounds on variable duration, start, explicit finish and target start.
+Shared start/target, duration/target and finish/target coefficients
+are cancelled with signed wrap handling; other aliases receive
+conservative bounds with exact singleton validation. Remaining live
+fields use first-fail interval splitting (duration, start and end
+before equally sized demand/capacity decisions). Inactive fields
+remain in the generic decision list: enumeration is of assignments,
+not just distinct present schedules. The pair budget is a heuristic,
+not a completeness limit.
+
+=fdFlexibleScheduleBranchBoundValue(s,vars,resources,objective,minimize)=
+returns the optimum or NIL, restoring the model after the probe.
+After activation and resource-order decisions, it splits the actual
+objective view in the improving direction before other numeric fields,
+propagating incumbent bounds at each node. A presence or zero/load
+decision sharing the objective also uses the objective's actual view.
+=fdFlexibleScheduleBranchBound= binds the optimum after unwinding the
+probe and enumerates every optimal tie.
+
+=fdFlexibleScheduleMakespan(s,resources,objective)= posts a compressed
+upper bound on the finish of each present activity:
+=start + duration <= objective=, also using explicit finishes.
+Present zero-length tasks participate; absent tasks do not. If an
+optional task's earliest possible finish exceeds the objective maximum,
+exclude presence one. This is an upper-bound constraint, not equality
+with the maximum finish; minimizing it gives the minimum representable
+makespan. Empty resources impose no makespan bound. The original
+resource constraints must be posted first.
+
+The focused regression checks independent assignment counts, optimal
+ties and rollback, dynamic capacity order eligibility, signed shared
+cells, optional/zero-length makespan, a billion-value time horizon and
+a whole-word objective. Run the independent Python oracle in flexible
+search mode using =python3 clp-fd-resource-check.py --flex-search
+../platforms/linux/opt/lc= from =Test=. The optional scale benchmark
+also measures flexible makespan search. Specialized variable-setup
+sequence search remains the next stage.

@@ -1,0 +1,408 @@
+{ Flexible resource search. Include after clp-fd-schedule and
+  clp-fd-search. Descriptors refer to the SAME posted resource tasks
+  and capacities. They are search hints, not resource constraints. }
+class FDSearchFlexResource;
+var tasks : FDResourceTask;
+    capacity : FDInt;
+    next : FDSearchFlexResource;
+end;
+
+class FDSearchFlexPair;
+var a,b : FDResourceTask;
+    capacity : FDInt;
+    next : FDSearchFlexPair;
+end;
+
+class FDSearchFlexDone;
+var pair : FDSearchFlexPair;
+    next : FDSearchFlexDone;
+end;
+
+function fdSearchFlexValid(s : FDStore, r : FDSearchFlexResource)->boolean;
+var t : FDResourceTask;
+begin
+    while defined(r) do begin
+        if ~fdValidVars(s,FDVars(r.capacity,NIL)) then return false;
+        t := r.tasks;
+        while defined(t) do begin
+            if ~fdValidVars(s,fdResourceVars(t,r.capacity)) then return false;
+            t := t.next;
+        end;
+        r := r.next;
+    end;
+    return true;
+end;
+
+function fdSearchFlexVars(s : FDStore, vars : FDVars, r : FDSearchFlexResource)->FDVars;
+var t : FDResourceTask;
+    p : FDVars;
+begin
+    while defined(r) do begin
+        vars := fdScheduleAddVar(s,vars,r.capacity);
+        t := r.tasks;
+        while defined(t) do begin
+            p := fdResourceVars(t,r.capacity);
+            while defined(p) do begin
+                vars := fdScheduleAddVar(s,vars,p.item); p := p.next;
+            end;
+            t := t.next;
+        end;
+        r := r.next;
+    end;
+    return vars;
+end;
+
+function fdSearchFlexPresent(t : FDResourceTask)->boolean;
+begin
+    if ~defined(t.presence) then return true;
+    return t.presence.size() = 1 & t.presence.contains(1);
+end;
+
+function fdSearchFlexPresence(r : FDSearchFlexResource)->FDInt;
+var t : FDResourceTask;
+begin
+    while defined(r) do begin
+        t := r.tasks;
+        while defined(t) do begin
+            if defined(t.presence) then
+                if t.presence.size() > 1 then return t.presence;
+            t := t.next;
+        end;
+        r := r.next;
+    end;
+    return NIL;
+end;
+
+{ Separate zero length/load before posting exclusive orders. }
+function fdSearchFlexZero(r : FDSearchFlexResource)->FDInt;
+var t : FDResourceTask;
+begin
+    while defined(r) do begin
+        t := r.tasks;
+        while defined(t) do begin
+            if fdSearchFlexPresent(t) then begin
+                if t.duration.size() > 1 & t.duration.contains(0) then return t.duration;
+                if ~t.duration.contains(0) then
+                    if t.demand.size() > 1 & t.demand.contains(0) then return t.demand;
+            end;
+            t := t.next;
+        end;
+        r := r.next;
+    end;
+    return NIL;
+end;
+
+function fdSearchFlexMin(x : FDInt)->integer;
+begin return fdActualRanges(x,NIL,0).low; end;
+function fdSearchFlexMax(x : FDInt)->integer;
+begin return fdDomainHigh(fdActualRanges(x,NIL,0)); end;
+
+{ Signed finish bounds: upper overflow saturates, lower overflow
+  has no support. Explicit finish bounds can be stronger. }
+function fdSearchFlexEnd(t : FDResourceTask, latest : boolean)->integer;
+var n,f : integer;
+begin
+    if latest then begin
+        n := fdCheckedAdd(fdSearchFlexMax(t.start),fdSearchFlexMax(t.duration));
+        if ~defined(n) then n := fdDomainMinWord()-1;
+        if defined(t.finish) then begin
+            f := fdSearchFlexMax(t.finish);
+            if f < n then n := f;
+        end;
+    end else begin
+        n := fdCheckedAdd(fdSearchFlexMin(t.start),fdSearchFlexMin(t.duration));
+        if ~defined(n) then return NIL;
+        if defined(t.finish) then begin
+            f := fdSearchFlexMin(t.finish);
+            if f > n then n := f;
+        end;
+    end;
+    return n;
+end;
+
+{ Retain potential orders, even if presence/load/capacity is not
+  yet fixed. The bounded prepass only affects performance. }
+function fdSearchFlexPairs(r : FDSearchFlexResource)->FDSearchFlexPair;
+var a,b : FDResourceTask;
+    p : FDSearchFlexPair;
+    count,examined,cap : integer;
+begin
+    count := 0; examined := 0;
+    while defined(r) do begin
+        cap := fdSearchFlexMin(r.capacity);
+        a := r.tasks;
+        while defined(a) do begin
+            if fdSearchFlexMax(a.duration) > 0 & fdSearchFlexMax(a.demand) > 0 then begin
+                b := a.next;
+                while defined(b) do begin
+                    examined := examined+1;
+                    if examined > 4096 then return p;
+                    if fdSearchFlexMax(b.duration) > 0 & fdSearchFlexMax(b.demand) > 0 &
+                       fdSearchFlexMax(a.demand) > cap-fdSearchFlexMax(b.demand) &
+                       fdSearchFlexEnd(a,true) > fdSearchFlexMin(b.start) &
+                       fdSearchFlexEnd(b,true) > fdSearchFlexMin(a.start) then begin
+                        p := FDSearchFlexPair(a,b,r.capacity,p);
+                        count := count+1;
+                        if count = 64 then return p;
+                    end;
+                    b := b.next;
+                end;
+            end;
+            a := a.next;
+        end;
+        r := r.next;
+    end;
+    return p;
+end;
+
+function fdSearchFlexSeen(done : FDSearchFlexDone,p : FDSearchFlexPair)->boolean;
+begin
+    while defined(done) do begin
+        if done.pair == p |
+           (done.pair.a == p.a & done.pair.b == p.b) |
+           (done.pair.a == p.b & done.pair.b == p.a) then return true;
+        done := done.next;
+    end;
+    return false;
+end;
+
+function fdSearchFlexOrder(p : FDSearchFlexPair, done : FDSearchFlexDone)->FDSearchFlexPair;
+var a,b : FDResourceTask;
+    cap : integer;
+begin
+    while defined(p) do begin
+        a := p.a; b := p.b;
+        if ~fdSearchFlexSeen(done,p) & fdSearchFlexPresent(a) & fdSearchFlexPresent(b) then begin
+            cap := fdSearchFlexMax(p.capacity);
+            if fdSearchFlexMin(a.duration) > 0 & fdSearchFlexMin(b.duration) > 0 &
+               fdSearchFlexMin(a.demand) > 0 & fdSearchFlexMin(b.demand) > 0 &
+               fdSearchFlexMin(a.demand) > cap-fdSearchFlexMin(b.demand) then
+                if fdSearchFlexEnd(a,true) > fdSearchFlexMin(b.start) &
+                   fdSearchFlexEnd(b,true) > fdSearchFlexMin(a.start) then return p;
+        end;
+        p := p.next;
+    end;
+    return NIL;
+end;
+
+{ Same-cell signed order, not modular comparison. A negative
+  offset permits order only on its wrapping piece. }
+function fdSearchFlexSharedStart(a : FDResourceTask,target : FDInt,minimum : integer,
+                                 var changed : boolean)->boolean;
+var delta,m,h : integer;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    delta := target.offset-a.start.offset;
+    if delta >= 0 then
+        return fdScheduleRestrictStart(a.start,m,h-delta,changed) &
+               fdScheduleRestrictStart(a.duration,minimum,delta,changed);
+    return fdScheduleRestrictStart(a.start,m,m-delta-1,changed);
+end;
+
+{ Cancel shared duration/target start. A positive offset wrapped
+  from nonnegative duration would give a difference below MIN. }
+function fdSearchFlexSharedDuration(a : FDResourceTask,target : FDInt,minimum : integer,
+                                    var changed : boolean)->boolean;
+var delta,m,h : integer;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    delta := target.offset-a.duration.offset;
+    if delta >= 0 then
+        if fdScheduleRestrictStart(a.duration,minimum,h-delta,changed) then begin end else return false;
+    return fdScheduleRestrictStart(a.start,m,delta,changed);
+end;
+
+function fdSearchFlexSharedFinish(a : FDResourceTask,target : FDInt,var changed : boolean)->boolean;
+var delta,m,h : integer;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    delta := target.offset-a.finish.offset;
+    if delta >= 0 then return fdScheduleRestrictStart(a.finish,m,h-delta,changed);
+    return fdScheduleRestrictStart(a.finish,m,m-delta-1,changed);
+end;
+
+{ End-before-time bounds. Orders require positive lengths;
+  makespan bounds allow zero. All writes are trailed and every
+  read cell is subscribed. At singleton fields this is exact. }
+function fdSearchFlexEndBeforePass(a : FDResourceTask,target : FDInt,minimum : integer,
+                                   var changed : boolean)->boolean;
+var early,late,d,finish,n,m,h : integer;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    if a.start.cell == target.cell then
+        if fdSearchFlexSharedStart(a,target,minimum,changed) then begin end else return false;
+    if a.duration.cell == target.cell then
+        if fdSearchFlexSharedDuration(a,target,minimum,changed) then begin end else return false;
+    if defined(a.finish) then
+        if a.finish.cell == target.cell then
+            if fdSearchFlexSharedFinish(a,target,changed) then begin end else return false;
+    early := fdSearchFlexMin(a.start); late := fdSearchFlexMax(target);
+    d := fdSearchFlexMin(a.duration); finish := fdSearchFlexEnd(a,false);
+    if ~defined(finish) | finish > late | d < minimum then return false;
+    n := fdCheckedAdd(late,-d);
+    if ~defined(n) then return false;
+    if fdScheduleRestrictStart(a.start,m,n,changed) then begin end else return false;
+    n := late-early;
+    { Positive mathematical differences above MAX impose no cut. }
+    if n >= 0 then
+        if fdScheduleRestrictStart(a.duration,minimum,n,changed) then begin end else return false;
+    if defined(a.finish) then
+        if fdScheduleRestrictStart(a.finish,m,late,changed) then begin end else return false;
+    return fdScheduleRestrictStart(target,finish,h,changed);
+end;
+
+function fdSearchFlexPrecede(s : FDStore,a,b : FDResourceTask)->boolean;
+var vars : FDVars;
+begin
+    vars := FDVars(a.start,FDVars(a.duration,FDVars(b.start,NIL)));
+    if defined(a.finish) then vars := FDVars(a.finish,vars);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdSearchFlexEndBeforePass(a,b.start,1,changed); end);
+end;
+
+{ Compressed makespan upper bound for present activities. Absence
+  imposes no time condition. An impossible present branch is removed. }
+function fdSearchFlexMakespanPass(r : FDSearchFlexResource,objective : FDInt,
+                                  var changed : boolean)->boolean;
+var t : FDResourceTask;
+    low : integer;
+begin
+    while defined(r) do begin
+        t := r.tasks;
+        while defined(t) do begin
+            if fdSearchFlexPresent(t) then begin
+                if fdSearchFlexEndBeforePass(t,objective,0,changed) then begin end else return false;
+            end else if t.presence.contains(1) then begin
+                low := fdSearchFlexEnd(t,false);
+                if ~defined(low) | low > fdSearchFlexMax(objective) then
+                    if fdScheduleRestrictStart(t.presence,0,0,changed) then begin end else return false;
+            end;
+            t := t.next;
+        end;
+        r := r.next;
+    end;
+    return true;
+end;
+
+function fdFlexibleScheduleMakespan(s : FDStore,r : FDSearchFlexResource,objective : FDInt)->boolean;
+var vars : FDVars;
+begin
+    vars := FDVars(objective,NIL);
+    if ~fdValidVars(s,vars) | ~fdSearchFlexValid(s,r) then return false;
+    vars := fdSearchFlexVars(s,vars,r);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdSearchFlexMakespanPass(r,objective,changed); end);
+end;
+
+function fdSearchFlexPick(best,x : FDInt)->FDInt;
+begin
+    if defined(x) then
+        if x.size() > 1 then
+            if ~defined(best) | x.size() < best.size() then return x;
+    return best;
+end;
+
+{ First fail among live fields; absent fields remain in the generic
+  label list, so enumeration includes every assignment. }
+function fdSearchFlexField(r : FDSearchFlexResource)->FDInt;
+var t : FDResourceTask;
+    best : FDInt;
+begin
+    while defined(r) do begin
+        t := r.tasks;
+        while defined(t) do begin
+            if fdSearchFlexPresent(t) then begin
+                best := fdSearchFlexPick(best,t.duration);
+                best := fdSearchFlexPick(best,t.start);
+                best := fdSearchFlexPick(best,t.finish);
+                best := fdSearchFlexPick(best,t.demand);
+            end;
+            t := t.next;
+        end;
+        best := fdSearchFlexPick(best,r.capacity);
+        r := r.next;
+    end;
+    return best;
+end;
+
+function fdSearchFlexRun(s : FDStore,vars : FDVars,r : FDSearchFlexResource,
+                         pairs : FDSearchFlexPair,done : FDSearchFlexDone,
+                         objective : FDInt,incumbent : FDIncumbent)->boolean;
+var x : FDInt;
+    p : FDSearchFlexPair;
+    a,b,tmp : FDResourceTask;
+    ea,eb : integer;
+begin
+    if defined(incumbent) then
+        if fdBBPrune(objective,incumbent) then begin end else return false;
+    x := fdSearchFlexPresence(r);
+    if defined(x) then begin
+        if defined(incumbent) then if x.cell == objective.cell then
+            return fdSplitChoice(objective,~incumbent.minimize) &
+                   fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+        return (fdBind(x,1) | fdBind(x,0)) &
+               fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+    end;
+    x := fdSearchFlexZero(r);
+    if defined(x) then begin
+        if defined(incumbent) then if x.cell == objective.cell then
+            return fdSplitChoice(objective,~incumbent.minimize) &
+                   fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+        return (fdRestrict(x,1,fdDomainMinWord()-1) | fdBind(x,0)) &
+               fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+    end;
+    p := fdSearchFlexOrder(pairs,done);
+    if defined(p) then begin
+        a := p.a; b := p.b;
+        ea := fdSearchFlexEnd(a,false); eb := fdSearchFlexEnd(b,false);
+        if ~defined(ea) | ~defined(eb) then return false;
+        done := FDSearchFlexDone(p,done);
+        if ea > fdSearchFlexMax(b.start) then
+            return fdSearchFlexPrecede(s,b,a) &
+                   fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+        if eb > fdSearchFlexMax(a.start) then
+            return fdSearchFlexPrecede(s,a,b) &
+                   fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+        if ea > eb then begin tmp := a; a := b; b := tmp; end;
+        return (fdSearchFlexPrecede(s,a,b) | fdSearchFlexPrecede(s,b,a)) &
+               fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+    end;
+    if defined(incumbent) then
+        if objective.size() > 1 then
+            return fdSplitChoice(objective,~incumbent.minimize) &
+                   fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+    x := fdSearchFlexField(r);
+    if ~defined(x) then x := fdSplitFirstFail(vars);
+    if ~defined(x) then return true;
+    return fdSplitChoice(x,false) &
+           fdSearchFlexRun(s,vars,r,pairs,done,objective,incumbent);
+end;
+
+function fdFlexibleScheduleLabel(s : FDStore,vars : FDVars,r : FDSearchFlexResource)->boolean;
+begin
+    if ~fdValidVars(s,vars) | ~fdSearchFlexValid(s,r) then return false;
+    vars := fdSearchFlexVars(s,vars,r);
+    return fdSearchFlexRun(s,vars,r,fdSearchFlexPairs(r),NIL,NIL,NIL);
+end;
+
+function fdFlexibleScheduleBranchBoundValue(s : FDStore,vars : FDVars,r : FDSearchFlexResource,
+                                             objective : FDInt,minimize : boolean)->integer;
+var incumbent : FDIncumbent;
+begin
+    vars := FDVars(objective,vars);
+    if ~fdValidVars(s,vars) | ~fdSearchFlexValid(s,r) then return NIL;
+    vars := fdSearchFlexVars(s,vars,r); incumbent := FDIncumbent(NIL,minimize);
+    for fdSearchFlexRun(s,vars,r,fdSearchFlexPairs(r),NIL,objective,incumbent) do
+        incumbent.best := FDValue(objective.value(),NIL);
+    if defined(incumbent.best) then return incumbent.best.number;
+    return NIL;
+end;
+
+function fdFlexibleScheduleBranchBound(s : FDStore,vars : FDVars,r : FDSearchFlexResource,
+                                        objective : FDInt,minimize : boolean)->boolean;
+var best : integer;
+begin
+    best := fdFlexibleScheduleBranchBoundValue(s,vars,r,objective,minimize);
+    if ~defined(best) then return false;
+    return fdBind(objective,best) & fdFlexibleScheduleLabel(s,vars,r);
+end;

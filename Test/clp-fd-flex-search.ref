@@ -1,0 +1,21 @@
+parse ok, starting execution
+flexible mandatory oracle 28
+order rollback
+flexible minimum 3 ties 2
+flexible maximum 6 ties 28
+objective probe rollback
+optional flexible oracle 170
+dynamic capacity order
+shared start nonwrapping order
+shared start wrapping order
+shared order rollback
+shared duration impossible order
+shared duration feasible order
+shared finish signed order
+wide flexible makespan 5
+optional makespan exclusion
+zero length makespan
+absent whole word objective
+mixed store rejected
+
+execution ended normally

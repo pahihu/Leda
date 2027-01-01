@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Propagation and known-witness benchmarks, not optimal-solution searches.
+"""Propagation and witness benchmarks, including flexible makespan search.
 
 Run from Test with lc or native-run.sh. The same models also run on the
 previous variable-setup implementation for before/after comparison.
@@ -139,6 +139,31 @@ def coupled_interval(horizon):
                  ["fdCumulativeResource(s,FDResourceTask(x,x,one,NIL,e,NIL),one)",
                   "x.size() = 1", f"x.contains({horizon//2})"], [("x",horizon//2)])
 
+
+def flexible_search(horizon):
+    return HEADER + ['include "clp-fd-search.led";',
+                     'include "clp-fd-flex-search.led";',
+                     "var s : FDStore;",
+                     "    x,y,d,g,e,f,z,c : FDInt;",
+                     "    jobs : FDResourceTask;",
+                     "    resources : FDSearchFlexResource;",
+                     "    best : integer;",
+                     "begin", "s := newFDStore();",
+                     f"x := fdInt(s,0,{horizon}); y := fdInt(s,0,{horizon});",
+                     "d := fdInt(s,2,3); g := fdInt(s,3,4); c := fdInt(s,1,1);",
+                     f"e := fdInt(s,0,{horizon}); f := fdInt(s,0,{horizon});",
+                     f"z := fdInt(s,0,{horizon});",
+                     "jobs := FDResourceTask(x,d,c,NIL,e,FDResourceTask(y,g,c,NIL,f,NIL));",
+                     "resources := FDSearchFlexResource(jobs,c,NIL);",
+                     "if fdCumulativeResource(s,jobs,c) & fdFlexibleScheduleMakespan(s,resources,z) then begin",
+                     '    print("posted\\n");',
+                     "    best := fdFlexibleScheduleBranchBoundValue(s,NIL,resources,z,true);",
+                     "    if best = 5 & fdFlexibleScheduleBranchBound(s,NIL,resources,z,true) then",
+                     "        if z.value() = 5 & (e.value() <= y.value() | f.value() <= x.value()) &",
+                     "           e.value() = x.value()+d.value() & f.value() = y.value()+g.value() then",
+                     '            print("witness verified\\n");',
+                     "end; end;"]
+
 cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
          ("routing 6 customers",routing(6)),("routing 8 customers",routing(8)),
          ("wide duration 2001",wide()),
@@ -149,7 +174,9 @@ cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
          ("explicit interval 1k",explicit_interval(1000)),
          ("coupled interval 1k",coupled_interval(1000)),
          ("explicit interval 1b",explicit_interval(1000000000)),
-         ("coupled interval 1b",coupled_interval(1000000000))]
+         ("coupled interval 1b",coupled_interval(1000000000)),
+         ("flexible search 1k",flexible_search(1000)),
+         ("flexible search 1b",flexible_search(1000000000))]
 for label, source in cases:
     if os.environ.get("LEDA_BENCH_CASE","") not in label:
         continue

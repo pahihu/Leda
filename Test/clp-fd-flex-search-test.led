@@ -1,0 +1,131 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-search.led";
+include "clp-fd-flex-search.led";
+var s,t : FDStore;
+    x,y,d,e,f,g,c,p,z : FDInt;
+    jobs,a,b : FDResourceTask;
+    r : FDSearchFlexResource;
+    pairs : FDSearchFlexPair;
+    original : FDDomain;
+    hooks : FDHook;
+    i,j,k,l,v,w,n,expected,best,m,h : integer;
+    ok : boolean;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    s := newFDStore(); x := fdInt(s,0,4); y := fdInt(s,0,4);
+    d := fdInt(s,1,2); e := fdInt(s,1,6); f := fdInt(s,2,6);
+    c := fdInt(s,1,1); z := fdInt(s,0,6);
+    jobs := FDResourceTask(x,d,c,NIL,e,FDResourceTask(y,fdInt(s,2,2),c,NIL,f,NIL));
+    r := FDSearchFlexResource(jobs,c,NIL);
+    if fdCumulativeResource(s,jobs,c) then begin
+        original := x.cell.domain; hooks := s.hooks; n := 0; expected := 0; ok := true;
+        for fdFlexibleScheduleLabel(s,NIL,r) do begin
+            n := n+1;
+            if e.value() <> x.value()+d.value() | f.value() <> y.value()+2 |
+               (e.value() > y.value() & f.value() > x.value()) then ok := false;
+        end;
+        for i := 0 to 4 do for j := 0 to 4 do for k := 1 to 2 do
+            if i+k <= j | j+2 <= i then expected := expected+1;
+        if ok & n = expected then print("flexible mandatory oracle "+n+"\n");
+        if cfunction Leda_object_equals(original,x.cell.domain)->boolean & s.hooks == hooks then
+            print("order rollback\n");
+        if fdFlexibleScheduleMakespan(s,r,z) then begin
+            best := fdFlexibleScheduleBranchBoundValue(s,NIL,r,z,true); n := 0;
+            for fdFlexibleScheduleBranchBound(s,NIL,r,z,true) do n := n+1;
+            print("flexible minimum "+best+" ties "+n+"\n");
+            best := fdFlexibleScheduleBranchBoundValue(s,NIL,r,z,false); n := 0;
+            for fdFlexibleScheduleBranchBound(s,NIL,r,z,false) do n := n+1;
+            print("flexible maximum "+best+" ties "+n+"\n");
+            if z.size() > 1 then print("objective probe rollback\n");
+        end;
+    end;
+    { Independent arithmetic oracle including inactive assignments. }
+    s := newFDStore(); x := fdInt(s,0,1); d := fdInt(s,0,2);
+    g := fdInt(s,0,2); p := fdInt(s,0,1); e := fdInt(s,0,3); c := fdInt(s,0,2);
+    jobs := FDResourceTask(x,d,g,p,e,
+            FDResourceTask(fdInt(s,1,1),fdInt(s,1,1),fdInt(s,1,1),NIL,NIL,NIL));
+    r := FDSearchFlexResource(jobs,c,NIL); n := 0; expected := 0; ok := true;
+    if fdCumulativeResource(s,jobs,c) then
+        for fdFlexibleScheduleLabel(s,NIL,r) do begin
+            n := n+1;
+            i := x.value(); j := d.value(); k := g.value(); l := p.value(); v := e.value(); w := c.value();
+            if w < 1 then ok := false;
+            if l = 1 then begin
+                if v <> i+j then ok := false;
+                if j > 0 then begin
+                    if k > w then ok := false;
+                    if i < 2 & i+j > 1 & k > w-1 then ok := false;
+                end;
+            end;
+        end;
+    for i := 0 to 1 do for j := 0 to 2 do for k := 0 to 2 do
+        for l := 0 to 1 do for v := 0 to 3 do for w := 1 to 2 do
+            if l = 0 | (v = i+j & (j = 0 | (k <= w &
+                        (i+j <= 1 | i >= 2 | k <= w-1)))) then expected := expected+1;
+    if ok & n = expected then print("optional flexible oracle "+n+"\n");
+    s := newFDStore(); x := fdInt(s,0,4); y := fdInt(s,0,4); c := fdInt(s,1,2);
+    jobs := FDResourceTask(x,fdInt(s,2,2),fdInt(s,1,1),NIL,NIL,
+                      FDResourceTask(y,fdInt(s,2,2),fdInt(s,1,1),NIL,NIL,NIL));
+    r := FDSearchFlexResource(jobs,c,NIL);
+    if fdCumulativeResource(s,jobs,c) then begin
+        pairs := fdSearchFlexPairs(r);
+        if ~defined(fdSearchFlexOrder(pairs,NIL)) then
+            for fdBind(c,1) do
+                if defined(fdSearchFlexOrder(pairs,NIL)) then print("dynamic capacity order\n");
+    end;
+    { Signed wrap and shared coefficient cancellations. }
+    s := newFDStore(); x := fdInt(s,m,h); original := x.cell.domain;
+    d := fdInt(s,1,1000000000); c := fdInt(s,1,1);
+    a := FDResourceTask(x,d,c,NIL,NIL,NIL);
+    b := FDResourceTask(x+2,fdInt(s,1,1),c,NIL,NIL,NIL);
+    for fdSearchFlexPrecede(s,a,b) do
+        if d.size() = 2 & d.contains(2) & x.contains(h-2) & ~x.contains(h-1) then
+            print("shared start nonwrapping order\n");
+    for fdSearchFlexPrecede(s,b,a) do
+        if x.size() = 2 & x.contains(h) & x.contains(h-1) then print("shared start wrapping order\n");
+    if cfunction Leda_object_equals(original,x.cell.domain)->boolean & ~defined(s.hooks) then
+        print("shared order rollback\n");
+    s := newFDStore(); d := fdInt(s,1,1000000000); c := fdInt(s,1,1);
+    a := FDResourceTask(fdInt(s,1,1),d,c,NIL,NIL,NIL);
+    b := FDResourceTask(d,c,c,NIL,NIL,NIL);
+    if ~fdSearchFlexPrecede(s,a,b) then print("shared duration impossible order\n");
+    a := FDResourceTask(fdInt(s,-1,-1),d,c,NIL,NIL,NIL);
+    for fdSearchFlexPrecede(s,a,b) do
+        if d.size() = 1000000000 then print("shared duration feasible order\n");
+    s := newFDStore(); x := fdInt(s,m+1,h); y := fdInt(s,m,h); c := fdInt(s,1,1);
+    a := FDResourceTask(y,c,c,NIL,x,NIL); b := FDResourceTask(x-3,c,c,NIL,NIL,NIL);
+    for fdSearchFlexPrecede(s,a,b) do
+        if x.size() = 2 & x.contains(m+1) & x.contains(m+2) then print("shared finish signed order\n");
+    { Billion-value time and objective domains. }
+    s := newFDStore(); x := fdInt(s,0,1000000000); y := fdInt(s,0,1000000000);
+    d := fdInt(s,2,3); g := fdInt(s,3,4); e := fdInt(s,0,1000000000);
+    f := fdInt(s,0,1000000000); z := fdInt(s,0,1000000000); c := fdInt(s,1,1);
+    jobs := FDResourceTask(x,d,c,NIL,e,FDResourceTask(y,g,c,NIL,f,NIL));
+    r := FDSearchFlexResource(jobs,c,NIL);
+    if fdCumulativeResource(s,jobs,c) & fdFlexibleScheduleMakespan(s,r,z) then begin
+        best := fdFlexibleScheduleBranchBoundValue(s,NIL,r,z,true);
+        if best = 5 & z.size() > 1 then print("wide flexible makespan "+best+"\n");
+    end;
+    s := newFDStore(); x := fdInt(s,5,5); d := fdInt(s,0,0);
+    p := fdInt(s,0,1); z := fdInt(s,0,4); c := fdInt(s,0,0);
+    jobs := FDResourceTask(x,d,c,p,x,NIL); r := FDSearchFlexResource(jobs,c,NIL);
+    if fdCumulativeResource(s,jobs,c) & fdFlexibleScheduleMakespan(s,r,z) then
+        if p.size() = 1 & p.contains(0) & z.size() = 5 then print("optional makespan exclusion\n");
+    s := newFDStore(); x := fdInt(s,5,5); d := fdInt(s,0,0);
+    z := fdInt(s,0,8); c := fdInt(s,0,0);
+    jobs := FDResourceTask(x,d,c,NIL,x,NIL); r := FDSearchFlexResource(jobs,c,NIL);
+    if fdCumulativeResource(s,jobs,c) & fdFlexibleScheduleMakespan(s,r,z) then
+        if z.size() = 4 & z.contains(5) & ~z.contains(4) then print("zero length makespan\n");
+    s := newFDStore(); x := fdInt(s,m,h); c := fdInt(s,0,0);
+    jobs := FDResourceTask(x,c,c,c,NIL,NIL); r := FDSearchFlexResource(jobs,c,NIL);
+    if fdCumulativeResource(s,jobs,c) then begin
+        best := fdFlexibleScheduleBranchBoundValue(s,NIL,r,x+1,true);
+        if best = m then print("absent whole word objective\n");
+    end;
+    t := newFDStore();
+    if ~fdFlexibleScheduleLabel(t,NIL,r) then print("mixed store rejected\n");
+end;

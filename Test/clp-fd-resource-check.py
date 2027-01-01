@@ -7,11 +7,16 @@ import subprocess
 import sys
 import tempfile
 
+flex_search = len(sys.argv) > 1 and sys.argv[1] == "--flex-search"
+runner = sys.argv[2:] if flex_search else sys.argv[1:]
 rng = random.Random(72917)
 names = "abcde"
 src = [f'include "{lib}.led";' for lib in
        ("std", "clp-fd", "clp-fd-global", "clp-fd-expr", "clp-fd-schedule")]
-src += ["var s : FDStore; a,b,c,d,e : FDInt; vars : FDVars;", "begin"]
+if flex_search:
+    src += ['include "clp-fd-search.led";', 'include "clp-fd-flex-search.led";']
+src += ["var s : FDStore; a,b,c,d,e,capacity : FDInt; vars : FDVars;",
+        "    jobs : FDResourceTask;", "begin"]
 expected = []
 
 
@@ -125,7 +130,12 @@ for case in range(models):
         src.append(f"{name} := fdFromValues(s,{linked(dom,'FDValue')});")
     src.append(f"vars := {linked(names,'FDVars')};")
     output = ' + " " + '.join(f"{name}.value()" for name in names)
-    src += [f"for {goal} & fdLabel(s,vars,true,false) do",
+    search = "fdLabel(s,vars,true,false)"
+    if flex_search:
+        src += [f'jobs := {linked(args,"FDResourceTask")};', f"capacity := {view(cap)};"]
+        goal = "fdCumulativeResource(s,jobs,capacity)"
+        search = "fdFlexibleScheduleLabel(s,vars,FDSearchFlexResource(jobs,capacity,NIL))"
+    src += [f"for {goal} & {search} do",
             f'print("model {case} solution " + {output} + "\\n");',
             f'if defined(s.hooks) then print("model {case} residual hook\\n");']
     for name, dom in zip(names, domains):
@@ -135,7 +145,7 @@ with tempfile.NamedTemporaryFile(mode="w", suffix=".led", dir=".", delete=False)
     f.write("\n".join(src) + "\n")
     path = pathlib.Path(f.name)
 try:
-    proc = subprocess.run(sys.argv[1:] + ["--clp", "-s", "16000", "-m", "100000", str(path)],
+    proc = subprocess.run(runner + ["--clp", "-s", "16000", "-m", "100000", str(path)],
                           text=True, capture_output=True)
     if proc.returncode or "execution ended normally" not in proc.stdout:
         sys.stderr.write(proc.stdout + proc.stderr)
@@ -148,4 +158,5 @@ if sorted(actual) != sorted(expected):
     sys.stderr.write("\n".join(difflib.unified_diff(sorted(expected), sorted(actual),
                                                   fromfile="oracle", tofile="Leda")) + "\n")
     sys.exit(1)
-print(f"{models} exhaustive resource activities ({len(expected)} assignments): PASS")
+kind = "flexible search" if flex_search else "resource activities"
+print(f"{models} exhaustive {kind} ({len(expected)} assignments): PASS")
