@@ -47,7 +47,7 @@ def legal(tasks, capacity, base):
                 return False
             active.append((start, duration, demand))
     return all(sum(h for s, d, h in active if s <= t < s+d) <= cap
-               for t in range(-5, 12))
+               for t in {s for s,d,h in active if d>0})
 
 
 def variable():
@@ -58,7 +58,7 @@ def field(maximum):
     return variable() if rng.randrange(3) else (None, rng.randrange(maximum+1))
 
 
-models = 72
+models = 84
 for case in range(models):
     domains = [sorted(rng.sample(range(-1, 4), rng.randint(1, 4))) for _ in names]
     if case % 4 == 0:
@@ -72,6 +72,28 @@ for case in range(models):
         tasks = [((0, 0), (1, 0), (None, 1), (2, 0), (3, 0)),
                  ((None, 0), (None, 2), (None, 1), None, None)]
         cap = (4, 0)
+    if case >= 72:
+        # A wide raw cell crosses the candidate threshold; enumerate
+        # only small auxiliary domains to keep the independent oracle cheap.
+        domains = [list(range(-2,67)), [0,1,2], [0,1], [0], [1,2]]
+        k = (case-72) % 6
+        cap = (None,2)
+        fixed = ((None,30),(None,3),(None,2),None,None)
+        if k == 0:
+            tasks = [((0,0),(1,1),(None,1),None,None),fixed]
+        elif k == 1:
+            tasks = [((0,0),(None,2),(None,2),(2,0),(0,2)),fixed]
+        elif k == 2:
+            tasks = [((None,0),(0,0),(None,1),None,None),fixed]
+        elif k == 3:
+            tasks = [((None,30),(None,3),(0,0),None,None),fixed]
+            cap = (None,65)
+        elif k == 4:
+            tasks = [((None,30),(None,3),(1,1),None,None),fixed]
+            cap = (0,0)
+        else:
+            tasks = [((0,0),(None,2),(None,1),None,None),
+                     ((0,1 if case == 77 else 2),(None,2),(None,2),None,None)]
     args = [",".join("NIL" if x is None else view(x) for x in task) for task in tasks]
     goal = f'fdCumulativeResource(s,{linked(args,"FDResourceTask")},{view(cap)})'
     for base in itertools.product(*domains):

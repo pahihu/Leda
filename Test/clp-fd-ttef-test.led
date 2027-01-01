@@ -1,0 +1,108 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+
+var s : FDStore;
+    a,b,c,e,p : FDInt;
+    jobs : FDResourceTask;
+    energy,t : FDEnergyTask;
+    changed : boolean;
+    i,minint,maxint : integer;
+    vars : FDVars;
+    nodes : array[FDInt];
+    state : FDCircuitState;
+    parent,child : FDCircuitSnapshot;
+    old1,old2 : FDValue;
+begin
+    energy := FDEnergyTask(5,6,1,1,FDEnergyTask(5,8,2,2,
+              FDEnergyTask(0,5,1,2,FDEnergyTask(-2,-1,3,1,FDEnergyTask(4,5,1,2,NIL)))));
+    changed := false;
+    if fdTTEFBounds(energy,2,changed) then
+        print("ttef forward "+energy.next.earliest+" "+energy.next.latest+"\n");
+    { Reflection of the same model: forward cut becomes a latest cut. }
+    energy := FDEnergyTask(-8,-7,1,1,FDEnergyTask(-11,-8,2,2,
+              FDEnergyTask(-7,-2,1,2,FDEnergyTask(-3,-2,3,1,FDEnergyTask(-7,-6,1,2,NIL)))));
+    changed := false;
+    if fdTTEFBounds(energy,2,changed) then
+        print("ttef backward "+energy.next.earliest+" "+energy.next.latest+"\n");
+
+    { Exercise the production threshold with noninteracting fixed
+      activities, and a contained free-energy overload. }
+    energy := FDEnergyTask(0,2,2,1,FDEnergyTask(0,2,2,1,FDEnergyTask(0,2,2,1,NIL)));
+    for i := 1 to 13 do energy := FDEnergyTask(10+i,10+i,1,1,energy);
+    if ~fdTimeTableEdgeBounds(energy,1) then print("large contained overload\n");
+
+    minint := 1; while minint > 0 do minint := minint+minint;
+    maxint := minint-1;
+    energy := FDEnergyTask(minint,minint+1,1,1,FDEnergyTask(maxint-2,maxint-1,1,1,NIL));
+    changed := false;
+    if fdTTEFBounds(energy,1,changed) then print("wide horizon reflection safe\n");
+
+    s := newFDStore(); a := fdInt(s,0,200); b := fdInt(s,2,3);
+    jobs := FDResourceTask(a,b,fdInt(s,1,1),NIL,NIL,
+              FDResourceTask(fdInt(s,100,100),fdInt(s,5,5),fdInt(s,1,1),NIL,NIL,NIL));
+    if fdCumulativeResource(s,jobs,fdInt(s,1,1)) then begin
+        print("wide flexible starts "+a.size()+"\n");
+        for fdBind(a,98) do print("wide start boundary duration "+b.value()+"\n");
+        if ~fdBind(a,100) then print("wide flexible interior conflict\n");
+    end;
+
+    s := newFDStore(); a := fdInt(s,0,70); e := fdInt(s,1,71); p := fdInt(s,0,1);
+    jobs := FDResourceTask(a,fdInt(s,1,1),fdInt(s,1,1),p,e,
+              FDResourceTask(fdInt(s,35,35),fdInt(s,1,1),fdInt(s,1,1),NIL,NIL,NIL));
+    if fdCumulativeResource(s,jobs,fdInt(s,1,1)) then begin
+        print("optional wide starts and ends "+a.size()+" "+e.size()+"\n");
+        for fdBind(p,1) do print("present wide starts and ends "+a.size()+" "+e.size()+"\n");
+        print("wide optional restored "+a.size()+" "+e.size()+"\n");
+    end;
+
+    s := newFDStore(); b := fdInt(s,0,100);
+    jobs := FDResourceTask(fdInt(s,0,0),b,fdInt(s,1,1),NIL,NIL,
+              FDResourceTask(fdInt(s,10,10),fdInt(s,1,1),fdInt(s,1,1),NIL,NIL,NIL));
+    if fdCumulativeResource(s,jobs,fdInt(s,1,1)) then print("wide durations "+b.size()+"\n");
+
+    s := newFDStore(); a := fdInt(s,0,100); c := fdInt(s,0,100);
+    jobs := FDResourceTask(fdInt(s,0,0),fdInt(s,3,3),a,NIL,NIL,
+              FDResourceTask(fdInt(s,0,0),fdInt(s,3,3),fdInt(s,3,3),NIL,NIL,NIL));
+    if fdCumulativeResource(s,jobs,c) then begin
+        print("wide demand and capacity "+a.size()+" "+c.size()+"\n");
+        for fdBind(c,5) do print("capacity bound demand "+a.size()+"\n");
+        print("wide capacity restored "+a.size()+" "+c.size()+"\n");
+    end;
+
+    { A stateful pass on a 24-vertex subcircuit. Independent pairs
+      provide multiple SCCs, and siblings must restore the seed. }
+    s := newFDStore(); nodes := newArray[FDInt](1,24);
+    for i := 24 downto 1 do begin
+        if i/2*2 = i then a := fdInt(s,i-1,i) else a := fdInt(s,i,i+1);
+        nodes.atPut(i,a); vars := FDVars(a,vars);
+    end;
+    state := FDCircuitState(NIL); changed := false;
+    if fdCircuitPassCached(vars,24,true,state,changed) then begin
+        parent := state.snapshot;
+        if defined(parent) then print("persistent circuit seed\n");
+        changed := false;
+        if fdCircuitPassCached(vars,24,true,state,changed) then
+            if cfunction Leda_object_equals(parent,state.snapshot)->boolean then print("unchanged seed reused\n");
+        a := nodes.at(1); b := nodes.at(2); old1 := a.cell.domain; old2 := b.cell.domain;
+        for fdBind(a,1) & fdCircuitPassCached(vars,24,true,state,changed) do begin
+            child := state.snapshot;
+            if defined(child) & ~cfunction Leda_object_equals(parent,child)->boolean then
+                print("child seed refined "+b.value()+"\n");
+            { Simulate an explicit expansion while retaining a stale
+              snapshot: it must be rejected, then rebuilt. }
+            if (a.cell.domain <- old1) & (b.cell.domain <- old2) then begin
+                if ~fdCircuitSnapshotValid(vars,24,child) then print("expanded seed rejected\n");
+                if fdCircuitPassCached(vars,24,true,state,changed) then
+                    print("expanded graph restored "+a.size()+" "+b.size()+"\n");
+            end;
+        end;
+        if cfunction Leda_object_equals(parent,state.snapshot)->boolean then print("parent seed restored\n");
+        for fdBind(a,2) & fdCircuitPassCached(vars,24,true,state,changed) do
+            print("sibling path "+b.value()+" "+nodes.at(3).value()+"\n");
+        if cfunction Leda_object_equals(parent,state.snapshot)->boolean then print("sibling seed restored\n");
+    end;
+end;

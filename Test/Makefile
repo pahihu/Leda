@@ -119,6 +119,10 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-fd-sequence.ref clp-fd-sequence.log
 	@$(LC) --clp -s 16000 -m 10000 clp-fd-sequence-gc.led > clp-fd-sequence-gc.log
 	@diff --ignore-space-change clp-fd-sequence-gc.ref clp-fd-sequence-gc.log
+	@$(LC) --clp -s 16000 -m 100000 clp-fd-ttef-test.led > clp-fd-ttef.log
+	@diff --ignore-space-change clp-fd-ttef.ref clp-fd-ttef.log
+	@$(LC) --clp -s 16000 -m 10000 clp-fd-ttef-gc.led > clp-fd-ttef-gc.log
+	@diff --ignore-space-change clp-fd-ttef-gc.ref clp-fd-ttef-gc.log
 	@$(LC) --clp -s 16000 -m 100000 clp-fd-large-schedule.led > clp-fd-large-schedule.log
 	@diff --ignore-space-change clp-fd-large-schedule.ref clp-fd-large-schedule.log
 	@$(LC) --clp -s 16000 -m 100000 clp-fd-jobshop.led > clp-fd-jobshop.log
@@ -254,6 +258,11 @@ gc-stress: $(OBJDIR)/lc$(EXE)
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-sequence-stress.log > clp-fd-sequence-stress-result.log
 	@grep -Ev '^$$' clp-fd-sequence-gc.ref > clp-fd-sequence-stress-expected.log
 	@diff --ignore-space-change clp-fd-sequence-stress-expected.log clp-fd-sequence-stress-result.log
+	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 16000 -m 10000 clp-fd-ttef-gc.led > clp-fd-ttef-stress.log 2>&1
+	@grep -q '^finished gc$$' clp-fd-ttef-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-ttef-stress.log > clp-fd-ttef-stress-result.log
+	@grep -Ev '^$$' clp-fd-ttef-gc.ref > clp-fd-ttef-stress-expected.log
+	@diff --ignore-space-change clp-fd-ttef-stress-expected.log clp-fd-ttef-stress-result.log
 	@LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -m 3000 clp-linear-gc.led > clp-linear-stress.log 2>&1
 	@grep -q '^finished gc$$' clp-linear-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-linear-stress.log > clp-linear-stress-result.log
@@ -489,6 +498,11 @@ native-regression:
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-sequence-stress.log > clp-fd-sequence-stress-result.log
 	@grep -Ev '^$$' clp-fd-sequence-gc.ref > clp-fd-sequence-stress-expected.log
 	@diff --ignore-space-change clp-fd-sequence-stress-expected.log clp-fd-sequence-stress-result.log
+	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -s 16000 -m 10000 clp-fd-ttef-gc.led > clp-fd-ttef-stress.log
+	@grep -q '^finished gc$$' clp-fd-ttef-stress.log
+	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-fd-ttef-stress.log > clp-fd-ttef-stress-result.log
+	@grep -Ev '^$$' clp-fd-ttef-gc.ref > clp-fd-ttef-stress-expected.log
+	@diff --ignore-space-change clp-fd-ttef-stress-expected.log clp-fd-ttef-stress-result.log
 	$(NATIVE_ENV) LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 sh ./native-run.sh --clp -m 3000 clp-linear-gc.led > clp-linear-stress.log
 	@grep -q '^finished gc$$' clp-linear-stress.log
 	@grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' clp-linear-stress.log > clp-linear-stress-result.log
@@ -681,3 +695,5 @@ TOCLEAN += clp-fd-incremental.log clp-fd-incremental-gc.log clp-fd-incremental-s
 TOCLEAN += clp-fd-sequence.log clp-fd-sequence-gc.log clp-fd-sequence-stress.log clp-fd-sequence-stress-result.log clp-fd-sequence-stress-expected.log
 
 TOCLEAN += clp-fd-large-schedule.log clp-fd-jobshop.log clp-fd-vrptw.log
+
+TOCLEAN += clp-fd-ttef.log clp-fd-ttef-gc.log clp-fd-ttef-stress.log clp-fd-ttef-stress-result.log clp-fd-ttef-stress-expected.log

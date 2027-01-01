@@ -430,6 +430,185 @@ begin
     return true;
 end;
 
+{ Quadratic time-table edge finding. A window contains the compulsory
+  profile plus the free energy of all activities whose whole feasible
+  execution interval is contained in it. For each fixed right boundary,
+  visit left boundaries in descending earliest-start order, accumulating
+  contained free energy and integrating the profile only once.
+  Among the other activities encountered, retain the one with greatest
+  additional energy at its earliest start. Bound that activity when
+  its additional energy exceeds the remaining capacity.
+
+  Bounds are accumulated separately from the input snapshot. This is
+  important: the profile and cached candidate energies belong to the
+  original bounds, even if a different window has already found a cut. }
+class FDTTEFNode;
+var task : FDEnergyTask;
+    bound : integer;
+    next : FDTTEFNode;
+end;
+
+function fdTTEFOrder(tasks : FDEnergyTask)->FDTTEFNode;
+var head,node,p : FDTTEFNode;
+begin
+    while defined(tasks) do begin
+        node := FDTTEFNode(tasks,tasks.earliest,NIL);
+        if ~defined(head) | tasks.earliest >= head.task.earliest then begin
+            node.next := head; head := node;
+        end else begin
+            p := head;
+            while defined(p.next) & p.next.task.earliest > tasks.earliest do p := p.next;
+            node.next := p.next; p.next := node;
+        end;
+        tasks := tasks.next;
+    end;
+    return head;
+end;
+
+{ A representable complete horizon budget guarantees all profile
+  integrals and single-activity contributions are representable.
+  If not, retain the older checked-window fallback, which can still
+  reason about representable subwindows. }
+function fdTTEFRepresentable(tasks : FDEnergyTask, capacity : integer)->boolean;
+var low,high,finish,width : integer;
+begin
+    if ~defined(tasks) then return true;
+    low := tasks.earliest; high := tasks.latest+tasks.duration;
+    while defined(tasks) do begin
+        if tasks.earliest < low then low := tasks.earliest;
+        finish := tasks.latest+tasks.duration;
+        if finish > high then high := finish;
+        tasks := tasks.next;
+    end;
+    width := high-low;
+    if width < 0 then return false;
+    return defined(fdCheckedMul(width,capacity));
+end;
+
+function fdTTEFForward(tasks : FDEnergyTask, capacity : integer,
+                        var changed : boolean)->boolean;
+var snapshot : FDTimeProfile;
+    order,p,best : FDTTEFNode;
+    t : FDEnergyTask;
+    ends,h : FDValue;
+    r : FDTimeSegment;
+    high,low,cursor,b,ect,free,part,extra,bestExtra,freeEnergy,
+    tableEnergy,budget,slack,own,allowance,cut : integer;
+begin
+    if ~fdTTEFRepresentable(tasks,capacity) then return fdTimeEnergySweep(tasks,capacity,changed);
+    snapshot := fdBuildTimeProfile(tasks,capacity);
+    if ~defined(snapshot) then return false;
+    order := fdTTEFOrder(tasks); ends := fdEnergyEndpoints(tasks,true);
+    h := ends;
+    while defined(h) do begin
+        high := h.number; cursor := high; p := order; best := NIL;
+        bestExtra := 0; freeEnergy := 0; tableEnergy := 0;
+        r := snapshot.segments;
+        while defined(r) & r.low >= high do r := r.next;
+        while defined(p) do begin
+            low := p.task.earliest;
+            if low < high then begin
+                { Extend the integrated compulsory energy from cursor
+                  down to low; preserve the partially consumed segment. }
+                while defined(r) & r.low >= low do begin
+                    b := r.high; if b > cursor then b := cursor;
+                    if b > r.low then tableEnergy := tableEnergy+(b-r.low)*r.load;
+                    r := r.next;
+                end;
+                if defined(r) & r.high > low then begin
+                    b := r.high; if b > cursor then b := cursor;
+                    if b > low then tableEnergy := tableEnergy+(b-low)*r.load;
+                end;
+                cursor := low;
+                budget := (high-low)*capacity;
+                slack := budget-tableEnergy;
+                { Process all equal earliest starts before checking the
+                  window; adding a contained task never double-counts
+                  its compulsory part. }
+                while defined(p) & p.task.earliest = low do begin
+                    t := p.task; ect := t.earliest+t.duration;
+                    if t.latest+t.duration <= high then begin
+                        part := 0;
+                        if t.latest < ect then part := ect-t.latest;
+                        free := (t.duration-part)*t.demand;
+                        if free > slack-freeEnergy then return false;
+                        freeEnergy := freeEnergy+free;
+                    end else begin
+                        { Since est >= window left, the extra at the
+                          earliest start is the free prefix before lst,
+                          clipped to the right boundary. }
+                        part := ect;
+                        if t.latest < part then part := t.latest;
+                        if high < part then part := high;
+                        extra := 0;
+                        if part > low then extra := (part-low)*t.demand;
+                        if extra > bestExtra then begin best := p; bestExtra := extra; end;
+                    end;
+                    p := p.next;
+                end;
+                if freeEnergy > slack then return false;
+                slack := slack-freeEnergy;
+                if bestExtra > slack then begin
+                    t := best.task;
+                    own := 0;
+                    if t.latest < t.earliest+t.duration & t.latest < high then begin
+                        b := t.earliest+t.duration; if high < b then b := high;
+                        own := (b-t.latest)*t.demand;
+                    end;
+                    allowance := (slack+own)/t.demand;
+                    cut := high-allowance;
+                    if cut > t.latest then return false;
+                    if cut > best.bound then best.bound := cut;
+                end;
+            end else p := p.next;
+        end;
+        h := h.next;
+    end;
+    p := order;
+    while defined(p) do begin
+        if p.bound > p.task.earliest then begin
+            p.task.earliest := p.bound; changed := true;
+        end;
+        p := p.next;
+    end;
+    return true;
+end;
+
+{ Reflect endpoint coordinates using -1-x rather than -x. This maps
+  the entire signed-word interval onto itself, even at MININT.
+  A reflected earliest-start restriction is a latest-start cut. }
+function fdTTEFBounds(tasks : FDEnergyTask, capacity : integer,
+                       var changed : boolean)->boolean;
+var p,reverse,q : FDEnergyTask;
+    limit : integer;
+begin
+    if ~fdTTEFForward(tasks,capacity,changed) then return false;
+    p := tasks;
+    while defined(p) do begin
+        reverse := FDEnergyTask(-1-(p.latest+p.duration),-1-(p.earliest+p.duration),
+                                p.duration,p.demand,reverse);
+        p := p.next;
+    end;
+    if ~fdTTEFForward(reverse,capacity,changed) then return false;
+    { Reversing the list again restores task correspondence without
+      a coordinate lookup or any extra trailed state. }
+    p := NIL;
+    while defined(reverse) do begin
+        q := reverse.next; reverse.next := p; p := reverse; reverse := q;
+    end;
+    q := tasks;
+    while defined(q) do begin
+        { The checked-window fallback can also tighten the reflected
+          latest bound; transfer both directions. }
+        limit := -1-(p.earliest+p.duration);
+        if limit < q.latest then begin q.latest := limit; changed := true; end;
+        limit := -1-(p.latest+p.duration);
+        if limit > q.earliest then begin q.earliest := limit; changed := true; end;
+        p := p.next; q := q.next;
+    end;
+    return true;
+end;
+
 { Alternate energetic edge updates with compulsory profiles. The
   minimum-overlap reservation includes both timetable and free energy,
   so it also reasons about tasks meeting only part of a window.
@@ -437,23 +616,26 @@ end;
   changes trigger another store propagation pass. }
 function fdTimeTableEdgeBounds(tasks : FDEnergyTask, capacity : integer)->boolean;
 var p : FDEnergyTask;
-    sweep : integer;
+    sweep,count : integer;
     fixed,changed : boolean;
 begin
-    fixed := true; p := tasks;
+    fixed := true; p := tasks; count := 0;
     while defined(p) do begin
         if p.demand > capacity then return false;
         if p.earliest <> p.latest then fixed := false;
-        p := p.next;
+        count := count+1; p := p.next;
     end;
     if ~fdTimetableBounds(tasks,capacity) then return false;
     if fixed then return true;
     for sweep := 1 to 2 do begin
         changed := false;
-        if ~fdTimeEnergySweep(tasks,capacity,changed) then return false;
+        if count >= 16 then begin
+            if ~fdTTEFBounds(tasks,capacity,changed) then return false;
+        end else if ~fdTimeEnergySweep(tasks,capacity,changed) then return false;
         if ~changed then return fdTimetableBounds(tasks,capacity);
         if ~fdTimetableBounds(tasks,capacity) then return false;
     end;
+    if count >= 16 then return true;
     return fdEnergyPossible(tasks,capacity);
 end;
 
@@ -1049,19 +1231,112 @@ begin
     return fdScheduleRangesPossible(energy,cap) & fdScheduleCuts(cuts,changed);
 end;
 
+{ Wide flexible domains retain the common energetic bounds and use
+  a single compulsory profile per cell. Recompute the local projection
+  for every affected activity, including explicit end and presence
+  aliases. An old compulsory contribution is a lower bound even when
+  duration, demand or capacity is narrowed. Remove only the tested
+  activity's original contribution before checking its new compulsory
+  part. Other candidate-induced loads are relaxed, not double counted. }
+function fdResourceLargeProfile(cache : FDResourceCache, cap : integer)->FDTimeProfile;
+var energy,bounds : FDEnergyTask;
+begin
+    while defined(cache) do begin
+        bounds := cache.bounds;
+        if ~defined(bounds) then return NIL;
+        if bounds.duration > 0 & bounds.demand > 0 then
+            energy := FDEnergyTask(bounds.earliest,bounds.latest,bounds.duration,bounds.demand,energy);
+        cache := cache.next;
+    end;
+    return fdBuildTimeProfile(energy,cap);
+end;
+
+function fdResourceWideBounds(node : FDResourceCache, capacity : FDInt,
+                              fixed : FDCell, base : integer)->FDEnergyTask;
+var t : FDResourceTask;
+    old : FDEnergyTask;
+    start : integer;
+begin
+    t := node.task; old := node.bounds;
+    { For a pure start candidate of an independent mandatory activity,
+      the cached minimum duration/demand are unchanged. No need to
+      rescan their domains for every start. }
+    if ~node.localCheck & ~defined(t.presence) & t.start.cell == fixed then begin
+        start := base+t.start.offset;
+        if ~defined(fdCheckedAdd(start,old.duration)) then return NIL;
+        return FDEnergyTask(start,start,old.duration,old.demand,NIL);
+    end;
+    return fdResourceTaskBounds(t,capacity,fixed,base,node.localCheck);
+end;
+
+function fdResourceProfilePossible(cache : FDResourceCache, capacity : FDInt,
+                                    fixed : FDCell, base,commonCap : integer,
+                                    profile : FDTimeProfile)->boolean;
+var bounds,old : FDEnergyTask;
+    segment : FDTimeSegment;
+    cap,load,finish : integer;
+begin
+    cap := commonCap;
+    if capacity.cell == fixed then begin
+        cap := base+capacity.offset;
+        if cap < 0 then return false;
+        segment := profile.segments;
+        while defined(segment) do begin
+            if segment.load > cap then return false;
+            segment := segment.next;
+        end;
+    end;
+    while defined(cache) do begin
+        if fdResourceAffected(cache.task,capacity,fixed) then begin
+            old := cache.bounds;
+            bounds := fdResourceWideBounds(cache,capacity,fixed,base);
+            if ~defined(bounds) then return false;
+            if bounds.duration > 0 & bounds.demand > 0 then begin
+                if bounds.demand > cap then return false;
+                finish := bounds.earliest+bounds.duration;
+                if bounds.latest < finish then begin
+                    segment := profile.segments;
+                    while defined(segment) do begin
+                        if bounds.latest < segment.high & segment.low < finish then begin
+                            load := segment.load;
+                            if old.duration > 0 & old.demand > 0 &
+                               old.latest <= segment.low &
+                               segment.high <= old.earliest+old.duration then load := load-old.demand;
+                            if bounds.demand > cap-load then return false;
+                        end;
+                        segment := segment.next;
+                    end;
+                end;
+            end;
+        end;
+        cache := cache.next;
+    end;
+    return true;
+end;
+
 function fdResourcePass(tasks : FDResourceTask, capacity : FDInt, vars : FDVars,
                         var changed : boolean)->boolean;
 var cache,q : FDResourceCache;
     d,out : FDValue;
-    same,commonChanged : boolean;
+    profile : FDTimeProfile;
+    cap : integer;
+    same,commonChanged,large : boolean;
 begin
     cache := fdResourceCache(tasks,capacity); commonChanged := false;
     if ~fdResourceCommon(cache,capacity,commonChanged) then return false;
     if commonChanged then begin changed := true; cache := fdResourceCache(tasks,capacity); end;
     while defined(vars) do begin
         d := vars.item.cell.domain; out := NIL; same := true;
+        large := fdTupleSize(d) > 64;
+        if large then begin
+            cap := fdScheduleMax(capacity,NIL,0);
+            if ~defined(cap) then return false;
+            profile := fdResourceLargeProfile(cache,cap);
+            if ~defined(profile) then return false;
+        end;
         while defined(d) do begin
-            if fdCachedResourcePossible(cache,capacity,vars.item.cell,d.number) then
+            if (large & fdResourceProfilePossible(cache,capacity,vars.item.cell,d.number,cap,profile)) |
+               (~large & fdCachedResourcePossible(cache,capacity,vars.item.cell,d.number)) then
                 out := FDValue(d.number,out)
             else same := false;
             d := d.next;

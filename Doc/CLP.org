@@ -409,10 +409,29 @@ compulsory energy must not be added again. On a given window this
 reservation is at least as strong as counting the compulsory profile
 plus the entire free energy of activities contained in the window.
 Two bounded sweeps alternate energetic edge bounds with freshly built
-compulsory profiles. This is time-table edge-finding-style energetic
-filtering, not an implementation of the classical optimized TTEF
-algorithm or a claim of exact partial schedule feasibility. As before,
-unrepresentable window budgets are conservatively skipped.
+compulsory profiles. For fewer than 16 positive-resource activities,
+the existing exhaustive endpoint-window filter remains in use.
+For larger sets the quadratic time-table edge-finding (TTEF) pass
+sorts activities once by descending earliest start, then scans those
+starts for each distinct latest completion. The scan cumulatively
+integrates the compulsory profile and adds the free energy of activities
+contained in the window, without counting their compulsory parts twice.
+Among the remaining activities whose earliest start is in the window,
+it retains the largest additional free-energy candidate at its earliest
+start and derives a lower bound from the residual capacity. The
+backward pass reflects endpoint coordinates with -1-x (safe at the
+signed minimum), deriving corresponding latest-start bounds. Bounds
+are collected separately until each directional scan finishes.
+The scan, profile construction and sorting are O(n^2) time and O(n)
+scratch space per direction. The complete propagator also includes
+unary edge checks and candidate probes, so its total cost need not be
+quadratic. This implements the contained-free-energy overload and
+maximum-extra forward/backward update rules; it does not enumerate every
+partial-overlap energetic cut or claim every TTEF variant's filtering
+strength. Large sets can retain values the old cubic sweep would
+reject. If the total horizon budget is not representable the older
+checked-window sweep is used instead; unrepresentable window budgets
+are conservatively skipped. Complete assignments are checked exactly.
 
 The fixed and flexible task propagators first apply the narrowed common
 mandatory start bounds to the actual base domains (including all affine
@@ -438,8 +457,20 @@ reject. Cells with 64 or fewer values use the original stronger probes,
 and fully fixed schedules are checked exactly. Affine aliases use the
 same snapshot, so the large-domain path is a safe relaxation, not
 independent support for every occurrence. The domains remain explicit
-lists: this is not interval-domain storage, and the flexible-resource
-propagator still uses individual candidate checks.
+lists: this is not interval-domain storage.
+
+Flexible resources also use a profile-based pass when an explicit
+cell domain exceeds 64 values. Each affected activity is projected
+under the candidate, including start/end, duration/demand, capacity
+and presence aliases. Its new compulsory part is checked against the
+old profile minus its original contribution; a capacity candidate
+must also cover the original profile. Other activities' candidate-induced
+increases are conservatively relaxed. Pure start candidates of
+independent mandatory activities reuse their cached duration/demand
+minima rather than rescanning those domains. Candidates requiring
+explicit-end or aliased local support still use the local consistency
+checks. Small domains still run full resource probes, and complete
+assignments remain exact.
 
 =FDVarTask(start,duration,demand,presence,next)= supports finite-domain
 start, duration and demand, and an FDInt presence flag (0 absent,
@@ -552,9 +583,15 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   deleting internal edges refines only the affected old components,
   with the transpose built inside those components. A changed matching
   invalidates the alternating snapshot, because value-to-owner mapping
-  may have changed. Common snapshots can be shared by sibling probes,
-  never across restored or expanded domains. No matching or SCC cache
-  survives a propagation pass. The polynomial necessary tests are exact
+  may have changed. For posted constraints with at least 24 vertices,
+  successful multi-component common graphs can now survive a propagation
+  pass. The per-constraint snapshot pointer is trailed, so restoring a
+  parent also restores its immutable seed. Before using a seed, each raw
+  domain must be a subset of its captured domain; an expansion forces
+  a fresh graph. Unchanged common rows retain identity and an unchanged
+  filtered graph skips matching/SCC filtering altogether. A failed
+  candidate cannot publish state. Small and single-component graphs
+  do not keep cross-pass snapshots. The polynomial necessary tests are exact
   on complete assignments, but do not promise global arc consistency
   for circuits. The extra filtering has a cost on dense graphs.
 - With =clp-fd-sequence.led= included after the scheduling and graph
@@ -1605,3 +1642,17 @@ raw assignments with presence/successor/start aliases, mixed mandatory
 and optional jobs, non-Boolean flags and restoration. The combined
 small-heap sequence regression also checks optional-job labeling and
 rollback.
+
+
+=clp-fd-ttef-test.led= checks directional TTEF bounds, wide-horizon
+overflow fallback, the large-task dispatch, wide flexible starts,
+ends, duration, demand and capacity, and cross-pass circuit
+snapshot reuse, expansion rejection and sibling rollback.
+=clp-fd-ttef-gc.led= repeats representative paths under forced
+collection. =clp-fd-ttef-check.py= enumerates integer schedules
+and compares contained-free-energy overloads and all retained
+start bounds with an independent oracle. The resource oracle also
+includes wide explicit domains for mandatory/optional and affine
+activities. The resource benchmark measures wide flexible propagation
+and isolated 32/64-activity energetic sweeps in addition to the prior
+workloads.

@@ -1,0 +1,25 @@
+parse ok, starting execution
+ttef forward 6 8
+ttef backward -11 -9
+large contained overload
+wide horizon reflection safe
+wide flexible starts 195
+wide start boundary duration 2
+wide flexible interior conflict
+optional wide starts and ends 71 71
+present wide starts and ends 70 70
+wide optional restored 71 71
+wide durations 11
+wide demand and capacity 98 98
+capacity bound demand 3
+wide capacity restored 98 98
+persistent circuit seed
+unchanged seed reused
+child seed refined 2
+expanded seed rejected
+expanded graph restored 2 2
+parent seed restored
+sibling path 1 3
+sibling seed restored
+
+execution ended normally

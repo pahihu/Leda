@@ -15,10 +15,14 @@ cases = [
     ("sparse circuit", 16, "sparse", 32),
     ("cumulative", 10, "schedule", 80),
     ("large cumulative", 6, "wide_schedule", 1200),
+    ("wide flexible", 6, "wide_resource", 1200),
+    ("energy sweep", 32, "energy", 32),
+    ("energy sweep", 64, "energy", 64),
 ]
 for label, n, kind, expected in cases:
     src = header + ["var s : FDStore; vars,q : FDVars; x : FDInt;",
-                    "    tasks : FDTask; i,total : integer;", "begin",
+                    "    tasks : FDTask; resources : FDResourceTask; energy,t : FDEnergyTask;",
+                    "    i,total : integer;", "begin",
                     "    s := newFDStore();"]
     if kind == "dense":
         src += [f"for i := {n} downto 1 do vars := FDVars(fdInt(s,1,{n}),vars);"]
@@ -26,14 +30,29 @@ for label, n, kind, expected in cases:
         for i in reversed(range(1, n+1)):
             a, b = (i-2) % n + 1, i % n + 1
             src += [f"vars := FDVars(fdFromValues(s,FDValue({a},FDValue({b},NIL))),vars);"]
+    elif kind == "energy":
+        # Distinct dates exercise the quadratic window sweep without
+        # unary edge packing or per-value candidate propagation.
+        src += [f"for i := 1 to {n} do energy := FDEnergyTask(i,i+20,3,1,energy);"]
     else:
-        horizon = 199 if kind == "wide_schedule" else 7
+        horizon = 199 if kind in ("wide_schedule", "wide_resource") else 7
         src += [f"for i := 1 to {n} do begin x := fdInt(s,0,{horizon});",
-                "vars := FDVars(x,vars); tasks := FDTask(x,3,1,tasks); end;"]
-    goal = "fdCumulative(s,tasks,4)" if kind in ("schedule", "wide_schedule") else "fdCircuit(s,vars)"
-    src += [f"if {goal} then begin total := 0; q := vars;",
-            "while defined(q) do begin total := total+q.item.size(); q := q.next; end;",
-            'print("domain values "+total+"\\n"); end;', "end;"]
+                "vars := FDVars(x,vars);"]
+        if kind == "wide_resource":
+            src += ["resources := FDResourceTask(x,fdInt(s,2,3),fdInt(s,1,2),NIL,NIL,resources); end;"]
+        else:
+            src += ["tasks := FDTask(x,3,1,tasks); end;"]
+    if kind == "energy":
+        src += ["if fdTimeTableEdgeBounds(energy,4) then begin total := 0; t := energy;",
+                "while defined(t) do begin if t.earliest+20 = t.latest then total := total+1; t := t.next; end;",
+                'print("domain values "+total+"\\n"); end;', "end;"]
+    else:
+        goal = "fdCumulative(s,tasks,4)" if kind in ("schedule", "wide_schedule") else "fdCircuit(s,vars)"
+        if kind == "wide_resource":
+            goal = "fdCumulativeResource(s,resources,fdInt(s,4,4))"
+        src += [f"if {goal} then begin total := 0; q := vars;",
+                "while defined(q) do begin total := total+q.item.size(); q := q.next; end;",
+                'print("domain values "+total+"\\n"); end;', "end;"]
     with tempfile.NamedTemporaryFile(mode="w", suffix=".led", dir=".", delete=False) as f:
         f.write("\n".join(src)+"\n")
         path = pathlib.Path(f.name)

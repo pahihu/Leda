@@ -1,0 +1,46 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+
+var s : FDStore;
+    a,b : FDInt;
+    jobs : FDResourceTask;
+    energy : FDEnergyTask;
+    changed : boolean;
+    i : integer;
+    vars : FDVars;
+    nodes : array[FDInt];
+    state : FDCircuitState;
+    parent : FDCircuitSnapshot;
+begin
+    energy := FDEnergyTask(5,6,1,1,FDEnergyTask(5,8,2,2,
+              FDEnergyTask(0,5,1,2,FDEnergyTask(-2,-1,3,1,FDEnergyTask(4,5,1,2,NIL)))));
+    changed := false;
+    if fdTTEFBounds(energy,2,changed) then print("ttef GC "+energy.next.earliest+"\n");
+    s := newFDStore(); a := fdInt(s,0,70); b := fdInt(s,2,3);
+    jobs := FDResourceTask(a,b,fdInt(s,1,1),NIL,NIL,
+              FDResourceTask(fdInt(s,35,35),fdInt(s,1,1),fdInt(s,1,1),NIL,NIL,NIL));
+    for fdCumulativeResource(s,jobs,fdInt(s,1,1)) do print("wide flexible GC "+a.size()+"\n");
+    print("wide restored "+a.size()+"\n");
+    if defined(s.hooks) then print("unexpected resource hook\n");
+
+    s := newFDStore(); nodes := newArray[FDInt](1,24);
+    for i := 24 downto 1 do begin
+        { Most rows are isolated, but the first pair has alternatives. }
+        if i <= 2 then a := fdInt(s,1,2) else a := fdInt(s,i,i);
+        nodes.atPut(i,a); vars := FDVars(a,vars);
+    end;
+    state := FDCircuitState(NIL); changed := false;
+    if fdCircuitPassCached(vars,24,true,state,changed) then begin
+        parent := state.snapshot; a := nodes.at(1); b := nodes.at(2);
+        for fdBind(a,1) & fdCircuitPassCached(vars,24,true,state,changed) do
+            print("GC child "+b.value()+"\n");
+        for fdBind(a,2) & fdCircuitPassCached(vars,24,true,state,changed) do
+            print("GC sibling "+b.value()+"\n");
+        if defined(parent) & cfunction Leda_object_equals(parent,state.snapshot)->boolean then
+            print("GC parent restored "+a.size()+" "+b.size()+"\n");
+    end;
+end;

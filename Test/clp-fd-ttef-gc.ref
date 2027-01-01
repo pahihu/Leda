@@ -1,0 +1,9 @@
+parse ok, starting execution
+ttef GC 6
+wide flexible GC 69
+wide restored 71
+GC child 2
+GC sibling 1
+GC parent restored 2 2
+
+execution ended normally

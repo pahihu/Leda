@@ -526,16 +526,69 @@ begin
     return fdCircuitFilterCached(arcs,n,optional,seed);
 end;
 
-function fdCircuitPass(vars : FDVars, n : integer, optional : boolean,
-                       var changed : boolean)->boolean;
+{ Cross-pass state belongs to this posted constraint, not the store or
+  a global cache. Publish only successful immutable common graphs;
+  trail the pointer so a sibling search branch restores the parent.
+  Still guard against domain expansion before reusing a deletion-only
+  SCC snapshot. An expanded row requires a fresh graph. }
+class FDCircuitSnapshot;
+var arcs : array[FDValue];
+    domains : array[FDValue];
+    cache : FDCircuitCache;
+end;
+
+class FDCircuitState;
+var snapshot : FDCircuitSnapshot;
+end;
+
+function fdCircuitSubset(row,old : FDValue)->boolean;
+begin
+    if cfunction Leda_object_equals(row,old)->boolean then return true;
+    while defined(row) do begin
+        if ~fdContains(old,row.number) then return false;
+        row := row.next;
+    end;
+    return true;
+end;
+
+function fdCircuitSnapshotValid(vars : FDVars, n : integer,
+                                 saved : FDCircuitSnapshot)->boolean;
+var i : integer;
+begin
+    if ~defined(saved) then return false;
+    for i := 1 to n do begin
+        if ~fdCircuitSubset(vars.item.cell.domain,saved.domains.at(i)) then return false;
+        vars := vars.next;
+    end;
+    return true;
+end;
+
+function fdCircuitPassCached(vars : FDVars, n : integer, optional : boolean,
+                              state : FDCircuitState, var changed : boolean)->boolean;
 var arcs,domains : array[FDValue];
     cache : FDCircuitCache;
     p,unique,q : FDVars;
-    d : FDValue;
+    d,row : FDValue;
     i : integer;
+    saved : FDCircuitSnapshot;
+    same : boolean;
 begin
-    arcs := fdCircuitBuild(vars,n,optional,NIL,0);
-    if ~fdCircuitFilterCached(arcs,n,optional,cache) then return false;
+    saved := state.snapshot; same := false;
+    if fdCircuitSnapshotValid(vars,n,saved) then begin
+        cache := saved.cache;
+        arcs := newArray[FDValue](1,n);
+        same := true; p := vars;
+        for i := 1 to n do begin
+            row := saved.arcs.at(i);
+            if ~cfunction Leda_object_equals(p.item.cell.domain,saved.domains.at(i))->boolean then
+                row := fdIntersect(row,p.item.cell.domain,-p.item.offset);
+            if ~defined(row) then return false;
+            if ~cfunction Leda_object_equals(row,saved.arcs.at(i))->boolean then same := false;
+            arcs.atPut(i,row); p := p.next;
+        end;
+    end else arcs := fdCircuitBuild(vars,n,optional,NIL,0);
+    if ~same then
+        if ~fdCircuitFilterCached(arcs,n,optional,cache) then return false;
     if n = 1 then domains := newArray[FDValue](1,2)
     else domains := newArray[FDValue](1,n);
     p := vars;
@@ -559,20 +612,30 @@ begin
     { Preserve the prior candidate order for first-fail labeling. }
     q := unique; unique := NIL;
     while defined(q) do begin unique := FDVars(q.item,unique); q := q.next; end;
-    return fdCandidatePass(unique,
+    if ~fdCandidatePass(unique,
         function(fixed:FDCell,base:integer)->boolean;
         begin return fdCircuitProbe(vars,n,optional,arcs,domains,cache,fixed,base); end,
-        changed);
+        changed) then return false;
+    if n >= 24 & (defined(cache.alternating) | defined(cache.directed)) then begin
+        if ~same then state.snapshot <- FDCircuitSnapshot(arcs,domains,cache);
+    end else if defined(saved) then state.snapshot <- NIL;
+    return true;
 end;
+
+function fdCircuitPass(vars : FDVars, n : integer, optional : boolean,
+                       var changed : boolean)->boolean;
+begin return fdCircuitPassCached(vars,n,optional,FDCircuitState(NIL),changed); end;
 
 function fdCircuitPost(s : FDStore, vars : FDVars, optional : boolean)->boolean;
 var n : integer;
+    state : FDCircuitState;
 begin
     if ~fdValidVars(s,vars) then return false;
     n := fdArity(vars);
     if n = 0 then return optional;
+    state := FDCircuitState(NIL);
     s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdCircuitPass(vars,n,optional,changed); end,s.hooks);
+        begin return fdCircuitPassCached(vars,n,optional,state,changed); end,s.hooks);
     return fdPropagate(s);
 end;
 
