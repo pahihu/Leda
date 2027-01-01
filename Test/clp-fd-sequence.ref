@@ -11,5 +11,7 @@ aliased start conflict
 empty sequence 1
 unrepresentable final endpoint rejected
 unrepresentable setup endpoint rejected
+disconnected optional cycle rejected
+absent overflow 0 1 2
 
 execution ended normally

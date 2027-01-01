@@ -1,0 +1,35 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+
+var s : FDStore;
+    a,b,c : FDInt;
+    count,minint,maxint : integer;
+begin
+    s := newFDStore(); a := fdInt(s,0,2000); b := fdInt(s,1000,1000);
+    { An interior forbidden interval: [998,1005) for a's start. }
+    if fdNoOverlap(s,a,3,b,5) then begin
+        print("large domain "+a.size()+"\n");
+        if ~fdBind(a,1000) then print("interior conflict\n");
+        for fdBind(a,997) do print("left boundary\n");
+        for fdBind(a,1005) do print("right boundary\n");
+    end;
+    s := newFDStore(); a := fdInt(s,0,100); b := fdInt(s,50,50);
+    { Both affine views share a cell. On labeling, the exact singleton
+      check still detects overload between the two aliased tasks. }
+    count := 0;
+    for fdCumulative(s,FDTask(a,2,1,FDTask(a+1,2,1,FDTask(b,1,1,NIL))),1) &
+        fdLabel(s,FDVars(a,NIL),true,false) do count := count+1;
+    print("large alias solutions "+count+" restored "+a.size()+"\n");
+    s := newFDStore(); a := fdInt(s,0,100); b := fdInt(s,50,50);
+    count := 0;
+    for fdCumulative(s,FDTask(a,2,1,FDTask(a+2,2,1,FDTask(b,1,1,NIL))),1) &
+        fdLabel(s,FDVars(a,NIL),true,false) do count := count+1;
+    print("large compatible alias solutions "+count+" restored "+a.size()+"\n");
+    minint := 1; while minint > 0 do minint := minint+minint;
+    maxint := minint-1;
+    s := newFDStore(); a := fdInt(s,maxint-100,maxint);
+    if fdCumulative(s,FDTask(a,2,0,NIL),0) then print("zero demand endpoints "+a.size()+"\n");
+end;

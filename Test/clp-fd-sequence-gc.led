@@ -6,7 +6,7 @@ include "clp-fd-schedule.led";
 include "clp-fd-graph.led";
 include "clp-fd-sequence.led";
 var s : FDStore;
-    a,b,u,v,w : FDInt;
+    a,b,u,v,w,c,d : FDInt;
     path,starts,all : FDVars;
     count,i,j : integer;
     arcs : array[FDValue];
@@ -25,6 +25,21 @@ begin
         fdLabel(s,all,true,false) do count := count+1;
     print("sequence and cumulative "+count+" restored "+a.size()+" "+b.size()+" "+u.size()+"\n");
     if defined(s.hooks) then print("unexpected hooks\n");
+    s := newFDStore(); a := fdInt(s,0,1); b := fdInt(s,0,1);
+    c := fdInt(s,0,1); d := fdInt(s,0,1);
+    u := fdInt(s,1,3); v := fdInt(s,1,3); w := fdInt(s,1,3);
+    path := FDVars(u,FDVars(v,FDVars(w,NIL)));
+    starts := FDVars(a,FDVars(b,NIL)); all := FDVars(a,FDVars(b,FDVars(c,FDVars(d,path))));
+    count := 0;
+    for fdSequenceSetupOptional(s,starts,FDValue(1,FDValue(1,NIL)),path,
+                                FDVars(c,FDVars(d,NIL)),
+                                FDSetupArc(2,3,0,FDSetupArc(3,2,0,NIL))) &
+        fdLabel(s,all,true,false) do count := count+1;
+    print("optional sequence "+count+" restored "+c.size()+" "+u.size()+"\n");
+    if defined(s.hooks) then print("unexpected optional hooks\n");
+    s := newFDStore(); a := fdInt(s,0,70); b := fdInt(s,35,35);
+    for fdNoOverlap(s,a,2,b,1) do print("wide timetable GC "+a.size()+"\n");
+    print("wide timetable restored "+a.size()+"\n");
     arcs := newArray[FDValue](1,24);
     for i := 1 to 24 do begin
         j := i+1; if i/2*2 = i then j := i-1;

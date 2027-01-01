@@ -351,12 +351,15 @@ var low : integer;
     next : FDTimeSegment;
 end;
 
-function fdTimetableBounds(tasks : FDEnergyTask, capacity : integer)->boolean;
+class FDTimeProfile;
+var segments : FDTimeSegment;
+end;
+
+function fdBuildTimeProfile(tasks : FDEnergyTask, capacity : integer)->FDTimeProfile;
 var t,p : FDEnergyTask;
     points,q : FDValue;
-    profile,r : FDTimeSegment;
-    finish,load,ownLow,ownHigh,start,limit : integer;
-    cutLow,cutHigh : boolean;
+    profile : FDTimeSegment;
+    finish,load : integer;
 begin
     t := tasks;
     while defined(t) do begin
@@ -372,7 +375,7 @@ begin
         load := 0; p := tasks;
         while defined(p) do begin
             if p.latest <= q.number & q.number < p.earliest+p.duration then begin
-                if p.demand > capacity-load then return false;
+                if p.demand > capacity-load then return NIL;
                 load := load+p.demand;
             end;
             p := p.next;
@@ -380,6 +383,19 @@ begin
         if load > 0 then profile := FDTimeSegment(q.number,q.next.number,load,profile);
         q := q.next;
     end;
+    return FDTimeProfile(profile);
+end;
+
+function fdTimetableBounds(tasks : FDEnergyTask, capacity : integer)->boolean;
+var t : FDEnergyTask;
+    snapshot : FDTimeProfile;
+    profile,r : FDTimeSegment;
+    load,ownLow,ownHigh,start,limit : integer;
+    cutLow,cutHigh : boolean;
+begin
+    snapshot := fdBuildTimeProfile(tasks,capacity);
+    if ~defined(snapshot) then return false;
+    profile := snapshot.segments;
     if ~defined(profile) then return true;
     { For every task, subtract its own ORIGINAL compulsory contribution
       from each segment. Other tasks may have been tightened already,
@@ -558,21 +574,70 @@ var energy,r : FDEnergyTask;
 begin
     while defined(cache) do begin
         if ~defined(cache.range) then return false;
-        if cache.task.duration > 0 & cache.task.demand > 0 then begin
-            r := FDEnergyTask(cache.range.low,cache.range.high,cache.task.duration,cache.task.demand,energy);
-            energy := r; cuts := FDScheduleCut(cache.task.start,r,cuts);
+        r := FDEnergyTask(cache.range.low,cache.range.high,cache.task.duration,cache.task.demand,NIL);
+        cuts := FDScheduleCut(cache.task.start,r,cuts);
+        if r.duration > 0 & r.demand > 0 then begin
+            r.next := energy; energy := r;
         end;
         cache := cache.next;
     end;
     return fdScheduleRangesPossible(energy,capacity) & fdScheduleCuts(cuts,changed);
 end;
 
+{ Large explicit start domains use common energetic bounds and one
+  compulsory profile per cell, instead of re-running all energetic
+  windows for every value. Every value is still checked for endpoint
+  overflow and timetable holes; aliases are checked against the same
+  snapshot. This is a relaxation, not a proof of candidate support. }
+function fdScheduleLargeProfile(cache : FDTaskRangeCache, capacity : integer)->FDTimeProfile;
+var energy : FDEnergyTask;
+begin
+    while defined(cache) do begin
+        if ~defined(cache.range) then return NIL;
+        if cache.task.duration > 0 & cache.task.demand > 0 then
+            energy := FDEnergyTask(cache.range.low,cache.range.high,
+                          cache.task.duration,cache.task.demand,energy);
+        cache := cache.next;
+    end;
+    return fdBuildTimeProfile(energy,capacity);
+end;
+
+function fdScheduleProfilePossible(cache : FDTaskRangeCache, capacity : integer,
+                                   cell : FDCell, base : integer,
+                                   profile : FDTimeProfile)->boolean;
+var segment : FDTimeSegment;
+    t : FDTask;
+    start,load : integer;
+begin
+    while defined(cache) do begin
+        t := cache.task;
+        if t.start.cell == cell then begin
+            start := base+t.start.offset;
+            if ~defined(fdCheckedAdd(start,t.duration)) then return false;
+            if t.duration > 0 & t.demand > 0 then begin
+                segment := profile.segments;
+                while defined(segment) do begin
+                    load := segment.load;
+                    if cache.range.high <= segment.low &
+                       segment.high <= cache.range.low+t.duration then load := load-t.demand;
+                    if t.demand > capacity-load &
+                       fdOverlap(start,t.duration,segment.low,segment.high) > 0 then return false;
+                    segment := segment.next;
+                end;
+            end;
+        end;
+        cache := cache.next;
+    end;
+    return true;
+end;
+
 function fdSchedulePass(tasks : FDTask, capacity : integer, vars : FDVars,
                         var changed : boolean)->boolean;
 var p : FDVars;
     d,out : FDValue;
-    same,commonChanged : boolean;
+    same,commonChanged,large : boolean;
     cache,q : FDTaskRangeCache;
+    profile : FDTimeProfile;
 begin
     cache := fdScheduleCache(tasks); commonChanged := false;
     if ~fdScheduleCommon(cache,capacity,commonChanged) then return false;
@@ -580,8 +645,14 @@ begin
     p := vars;
     while defined(p) do begin
         d := p.item.cell.domain; out := NIL; same := true;
+        large := fdTupleSize(d) > 64;
+        if large then begin
+            profile := fdScheduleLargeProfile(cache,capacity);
+            if ~defined(profile) then return false;
+        end;
         while defined(d) do begin
-            if fdCachedSchedulePossible(cache,capacity,p.item.cell,d.number) then
+            if (large & fdScheduleProfilePossible(cache,capacity,p.item.cell,d.number,profile)) |
+               (~large & fdCachedSchedulePossible(cache,capacity,p.item.cell,d.number)) then
                 out := FDValue(d.number,out)
             else same := false;
             d := d.next;

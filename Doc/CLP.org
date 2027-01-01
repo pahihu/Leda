@@ -425,6 +425,22 @@ affects all tasks. After a trailed domain change, the affected projections
 are refreshed. Mutable timetable/energy bounds are fresh copies, and
 the caches never survive the propagation call or backtracking.
 
+For fixed-duration, fixed-demand cumulative/disjunctive constraints,
+a start cell with more than 64 remaining explicit values uses a
+different candidate pass. Common energetic and timetable bounds are
+still applied first; a compulsory profile is then built once for the
+cell and reused for all its candidate values, subtracting each tested
+task's own compulsory contribution. This retains pruning of interior
+timetable holes and checks nonwrapping endpoints, including zero-demand
+tasks. It avoids rebuilding energetic windows for every value; it may
+retain values that an individual energetic or unary edge probe would
+reject. Cells with 64 or fewer values use the original stronger probes,
+and fully fixed schedules are checked exactly. Affine aliases use the
+same snapshot, so the large-domain path is a safe relaxation, not
+independent support for every occurrence. The domains remain explicit
+lists: this is not interval-domain storage, and the flexible-resource
+propagator still uses individual candidate checks.
+
 =FDVarTask(start,duration,demand,presence,next)= supports finite-domain
 start, duration and demand, and an FDInt presence flag (0 absent,
 1 present); NIL presence means mandatory. Post the list with
@@ -565,8 +581,21 @@ Include =clp-fd-graph.led= after =clp-fd-global.led=.
   also correlate the successor cell with either start. Correlations
   between distinct transitions are relaxed until labeling; the
   tests are exact on complete assignments. All domain writes are
-  trailed. This interface currently covers mandatory jobs, constant
-  durations, constant delays, and no initial/final setup time.
+  trailed. This interface covers mandatory jobs, constant durations,
+  constant delays, and no initial/final setup time.
+- =fdSequenceSetupOptional(s,starts,durations,successors,presences,setups)=
+  extends this model with a corresponding FDVars list of presence views
+  (one per real job). NIL entries denote mandatory jobs; otherwise
+  the actual FDInt view must be Boolean. A job is absent exactly when
+  its successor is itself and its flag is 0. Present jobs have flag 1,
+  must have representable endpoints, and must lie on one path through
+  the depot. The depot self-loop represents the empty sequence.
+  Disconnected cycles are forbidden, even if all their durations and
+  delays are zero. Absent jobs do not constrain their starts or ends.
+  Arc support correlates both presence flags with the outgoing successor
+  and time views; distinct arc checks are still a relaxation until the
+  cells are labeled. Durations and delays remain nonnegative constants,
+  and depot arcs remain delay-free in this interface.
 
 - =FDTransition(source,symbol,target,next)= builds a list of deterministic
   automaton edges with signed integer state and symbol labels. Missing
@@ -1545,3 +1574,34 @@ complete integer schedules, and enumerates setup-sequence assignments
 including affine aliases. The focused regression also tests
 nonmetric/forbidden transitions, empty sequences, endpoint overflow,
 and the small-heap combined scheduling/sequence rollback case.
+
+
+** Scheduling examples
+
+=Test/clp-fd-jobshop.led= models three jobs, each with two operations
+on two machines. Every machine has its own disjunctive constraint,
+operation precedences are linear FD expressions, and branch-and-bound
+minimizes a makespan variable. The optimum is 5, with six optimal
+assignments.
+
+=Test/clp-fd-vrptw.led= models two capacity-2 vehicles serving three
+unit-demand customers exactly once. Each vehicle has its own optional
+setup sequence; the clients share service-start variables, with a
+time window for each client. Travel and service times are one unit,
+capacity and exact-one assignment are linear constraints, and depot
+travel is incorporated by intersecting the start windows with [1,5]
+for a depot horizon of 7. A symmetry break assigns the first customer
+to vehicle 1. The model enumerates 16 feasible assignments; this is a
+small feasibility example, not a general optimized VRPTW solver.
+Arbitrary depot travel times would need corresponding conditional
+first/last-arc time constraints.
+
+=clp-fd-large-schedule.led= checks a 2001-value start domain with an
+interior forbidden interval, both boundary values, wide affine
+alias rollback and native-word overflow for zero-demand tasks.
+The resource benchmark includes a wide-domain cumulative workload
+with six 200-value domains. The optional-sequence oracle enumerates
+raw assignments with presence/successor/start aliases, mixed mandatory
+and optional jobs, non-Boolean flags and restoration. The combined
+small-heap sequence regression also checks optional-job labeling and
+rollback.

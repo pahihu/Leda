@@ -1,0 +1,10 @@
+parse ok, starting execution
+large domain 1994
+interior conflict
+left boundary
+right boundary
+large alias solutions 0 restored 101
+large compatible alias solutions 97 restored 101
+zero demand endpoints 99
+
+execution ended normally

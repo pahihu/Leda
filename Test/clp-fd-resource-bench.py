@@ -14,6 +14,7 @@ cases = [
     ("dense circuit", 10, "dense", 90),
     ("sparse circuit", 16, "sparse", 32),
     ("cumulative", 10, "schedule", 80),
+    ("large cumulative", 6, "wide_schedule", 1200),
 ]
 for label, n, kind, expected in cases:
     src = header + ["var s : FDStore; vars,q : FDVars; x : FDInt;",
@@ -26,9 +27,10 @@ for label, n, kind, expected in cases:
             a, b = (i-2) % n + 1, i % n + 1
             src += [f"vars := FDVars(fdFromValues(s,FDValue({a},FDValue({b},NIL))),vars);"]
     else:
-        src += [f"for i := 1 to {n} do begin x := fdInt(s,0,7);",
+        horizon = 199 if kind == "wide_schedule" else 7
+        src += [f"for i := 1 to {n} do begin x := fdInt(s,0,{horizon});",
                 "vars := FDVars(x,vars); tasks := FDTask(x,3,1,tasks); end;"]
-    goal = "fdCumulative(s,tasks,4)" if kind == "schedule" else "fdCircuit(s,vars)"
+    goal = "fdCumulative(s,tasks,4)" if kind in ("schedule", "wide_schedule") else "fdCircuit(s,vars)"
     src += [f"if {goal} then begin total := 0; q := vars;",
             "while defined(q) do begin total := total+q.item.size(); q := q.next; end;",
             'print("domain values "+total+"\\n"); end;', "end;"]

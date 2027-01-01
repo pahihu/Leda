@@ -107,4 +107,20 @@ begin
     if ~fdSequenceSetup(s,FDVars(a,FDVars(b,NIL)),FDValue(1,FDValue(0,NIL)),
                         FDVars(u,FDVars(v,FDVars(w,NIL))),FDSetupArc(2,3,1,NIL)) then
         print("unrepresentable setup endpoint rejected\n");
+
+    { A zero-time cycle outside the depot is not an optional route. }
+    s := newFDStore(); a := fdInt(s,0,0); b := fdInt(s,0,0);
+    u := fdInt(s,1,1); v := fdInt(s,3,3); w := fdInt(s,2,2);
+    c := fdInt(s,1,1);
+    if ~fdSequenceSetupOptional(s,FDVars(a,FDVars(b,NIL)),FDValue(0,FDValue(0,NIL)),
+            FDVars(u,FDVars(v,FDVars(w,NIL))),FDVars(c,FDVars(c,NIL)),
+            FDSetupArc(2,3,0,FDSetupArc(3,2,0,NIL))) then print("disconnected optional cycle rejected\n");
+
+    { An absent job may have an unrepresentable endpoint. Its
+      presence is forced to 0; the empty depot route is legal. }
+    s := newFDStore(); a := fdInt(s,maxint,maxint); c := fdInt(s,0,2);
+    u := fdInt(s,1,2); v := fdInt(s,1,2);
+    if fdSequenceSetupOptional(s,FDVars(a,NIL),FDValue(1,NIL),
+            FDVars(u,FDVars(v,NIL)),FDVars(c,NIL),NIL) then
+        print("absent overflow "+c.value()+" "+u.value()+" "+v.value()+"\n");
 end;

@@ -1,0 +1,6 @@
+parse ok, starting execution
+job shop minimum makespan 5
+one optimal schedule 0 2 0 3 2 3
+optimal schedules 6
+
+execution ended normally

@@ -204,3 +204,71 @@ actual = run(body)
 if sorted(actual) != sorted(expected):
     raise AssertionError(f"sequence mismatch: missing {set(expected)-set(actual)}, extra {set(actual)-set(expected)}")
 print(f"{models} sequence models ({len(expected)} assignments): PASS", flush=True)
+
+# Optional sequence: independently enumerate assignments, including
+# non-Boolean raw flag values, shared flags and affine successor aliases.
+names = "abcdefghij"
+body = ["var s : FDStore; a,b,c,d,e,f,g,h,i,j : FDInt; vars : FDVars;", "begin"]
+expected = []
+models = 36
+for case in range(models):
+    k = 2 if case % 5 else 3
+    n = k+1
+    nvars = 3*k+1
+    domains = [sorted(rng.sample(range(0,4),rng.randrange(1,4))) for _ in range(k)] + [
+        sorted(rng.sample(range(1,n+1),rng.randrange(1,n+1))) for _ in range(n)] + [
+        sorted(rng.sample(range(0,3),rng.randrange(1,4))) for _ in range(k)]
+    starts = [(i,0) for i in range(k)]
+    successors = [(k+i,0) for i in range(n)]
+    flags = [(k+n+i,0) for i in range(k)]
+    durations = [rng.randrange(3) for _ in range(k)]
+    delays = {(i,j):rng.randrange(3) for i in range(2,n+1) for j in range(2,n+1)
+              if i!=j and rng.randrange(5)}
+    if case % 6 == 1:
+        domains = [[0,1,2] for _ in range(k)] + [list(range(1,n+1)) for _ in range(n)] + [[0,1] for _ in range(k)]
+    if case % 7 == 0:
+        flags[-1] = None  # mandatory
+    if case % 5 == 2:
+        flags[-1] = (k+n,0)  # shared flag
+    if case % 5 == 3:
+        flags[0] = (k+1,-1)  # successor of first job aliases presence
+    if case % 5 == 4:
+        starts[-1] = (0,1)
+    for base in itertools.product(*domains):
+        st = [val(x,base) for x in starts]
+        su = [val(x,base) for x in successors]
+        present = [1 if x is None else val(x,base) for x in flags]
+        if sorted(su) != list(range(1,n+1)):
+            continue
+        if any(p not in (0,1) or (p == 0) != (su[i-1] == i)
+               for i,p in enumerate(present,2)):
+            continue
+        seen = {1}
+        i = su[0]
+        valid = True
+        while i not in seen:
+            seen.add(i)
+            j = su[i-1]
+            if j != 1 and ((i,j) not in delays or st[i-2]+durations[i-2]+delays[i,j]>st[j-2]):
+                valid = False
+                break
+            i = j
+        if valid and i == 1 and seen == {1} | {i for i,p in enumerate(present,2) if p}:
+            expected.append(f"optional {case} " + " ".join(map(str,base)))
+    body.append("s := newFDStore();")
+    for name, dom in zip(names, domains):
+        body.append(f"{name} := fdFromValues(s,{linked(dom,'FDValue')});")
+    body.append(f"vars := {linked(names[:nvars],'FDVars')};")
+    setup = linked((f"{i},{j},{d}" for (i,j),d in delays.items()),"FDSetupArc")
+    presence = linked(("NIL" if x is None else expr(x) for x in flags),"FDVars")
+    goal = f"fdSequenceSetupOptional(s,{linked(map(expr,starts),'FDVars')},{linked(durations,'FDValue')},{linked(map(expr,successors),'FDVars')},{presence},{setup})"
+    output = ' + " " + '.join(f"{name}.value()" for name in names[:nvars])
+    body += [f"for {goal} & fdLabel(s,vars,true,false) do",
+             f'print("optional {case} "+{output}+"\\n");',
+             f'if defined(s.hooks) then print("hook leak {case}\\n");']
+    for name,dom in zip(names,domains):
+        body.append(f'if {name}.size() <> {len(dom)} then print("domain leak {case} {name}\\n");')
+actual = run(body)
+if sorted(actual) != sorted(expected):
+    raise AssertionError(f"optional sequence mismatch: missing {set(expected)-set(actual)}, extra {set(actual)-set(expected)}")
+print(f"{models} optional sequence models ({len(expected)} assignments): PASS", flush=True)

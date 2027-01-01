@@ -119,6 +119,12 @@ regression: $(OBJDIR)/lc$(EXE)
 	@diff --ignore-space-change clp-fd-sequence.ref clp-fd-sequence.log
 	@$(LC) --clp -s 16000 -m 10000 clp-fd-sequence-gc.led > clp-fd-sequence-gc.log
 	@diff --ignore-space-change clp-fd-sequence-gc.ref clp-fd-sequence-gc.log
+	@$(LC) --clp -s 16000 -m 100000 clp-fd-large-schedule.led > clp-fd-large-schedule.log
+	@diff --ignore-space-change clp-fd-large-schedule.ref clp-fd-large-schedule.log
+	@$(LC) --clp -s 16000 -m 100000 clp-fd-jobshop.led > clp-fd-jobshop.log
+	@diff --ignore-space-change clp-fd-jobshop.ref clp-fd-jobshop.log
+	@$(LC) --clp -s 16000 -m 100000 clp-fd-vrptw.led > clp-fd-vrptw.log
+	@diff --ignore-space-change clp-fd-vrptw.ref clp-fd-vrptw.log
 	@$(LC) --clp -m 10000 clp-fd-gc.led > clp-fd-gc-result.log
 	@diff --ignore-space-change clp-fd-gc.ref clp-fd-gc-result.log
 	@$(LC) --clp -m 1000 clp-syntax.led > clp-syntax.log
@@ -673,3 +679,5 @@ TOCLEAN += clp-fd-flexible.log clp-fd-flexible-gc.log clp-fd-flexible-stress.log
 TOCLEAN += clp-fd-resource.log clp-fd-resource-gc.log clp-fd-resource-stress.log clp-fd-resource-stress-result.log clp-fd-resource-stress-expected.log
 TOCLEAN += clp-fd-incremental.log clp-fd-incremental-gc.log clp-fd-incremental-stress.log clp-fd-incremental-stress-result.log clp-fd-incremental-stress-expected.log
 TOCLEAN += clp-fd-sequence.log clp-fd-sequence-gc.log clp-fd-sequence-stress.log clp-fd-sequence-stress-result.log clp-fd-sequence-stress-expected.log
+
+TOCLEAN += clp-fd-large-schedule.log clp-fd-jobshop.log clp-fd-vrptw.log

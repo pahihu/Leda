@@ -1,5 +1,8 @@
 parse ok, starting execution
 sequence and cumulative 4 restored 4 4 3
+optional sequence 14 restored 2 3
+wide timetable GC 69
+wide timetable restored 71
 large cache GC refinement
 
 execution ended normally

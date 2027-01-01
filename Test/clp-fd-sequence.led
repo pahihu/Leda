@@ -158,3 +158,115 @@ begin
             changed); end,s.hooks);
     return fdPropagate(s);
 end;
+
+{ Optional jobs: successor i=i means job i is absent, and a
+  Boolean presence view is 0 precisely for that self-loop. A NIL
+  presence is mandatory. The depot can loop only for an empty route.
+  Unlike a general subcircuit, all visited jobs must be on its cycle. }
+function fdOptionalSequencePossible(jobs : array[FDSetupJob],
+                  presence : array[FDInt], successors : FDVars,
+                  setups : FDSetupArc, n : integer,
+                  fixed : FDCell, base : integer)->boolean;
+var arcs : array[FDValue];
+    components,owners : array[integer];
+    p,row : FDValue;
+    choices,b : FDChoice;
+    right : FDSetupJob;
+    flag : FDInt;
+    i,j,delay,active : integer;
+    ok,mandatory : boolean;
+begin
+    arcs := fdCircuitBuild(successors,n,true,fixed,base);
+    if ~defined(arcs) then return false;
+    if n = 1 then return true;
+    if defined(fixed) then choices := FDChoice(fixed,base,NIL);
+    mandatory := false;
+    for i := 1 to n do begin
+        p := arcs.at(i); row := NIL;
+        while defined(p) do begin
+            j := p.number;
+            b := fdResourceBind(successors.item,j,choices);
+            ok := defined(b);
+            if ok & i <> 1 then begin
+                flag := presence.at(i);
+                active := 1; if j = i then active := 0;
+                if defined(flag) then begin
+                    b := fdResourceBind(flag,active,b); ok := defined(b);
+                end else ok := active = 1;
+            end;
+            if ok & j <> i then begin
+                right := NIL; delay := 0;
+                if j <> 1 then begin
+                    flag := presence.at(j);
+                    if defined(flag) then begin
+                        b := fdResourceBind(flag,1,b); ok := defined(b);
+                    end;
+                    right := jobs.at(j);
+                    if i <> 1 then delay := fdSetupDelay(setups,i,j);
+                end;
+                if ok & i <> 1 then begin
+                    ok := defined(delay);
+                    if ok then ok := fdSetupTimePossible(jobs.at(i),right,delay,b);
+                end;
+            end;
+            if ok then row := FDValue(j,row);
+            p := p.next;
+        end;
+        if ~defined(row) then return false;
+        if i <> 1 & ~fdContains(row,i) then mandatory := true;
+        arcs.atPut(i,row); successors := successors.next;
+    end;
+    if mandatory then begin
+        row := fdRemove(arcs.at(1),1);
+        if ~defined(row) then return false;
+        arcs.atPut(1,row);
+    end;
+    { Every selected arc must be on a cycle through vertex 1.
+      Outside its SCC only self-loops can be used. This also rejects
+      disconnected zero-duration cycles even if all time checks pass. }
+    components := fdGraphComponents(arcs,n);
+    for i := 2 to n do
+        if components.at(i) <> components.at(1) then begin
+            if ~fdContains(arcs.at(i),i) then return false;
+            arcs.atPut(i,FDValue(i,NIL));
+        end;
+    return fdCircuitFilter(arcs,n,true,owners);
+end;
+
+function fdSequenceSetupOptional(s : FDStore, starts : FDVars,
+                 durations : FDValue, successors,presences : FDVars,
+                 setups : FDSetupArc)->boolean;
+var n,i : integer;
+    jobs : array[FDSetupJob];
+    presence : array[FDInt];
+    vars,p : FDVars;
+begin
+    if ~fdValidVars(s,starts) | ~fdValidVars(s,successors) then return false;
+    n := fdArity(successors);
+    if n = 0 | n-1 <> fdArity(starts) | n-1 <> fdTupleSize(durations) |
+       n-1 <> fdArity(presences) then return false;
+    if ~fdSetupValid(setups,n) then return false;
+    if n = 1 then return fdSequenceSetup(s,starts,durations,successors,setups);
+    jobs := newArray[FDSetupJob](1,n); presence := newArray[FDInt](1,n);
+    for i := 2 to n do begin
+        if durations.number < 0 then return false;
+        jobs.atPut(i,FDSetupJob(starts.item,durations.number));
+        vars := fdScheduleAddVar(s,vars,starts.item);
+        if defined(presences.item) then begin
+            if ~fdValidVars(s,FDVars(presences.item,NIL)) then return false;
+            presence.atPut(i,presences.item);
+            vars := fdScheduleAddVar(s,vars,presences.item);
+        end;
+        starts := starts.next; durations := durations.next; presences := presences.next;
+    end;
+    p := successors;
+    while defined(p) do begin
+        vars := fdScheduleAddVar(s,vars,p.item); p := p.next;
+    end;
+    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        begin return fdCandidatePass(vars,
+            function(fixed:FDCell,base:integer)->boolean;
+            begin return fdOptionalSequencePossible(jobs,presence,successors,setups,n,fixed,base); end,
+            changed); end,s.hooks);
+    return fdPropagate(s);
+end;
