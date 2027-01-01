@@ -1,0 +1,20 @@
+parse ok, starting execution
+three shared costs 333333333
+shared cost witness 333333333 666666666
+shared cost beyond budget rejected
+shared cost sibling 2
+shared cost rollback
+sparse intermediate prefix 4
+sparse route prefix 4
+coupled route budget 50
+coupled route witness 50 100
+two-sided whole word 20 80
+whole word wrap and overflow cut
+joint cancellation conflict
+undecided route 100
+two costly legs 50
+other route 100
+route alternatives restored 100
+forced prefix 2 3 2 50
+
+execution ended normally

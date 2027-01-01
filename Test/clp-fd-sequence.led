@@ -958,6 +958,291 @@ begin
     return true;
 end;
 
+{ Joint time relaxation on selected (singleton graph row) arcs. The
+  depot is split into departure and return, so a selected depot tour
+  is a path, not a temporal cycle. Self loops have no time effect. }
+class FDSequenceLeg;
+var left : FDInt;
+    duration : FDInt;
+    delay : FDInt;
+    right : FDInt;
+    head : boolean;
+    next : FDSequenceLeg;
+end;
+
+function fdSequenceLegReverse(p : FDSequenceLeg)->FDSequenceLeg;
+var q : FDSequenceLeg;
+begin
+    while defined(p) do begin
+        q := FDSequenceLeg(p.left,p.duration,p.delay,p.right,p.head,q);
+        p := p.next;
+    end;
+    return q;
+end;
+
+{ A failed affine hull inequality with positive slope requires a
+  smaller raw value, a negative slope a larger one. Zero means
+  the offending inequality cannot hold anywhere in this piece. }
+function fdSequenceChainSign(slope : integer)->integer;
+begin
+    if slope > 0 then return -1;
+    if slope < 0 then return 1;
+    return NIL;
+end;
+
+{ Greedy earliest-time sweep. Unfixed views are relaxed independently,
+  except one raw cell can be fixed in ALL its occurrences. With holes
+  enabled, round each intermediate start up to its first domain value.
+  In hull mode, on a nonwrapping piece of the fixed cell, each earliest
+  bound is the maximum of affine functions. Track the slope of one
+  attaining function, so every failure is a valid separating
+  inequality over the entire piece (not just a local derivative).
+  Checked addition overflow also violates the upper bound MAX.
+  Return 0 for support in the relaxation, +/-1 for the required
+  search direction, or NIL for an impossible constant inequality.
+  Directions from hole-aware probes are NOT used for bisection. }
+function fdSequenceChainDirection(legs : FDSequenceLeg, cell : FDCell,
+                                  base : integer, holes : boolean)->integer;
+var choices : FDChoice;
+    start,ready,limit,d,q,slope,k : integer;
+    raw : FDDomain;
+begin
+    if defined(cell) then choices := FDChoice(cell,base,NIL);
+    while defined(legs) do begin
+        if legs.head then begin ready := NIL; slope := 0; end;
+        if defined(legs.left) then begin
+            start := fdSetupExtreme(legs.left,choices,true,false);
+            if ~defined(start) then return NIL;
+            if ~defined(ready) | start > ready then begin
+                ready := start; slope := 0;
+                if fdSequenceSameCell(legs.left,cell) then slope := 1;
+            end else if holes & ~fdSequenceSameCell(legs.left,cell) then begin
+                raw := fdDomainShift(legs.left.cell.domain,legs.left.offset);
+                while defined(raw) & raw.high < ready do raw := raw.next;
+                if ~defined(raw) then return NIL;
+                if raw.low > ready then ready := raw.low;
+            end;
+            d := 0; q := 0;
+            if defined(legs.duration) then d := fdSetupExtreme(legs.duration,choices,true,true);
+            if defined(legs.delay) then q := fdSetupExtreme(legs.delay,choices,true,true);
+            if ~defined(d) | ~defined(q) then return NIL;
+            if fdSequenceSameCell(legs.duration,cell) then slope := slope+1;
+            ready := fdCheckedAdd(ready,d);
+            if ~defined(ready) then return fdSequenceChainSign(slope);
+            if fdSequenceSameCell(legs.delay,cell) then slope := slope+1;
+            ready := fdCheckedAdd(ready,q);
+            if ~defined(ready) then return fdSequenceChainSign(slope);
+            if defined(legs.right) then begin
+                limit := fdSetupExtreme(legs.right,choices,false,false);
+                if ~defined(limit) then return NIL;
+                if ready > limit then begin
+                    k := slope;
+                    if fdSequenceSameCell(legs.right,cell) then k := k-1;
+                    return fdSequenceChainSign(k);
+                end;
+            end;
+        end else begin
+            { No departure bound: the outgoing depot arc has no
+              time inequality, even if its delay is nonzero. }
+            ready := NIL; slope := 0;
+        end;
+        legs := legs.next;
+    end;
+    return 0;
+end;
+
+function fdSequenceChainPossible(legs : FDSequenceLeg,cell : FDCell,
+                                 base : integer,holes : boolean)->boolean;
+var direction : integer;
+begin
+    direction := fdSequenceChainDirection(legs,cell,base,holes);
+    return defined(direction) & direction = 0;
+end;
+
+function fdSequenceChainMid(low,high : integer)->integer;
+begin
+    if low < 0 & high >= 0 then return (low+high)/2;
+    return low+(high-low)/2;
+end;
+
+{ On a nonwrapping hull piece the relaxation is a conjunction of
+  affine inequalities (one per possible origin of an earliest bound).
+  Its support is an interval. A separating direction finds a witness
+  in logarithmic time even when BOTH endpoints fail in opposite
+  directions; then locate its two boundaries. Intermediate probes
+  may be in holes: intersect back with the original domain. }
+function fdSequenceChainPiece(legs : FDSequenceLeg,cell : FDCell,
+                              low,high : integer)->FDDomain;
+var lo,hi,mid,direction,witness,a,b : integer;
+begin
+    lo := low; hi := high;
+    while lo <= hi & ~defined(witness) do begin
+        mid := fdSequenceChainMid(lo,hi);
+        direction := fdSequenceChainDirection(legs,cell,mid,false);
+        if ~defined(direction) then return NIL;
+        if direction = 0 then witness := mid
+        else if direction < 0 then begin
+            if mid = lo then return NIL;
+            hi := mid-1;
+        end else begin
+            if mid = hi then return NIL;
+            lo := mid+1;
+        end;
+    end;
+    if ~defined(witness) then return NIL;
+    a := low; b := high;
+    if ~fdSequenceChainPossible(legs,cell,low,false) then begin
+        lo := low; hi := witness;
+        while lo+1 < hi do begin
+            mid := fdSequenceChainMid(lo,hi);
+            if fdSequenceChainPossible(legs,cell,mid,false) then hi := mid else lo := mid;
+        end;
+        a := hi;
+    end;
+    if ~fdSequenceChainPossible(legs,cell,high,false) then begin
+        lo := witness; hi := high;
+        while lo+1 < hi do begin
+            mid := fdSequenceChainMid(lo,hi);
+            if fdSequenceChainPossible(legs,cell,mid,false) then lo := mid else hi := mid;
+        end;
+        b := lo;
+    end;
+    return FDDomain(a,b,NIL);
+end;
+
+function fdSequenceChainDomain(legs : FDSequenceLeg,cell : FDCell,
+                               d : FDDomain)->FDDomain;
+var p : FDSequenceLeg;
+    events : FDValue;
+    pieces,a,out : FDDomain;
+    monotone : boolean;
+    possible : function(integer)->boolean;
+begin
+    p := legs; monotone := true;
+    while defined(p) do begin
+        d := fdSetupPositiveDomain(d,p.duration,cell);
+        d := fdSetupPositiveDomain(d,p.delay,cell);
+        events := fdSetupBreak(events,p.left,cell);
+        events := fdSetupBreak(events,p.duration,cell);
+        events := fdSetupBreak(events,p.delay,cell);
+        events := fdSetupBreak(events,p.right,cell);
+        p := p.next;
+    end;
+    if ~defined(d) then return NIL;
+    possible := function(v:integer)->boolean;
+        begin return fdSequenceChainPossible(legs,cell,v,true); end;
+    if fdDomainSize(d) < 64 then return fdDomainFilter(d,possible);
+    p := legs;
+    while defined(p) & monotone do begin
+        monotone := ~fdSequenceSameCell(p.left,cell) & ~fdSequenceSameCell(p.right,cell) &
+                    fdSequencePositiveView(p.duration,cell,d.low,fdDomainHigh(d)) &
+                    fdSequencePositiveView(p.delay,cell,d.low,fdDomainHigh(d));
+        p := p.next;
+    end;
+    if monotone then return fdSequenceDomainPrefix(d,possible);
+    pieces := fdSetupExtremalPieces(d,events);
+    while defined(pieces) do begin
+        a := fdSequenceChainPiece(legs,cell,pieces.low,pieces.high);
+        if defined(a) then out := fdDomainPush(out,a.low,a.high);
+        pieces := pieces.next;
+    end;
+    return fdDomainIntersect(d,fdDomainReverse(out),0);
+end;
+
+{ Bind forced discrete arcs jointly, including aliases spanning
+  different rows. Only selected arcs are traversed; no assumption
+  about an undecided connection is made. Apply all cuts through the
+  store trail, never modifying the immutable common graph. }
+function fdSequenceChainPass(starts,durations,presence : array[FDInt],
+              successors : FDVars,index : array[FDSetupVarArc],
+              departure,deadline : FDInt,n : integer,
+              graph : FDSequenceGraph,var changed : boolean)->boolean;
+var target,incoming : array[integer];
+    row : FDValue;
+    choices,b : FDChoice;
+    p : FDVars;
+    legs,part : FDSequenceLeg;
+    vars : FDVars;
+    flag,active,left,duration,delay,right : FDInt;
+    d,out : FDDomain;
+    i,j,k,edges,walked : integer;
+    head : boolean;
+begin
+    if n = 1 then return true;
+    target := newArray[integer](1,n); incoming := newArray[integer](1,n);
+    for i := 1 to n do begin target.atPut(i,0); incoming.atPut(i,0); end;
+    p := successors; edges := 0;
+    for i := 1 to n do begin
+        row := graph.arcs.at(i);
+        if ~defined(row.next) then begin
+            j := row.number; flag := NIL; active := NIL;
+            if i <> 1 then flag := presence.at(i);
+            if j <> 1 then active := presence.at(j);
+            b := fdSequenceArcChoices(p.item,flag,active,i,j,choices);
+            if ~defined(b) then return false;
+            choices := b;
+            if i <> j then begin
+                target.atPut(i,j); incoming.atPut(j,i); edges := edges+1;
+            end;
+        end;
+        p := p.next;
+    end;
+    b := choices;
+    while defined(b) do begin
+        d := b.cell.domain;
+        if ~fdDomainContains(d,b.base) then return false;
+        if ~fdDomainSingleton(d) then begin
+            if fdSetDomain(b.cell,FDDomain(b.base,b.base,NIL)) then begin end else return false;
+            changed := true;
+        end;
+        b := b.next;
+    end;
+    if edges < 2 then return true;
+    walked := 0;
+    for i := 1 to n do begin
+        if target.at(i) <> 0 & (i = 1 | incoming.at(i) = 0) then begin
+            k := i; head := true;
+            while k <> 0 & target.at(k) <> 0 do begin
+                j := target.at(k); walked := walked+1;
+                if walked > edges then return false;
+                left := departure; duration := NIL; right := deadline;
+                if k <> 1 then begin left := starts.at(k); duration := durations.at(k); end;
+                if j <> 1 then right := starts.at(j);
+                delay := fdSetupVarDelay(index.at(k),k,j);
+                if ~defined(delay) then return false;
+                legs := FDSequenceLeg(left,duration,delay,right,head,legs);
+                head := false;
+                if j = 1 then k := 0 else k := j;
+            end;
+        end;
+    end;
+    { A forced cycle not passing through the depot is forbidden. }
+    if walked <> edges then return false;
+    legs := fdSequenceLegReverse(legs);
+    if ~fdSequenceChainPossible(legs,NIL,0,true) then return false;
+    part := legs;
+    while defined(part) do begin
+        if defined(part.left) then vars := fdScheduleAddVar(successors.item.store,vars,part.left);
+        if defined(part.duration) then vars := fdScheduleAddVar(successors.item.store,vars,part.duration);
+        if defined(part.delay) then vars := fdScheduleAddVar(successors.item.store,vars,part.delay);
+        if defined(part.right) then vars := fdScheduleAddVar(successors.item.store,vars,part.right);
+        part := part.next;
+    end;
+    while defined(vars) do begin
+        d := vars.item.cell.domain;
+        if ~fdDomainSingleton(d) then begin
+            out := fdSequenceChainDomain(legs,vars.item.cell,d);
+            if ~defined(out) then return false;
+            if ~fdDomainSame(d,out) then begin
+                if fdSetDomain(vars.item.cell,out) then begin end else return false;
+                changed := true;
+            end;
+        end;
+        vars := vars.next;
+    end;
+    return true;
+end;
+
 { Starts, durations and presences are in real-job order; NIL presence
   entries mean mandatory. The successor list includes depot vertex 1.
   Departure and deadline are FDInt views, independently optional (NIL
@@ -1010,14 +1295,16 @@ begin
     end;
     state := FDSequenceState(NIL);
     return fdPostHook(s,vars,function(var changed:boolean)->boolean;
-        begin return fdSequenceVarsPass(vars,state,
+        begin if fdSequenceVarsPass(vars,state,
             function(fixed:FDCell,base:integer,seed:FDSequenceGraph,dirty:FDVisit)->FDSequenceGraph;
             begin return fdSequenceVarsGraph(st,du,pr,successors,setups,index,departure,deadline,n,
                                              fixed,base,seed,dirty); end,
             function(cell:FDCell,d:FDDomain,common:FDSequenceGraph,dirty:FDVisit)->FDDomain;
             begin return fdSequenceProjectedDomain(st,du,pr,successors,setups,index,departure,deadline,n,
                                                    cell,d,common,dirty); end,
-            changed); end);
+            changed) then return fdSequenceChainPass(st,du,pr,successors,index,departure,deadline,n,
+                                       state.snapshot.graph,changed);
+            return false; end);
 end;
 
 { Cost of a successor path/circuit: one row of nonnegative arc costs

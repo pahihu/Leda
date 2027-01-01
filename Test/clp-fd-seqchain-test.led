@@ -1,0 +1,115 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-graph.led";
+include "clp-fd-sequence.led";
+
+var s : FDStore;
+    x,a,b,c,z,d,u,v,w,p,q,deadline : FDInt;
+    starts,durations,path,flags : FDVars;
+    travel : FDSetupVarArc;
+    old,out : FDDomain;
+    legs : FDSequenceLeg;
+    m,h : integer;
+begin
+    { Three appearances of the same wide setup/duration cell.
+      Individual leg support permits values above the route budget. }
+    s := newFDStore(); x := fdInt(s,0,1000000000);
+    a := fdInt(s,0,1000000000); b := fdInt(s,0,1000000000);
+    z := fdInt(s,0,0); deadline := fdInt(s,1000000000,1000000000);
+    u := fdInt(s,2,2); v := fdInt(s,3,3); w := fdInt(s,1,1);
+    starts := FDVars(a,FDVars(b,NIL)); durations := FDVars(x,FDVars(x,NIL));
+    path := FDVars(u,FDVars(v,FDVars(w,NIL))); flags := FDVars(NIL,FDVars(NIL,NIL));
+    travel := FDSetupVarArc(1,2,x,FDSetupVarArc(2,3,z,FDSetupVarArc(3,1,z,NIL)));
+    old := x.cell.domain;
+    for fdSequenceSetupVars(s,starts,durations,path,flags,travel,z,deadline) do begin
+        print("three shared costs "+fdDomainHigh(x.cell.domain)+"\n");
+        for fdBind(x,333333333) do
+            print("shared cost witness "+a.cell.domain.low+" "+b.cell.domain.low+"\n");
+        if ~fdBind(x,333333334) then print("shared cost beyond budget rejected\n");
+        for fdBind(x,2) do print("shared cost sibling "+x.value()+"\n");
+    end;
+    if x.cell.domain == old then print("shared cost rollback\n");
+
+    { A hole in the intermediate start domain matters to both legs.
+      x=5 has individual support on each leg but no joint support. }
+    s := newFDStore(); x := fdInt(s,0,1000000000); z := fdInt(s,0,0);
+    a := fdFromValues(s,FDValue(4,FDValue(9,NIL)));
+    deadline := fdInt(s,12,12);
+    legs := FDSequenceLeg(z,NIL,x,a,true,FDSequenceLeg(a,x,z,deadline,false,NIL));
+    out := fdSequenceChainDomain(legs,x.cell,x.cell.domain);
+    print("sparse intermediate prefix "+fdDomainHigh(out)+"\n");
+    u := fdInt(s,2,2); v := fdInt(s,1,1);
+    travel := FDSetupVarArc(1,2,x,FDSetupVarArc(2,1,z,NIL));
+    if fdSequenceSetupVars(s,FDVars(a,NIL),FDVars(x,NIL),FDVars(u,FDVars(v,NIL)),
+                          FDVars(NIL,NIL),travel,z,deadline) then
+        print("sparse route prefix "+fdDomainHigh(x.cell.domain)+"\n");
+
+    { The common departure/deadline cell occurs at opposite ends,
+      and is also used as both durations. Hull cancellation gives
+      x+2*x <= x+100, even with no individual arc imposing x<=50. }
+    s := newFDStore(); x := fdInt(s,0,1000000000);
+    a := fdInt(s,0,1000000000); b := fdInt(s,0,1000000100); z := fdInt(s,0,0);
+    u := fdInt(s,2,2); v := fdInt(s,3,3); w := fdInt(s,1,1);
+    travel := FDSetupVarArc(1,2,z,FDSetupVarArc(2,3,z,FDSetupVarArc(3,1,z,NIL)));
+    if fdSequenceSetupVars(s,FDVars(a,FDVars(b,NIL)),FDVars(x,FDVars(x,NIL)),
+            FDVars(u,FDVars(v,FDVars(w,NIL))),FDVars(NIL,FDVars(NIL,NIL)),travel,x,x+100) then begin
+        print("coupled route budget "+fdDomainHigh(x.cell.domain)+"\n");
+        for fdBind(x,50) do print("coupled route witness "+a.value()+" "+b.value()+"\n");
+    end;
+
+    { Both extremes fail, but the interior is supported. Exercise
+      signed midpoint, separator direction, holes and wrap splitting
+      on the entire machine word without point scanning. }
+    m := fdDomainMinWord(); h := m-1;
+    s := newFDStore(); x := fdInt(s,m,h); z := fdInt(s,0,0);
+    a := fdInt(s,m,h); b := fdInt(s,m,h); d := fdInt(s,10,10);
+    legs := FDSequenceLeg(z,NIL,d,a,true,FDSequenceLeg(a,d,z,x,false,
+              FDSequenceLeg(x,d,z,b,false,FDSequenceLeg(b,d,z,fdInt(s,100,100),false,NIL))));
+    out := fdSequenceChainDomain(legs,x.cell,x.cell.domain);
+    print("two-sided whole word "+out.low+" "+fdDomainHigh(out)+"\n");
+    legs := FDSequenceLeg(x,NIL,d,a,true,FDSequenceLeg(a,z,z,x+10,false,NIL));
+    out := fdSequenceChainDomain(legs,x.cell,x.cell.domain);
+    if out.low = m & fdDomainHigh(out) = h-10 then print("whole word wrap and overflow cut\n");
+    legs := FDSequenceLeg(x,NIL,d,a,true,FDSequenceLeg(a,d,z,x+10,false,NIL));
+    if ~defined(fdSequenceChainDomain(legs,x.cell,x.cell.domain)) then
+        print("joint cancellation conflict\n");
+
+    { An unselected arc must not impose its time budget. Two routes
+      share endpoints and a setup cell, but only one has both legs
+      using it. Branches must restore the route-specific cut. }
+    s := newFDStore(); x := fdInt(s,0,100);
+    a := fdInt(s,0,100); b := fdInt(s,0,100); z := fdInt(s,0,0); deadline := fdInt(s,100,100);
+    u := fdInt(s,2,3); v := fdInt(s,1,3); w := fdInt(s,1,2);
+    starts := FDVars(a,FDVars(b,NIL)); durations := FDVars(z,FDVars(z,NIL));
+    path := FDVars(u,FDVars(v,FDVars(w,NIL))); flags := FDVars(NIL,FDVars(NIL,NIL));
+    travel := FDSetupVarArc(1,2,x,FDSetupVarArc(2,3,x,FDSetupVarArc(3,1,z,
+              FDSetupVarArc(1,3,z,FDSetupVarArc(3,2,z,FDSetupVarArc(2,1,z,NIL))))));
+    if fdSequenceSetupVars(s,starts,durations,path,flags,travel,z,deadline) then begin
+        print("undecided route "+fdDomainHigh(x.cell.domain)+"\n");
+        for fdBind(u,2) do print("two costly legs "+fdDomainHigh(x.cell.domain)+"\n");
+        for fdBind(u,3) do print("other route "+fdDomainHigh(x.cell.domain)+"\n");
+        print("route alternatives restored "+fdDomainHigh(x.cell.domain)+"\n");
+    end;
+
+    { The common filtered graph can contain a forced multi-leg
+      prefix even while the remaining route order is undecided. }
+    s := newFDStore(); x := fdInt(s,0,100); z := fdInt(s,0,0);
+    a := fdInt(s,0,100); b := fdInt(s,0,100);
+    c := fdInt(s,0,100); d := fdInt(s,0,100);
+    deadline := fdInt(s,100,100);
+    u := fdInt(s,1,5); v := fdInt(s,1,5); w := fdInt(s,1,5);
+    p := fdInt(s,1,5); q := fdInt(s,1,5);
+    starts := FDVars(a,FDVars(b,FDVars(c,FDVars(d,NIL))));
+    durations := FDVars(z,FDVars(z,FDVars(z,FDVars(z,NIL))));
+    path := FDVars(u,FDVars(v,FDVars(w,FDVars(p,FDVars(q,NIL)))));
+    flags := FDVars(NIL,FDVars(NIL,FDVars(NIL,FDVars(NIL,NIL))));
+    travel := FDSetupVarArc(1,2,x,FDSetupVarArc(2,3,x,
+              FDSetupVarArc(3,4,z,FDSetupVarArc(3,5,z,
+              FDSetupVarArc(4,5,z,FDSetupVarArc(4,1,z,
+              FDSetupVarArc(5,4,z,FDSetupVarArc(5,1,z,NIL))))))));
+    if fdSequenceSetupVars(s,starts,durations,path,flags,travel,z,deadline) then
+        print("forced prefix "+u.value()+" "+v.value()+" "+w.size()+" "+fdDomainHigh(x.cell.domain)+"\n");
+end;

@@ -2298,3 +2298,74 @@ interpreter and generated-C GC stress. The isolated 32, 64, 128 and
 256 activity benchmark is available with
 =LEDA_BENCH_CASE='partial sweep' python3 clp-fd-resource-bench.py
 ../platforms/linux/opt/lc=; it verifies a known witness at each scale.
+
+** Joint temporal projection of selected route segments
+
+The variable-setup sequence hook now performs a separate joint time
+pass after the original compressed arc-graph projection. Singleton
+rows in the matching/SCC-filtered graph are forced, even if the
+corresponding raw successor has not yet been bound. Bind their
+successors and source/target presence views consistently in raw-cell
+space and trail those cuts. Omission loops add no time constraints.
+Follow each forced path from its head, treating depot departure and
+return as different endpoints. A forced non-depot cycle is invalid.
+Do not connect two fragments across an undecided arc. A missing depot
+departure still disables the outgoing time inequality; a missing
+deadline still requires a representable endpoint on return.
+
+For a fixed raw candidate, maintain the earliest reachable time
+throughout all selected fragments: take the maximum of the previous
+ready time and the next start's minimum, then add nonnegative duration
+and setup minima using checked native-word arithmetic. Reject if a
+right endpoint cannot accommodate it. With sparse domains, round the
+intermediate start up to its first actual value at or above the ready
+time. All occurrences of the candidate cell, even across different
+legs or fragments, share the candidate value. Other cells are relaxed
+independently, so failure is conclusive but success is not a complete
+joint assignment. The initial hole-aware sweep also detects conflicts
+without fixing any cell. Small candidate domains are filtered exactly
+against this relaxation. Wide nonwrapping duration/setup-only cells
+still use a hole-aware monotone prefix search.
+
+For a wide mixed time cell, split its raw domain at selected affine
+view wrap boundaries and enforce nonnegative cost views first.
+Use the hull of each intermediate start domain for this projection:
+each earliest bound is the maximum of affine functions of the
+candidate raw value, and each right bound is affine or constant.
+The resulting feasible set on a nonwrapping piece is an interval.
+Track the coefficient of an attaining earliest bound; an unsatisfied
+inequality with positive coefficient requires a smaller candidate,
+with negative coefficient a larger one, and with zero coefficient
+is impossible throughout the piece. A checked positive overflow
+violates the upper bound MAX in the same way. These separating
+inequalities locate an interior witness even when neither extreme
+is feasible. Binary search both boundaries, then intersect with
+the original raw runs to restore all holes. Each probe costs a
+linear walk over selected arcs plus domain operations; the number
+of probes per affine piece is bounded by the native word width,
+not the time horizon. The joint projection does not add transitions
+to the existing per-arc graph event partition.
+
+All cuts use the ordinary trail and worklist; immutable graph seeds
+are not mutated. With several unfixed aliased cells the method is a
+relaxation, and the wide mixed-cell hull can retain support that
+depends on an intermediate domain hole. Alternative nonselected
+arcs are not tested as a joint path; the existing graph filter and
+search still handle those choices.
+
+=clp-fd-seqchain-test.led= covers repeated billion-range costs,
+sparse intermediate starts, coupled depot endpoints and durations,
+two-sided whole-word projection, wrap and overflow, distinct routes
+and trail rollback. The independent Python scalar oracle in
+=clp-fd-seqchain-check.py= compares the compressed mixed-cell hull
+and hole-aware projections on signed, sparse and aliased domains,
+and enumerates actual raw assignments to check that no true support
+is removed. Run it from =Test= with
+=python3 clp-fd-seqchain-check.py ../platforms/linux/opt/lc=.
+
+The isolated scale cases exercise an eight-job fixed route at
+horizons 1,000 and 1,000,000,000 and a 24-job route at the latter
+horizon. All setup and duration views share the same raw cell, so
+the common projected bound is horizon divided by (2*jobs+1).
+Run =LEDA_BENCH_CASE='sequence joint' python3 clp-fd-schedule-scale.py
+../platforms/linux/opt/lc= from =Test=.

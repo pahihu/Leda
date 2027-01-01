@@ -185,6 +185,25 @@ def sequence_interval(horizon, coupled=False):
                  [("x",3),("d",2),("u",2),("v",1),("dep",0),("deadline",horizon),("out",3),("back",5)])
 
 
+def sequence_chain(jobs, horizon):
+    n = jobs+1
+    starts = [f"a{i}" for i in range(2,n+1)]
+    successors = [f"u{i}" for i in range(1,n+1)]
+    names = ["x","z","deadline"]+starts+successors
+    init = [f"x := fdInt(s,0,{horizon});", "z := fdInt(s,0,0);",
+            f"deadline := fdInt(s,{horizon},{horizon});"]
+    init += [f"{a} := fdInt(s,0,{horizon});" for a in starts]
+    init += [f"{u} := fdInt(s,{j},{j});" for u,j in zip(successors,list(range(2,n+1))+[1])]
+    travel = linked((f"{i},{i+1 if i<n else 1},x" for i in range(1,n+1)),
+                    "FDSetupVarArc")
+    # x is used in each delay and duration: n+jobs = 2*jobs+1.
+    bound = horizon//(2*jobs+1)
+    post = (f"fdSequenceSetupVars(s,{fdvars(starts)},{fdvars(['x']*jobs)},"
+            f"{fdvars(successors)},{fdvars(['NIL']*jobs)},{travel},z,deadline)")
+    witness = [("x",bound)]+[(a,(2*i+1)*bound) for i,a in enumerate(starts)]
+    return model(names,init,[post,f"fdDomainHigh(x.cell.domain) = {bound}"],witness)
+
+
 cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
          ("routing 6 customers",routing(6)),("routing 8 customers",routing(8)),
          ("wide duration 2001",wide()),
@@ -201,7 +220,10 @@ cases = [("jobshop 6x4",jobshop(6,4)),("jobshop 8x4",jobshop(8,4)),
          ("sequence interval start 1k",sequence_interval(1000)),
          ("sequence interval coupled 1k",sequence_interval(1000,True)),
          ("sequence interval start 1b",sequence_interval(1000000000)),
-         ("sequence interval coupled 1b",sequence_interval(1000000000,True))]
+         ("sequence interval coupled 1b",sequence_interval(1000000000,True)),
+         ("sequence joint 8 1k",sequence_chain(8,1000)),
+         ("sequence joint 8 1b",sequence_chain(8,1000000000)),
+         ("sequence joint 24 1b",sequence_chain(24,1000000000))]
 for label, source in cases:
     if os.environ.get("LEDA_BENCH_CASE","") not in label:
         continue
