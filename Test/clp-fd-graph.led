@@ -596,7 +596,8 @@ begin
         d := fdDomainIntersect(p.item.cell.domain,fdDomainPack(fdSortValues(arcs.at(i))),p.item.offset);
         if ~defined(d) then return false;
         if ~fdDomainSame(d,p.item.cell.domain) then begin
-            p.item.cell.domain <- d; changed := true;
+            if fdSetDomain(p.item.cell,d) then begin end else return false;
+            changed := true;
         end;
         q := unique;
         while defined(q) & ~(q.item.cell == p.item.cell) do q := q.next;
@@ -606,10 +607,10 @@ begin
     { Preserve the prior candidate order for first-fail labeling. }
     q := unique; unique := NIL;
     while defined(q) do begin unique := FDVars(q.item,unique); q := q.next; end;
-    if ~fdCandidatePass(unique,
+    if fdCandidatePass(unique,
         function(fixed:FDCell,base:integer)->boolean;
         begin return fdCircuitProbe(vars,n,optional,arcs,domains,cache,fixed,base); end,
-        changed) then return false;
+        changed) then begin end else return false;
     if n >= 24 & (defined(cache.alternating) | defined(cache.directed)) then begin
         if ~same then state.snapshot <- FDCircuitSnapshot(arcs,domains,cache);
     end else if defined(saved) then state.snapshot <- NIL;
@@ -628,9 +629,8 @@ begin
     n := fdArity(vars);
     if n = 0 then return optional;
     state := FDCircuitState(NIL);
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdCircuitPassCached(vars,n,optional,state,changed); end,s.hooks);
-    return fdPropagate(s);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdCircuitPassCached(vars,n,optional,state,changed); end);
 end;
 
 { Successor lists are indexed 1..n. A singleton full circuit is [1].
@@ -753,7 +753,8 @@ begin
         d := fdDomainIntersect(frames.item.cell.domain,fdDomainPack(fdSortValues(allowed)),frames.item.offset);
         if ~defined(d) then return false;
         if ~fdDomainSame(d,frames.item.cell.domain) then begin
-            frames.item.cell.domain <- d; changed := true;
+            if fdSetDomain(frames.item.cell,d) then begin end else return false;
+            changed := true;
         end;
         suffix := previous; frames := frames.next;
     end;
@@ -784,9 +785,8 @@ begin
     if ~fdIndependent(vars) then
         return fdGlobal(s,vars,NIL,function(values:FDValue)->boolean;
             begin return fdDFAAccept(values,initial,finals,transitions); end);
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdDFAPass(vars,initial,finals,transitions,changed); end,s.hooks);
-    return fdPropagate(s);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdDFAPass(vars,initial,finals,transitions,changed); end);
 end;
 
 function fdAutomaton(s : FDStore, vars : FDVars, initial : integer, finals : FDValue,

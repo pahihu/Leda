@@ -78,7 +78,7 @@ with tempfile.NamedTemporaryFile(mode="w", suffix=".led", dir=".", delete=False)
     f.write("\n".join(source) + "\n")
     path = pathlib.Path(f.name)
 try:
-    output = subprocess.run(sys.argv[1:] + ["--clp", "-m", "100000", str(path)],
+    output = subprocess.run(sys.argv[1:] + ["--clp", "-s", "2000", "-m", "100000", str(path)],
                             text=True, capture_output=True, check=True).stdout
 finally:
     path.unlink()

@@ -203,7 +203,8 @@ begin
                                        rel,truth,p.item.cell,n); end);
         if ~defined(out) then return false;
         if ~cfunction Leda_object_equals(out,d)->boolean then begin
-            p.item.cell.domain <- out; changed := true;
+            if fdSetDomain(p.item.cell,out) then begin end else return false;
+            changed := true;
         end;
         p := p.next;
     end;
@@ -229,9 +230,8 @@ begin
         if ~defined(q) then vars := FDVars(FDInt(s,truth.cell,0),vars);
     end;
     if ~fdValidVars(s,vars) then return false;
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdLinPass(vars,left,right,lb,rb,rel,truth,changed); end,s.hooks);
-    return fdPropagate(s);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdLinPass(vars,left,right,lb,rb,rel,truth,changed); end);
 end;
 
 class FDExpr;

@@ -666,7 +666,8 @@ begin
     d := fdDomainRestrict(start.cell.domain,start.offset,low,high);
     if ~defined(d) then return false;
     if ~cfunction Leda_object_equals(d,start.cell.domain)->boolean then begin
-        start.cell.domain <- d; changed := true;
+        if fdSetDomain(start.cell,d) then begin end else return false;
+            changed := true;
     end;
     return true;
 end;
@@ -683,8 +684,7 @@ end;
 function fdScheduleCuts(cuts : FDScheduleCut, var changed : boolean)->boolean;
 begin
     while defined(cuts) do begin
-        if ~fdScheduleRestrictStart(cuts.start,cuts.range.earliest,cuts.range.latest,changed) then
-            return false;
+        if fdScheduleRestrictStart(cuts.start,cuts.range.earliest,cuts.range.latest,changed) then begin end else return false;
         cuts := cuts.next;
     end;
     return true;
@@ -822,7 +822,7 @@ var p : FDVars;
     profile : FDTimeProfile;
 begin
     cache := fdScheduleCache(tasks); commonChanged := false;
-    if ~fdScheduleCommon(cache,capacity,commonChanged) then return false;
+    if fdScheduleCommon(cache,capacity,commonChanged) then begin end else return false;
     if commonChanged then begin changed := true; cache := fdScheduleCache(tasks); end;
     p := vars;
     while defined(p) do begin
@@ -836,7 +836,8 @@ begin
                          (~large & fdCachedSchedulePossible(cache,capacity,p.item.cell,n)); end);
         if ~defined(out) then return false;
         if ~cfunction Leda_object_equals(out,d)->boolean then begin
-            p.item.cell.domain <- out; changed := true;
+            if fdSetDomain(p.item.cell,out) then begin end else return false;
+            changed := true;
             q := cache;
             while defined(q) do begin
                 if q.task.start.cell == p.item.cell then
@@ -865,9 +866,8 @@ begin
     end;
     if ~fdValidVars(s,vars) then return false;
     if ~defined(tasks) then return true;
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdSchedulePass(tasks,capacity,vars,changed); end,s.hooks);
-    return fdPropagate(s);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdSchedulePass(tasks,capacity,vars,changed); end);
 end;
 
 function fdDisjunctive(s : FDStore, starts : FDVars, durations : FDValue)->boolean;
@@ -1307,7 +1307,7 @@ var cache,q : FDResourceCache;
     commonChanged,large : boolean;
 begin
     cache := fdResourceCache(tasks,capacity); commonChanged := false;
-    if ~fdResourceCommon(cache,capacity,commonChanged) then return false;
+    if fdResourceCommon(cache,capacity,commonChanged) then begin end else return false;
     if commonChanged then begin changed := true; cache := fdResourceCache(tasks,capacity); end;
     while defined(vars) do begin
         d := vars.item.cell.domain; large := fdDomainSize(d) > 64;
@@ -1322,7 +1322,8 @@ begin
                          (~large & fdCachedResourcePossible(cache,capacity,vars.item.cell,n)); end);
         if ~defined(out) then return false;
         if ~cfunction Leda_object_equals(out,d)->boolean then begin
-            vars.item.cell.domain <- out; changed := true;
+            if fdSetDomain(vars.item.cell,out) then begin end else return false;
+            changed := true;
             q := cache;
             while defined(q) do begin
                 if fdResourceAffected(q.task,capacity,vars.item.cell) then
@@ -1350,9 +1351,8 @@ begin
         end;
         p := p.next;
     end;
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdResourcePass(tasks,capacity,vars,changed); end,s.hooks);
-    return fdPropagate(s);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdResourcePass(tasks,capacity,vars,changed); end);
 end;
 
 function fdResourceTasks(tasks : FDVarTask)->FDResourceTask;

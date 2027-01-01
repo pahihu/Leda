@@ -57,6 +57,24 @@ begin
     return true;
 end;
 
+{ Install a global propagator and subscribe all of its base cells.
+  The registered view list must include every domain read by run.
+  Posting, subscriptions and initial queue entries are reversible. }
+function fdPostHook(s : FDStore, vars : FDVars,
+                    run : function(byRef boolean)->boolean)->boolean;
+var job : FDHook;
+begin
+    if ~fdValidVars(s,vars) | ~defined(run) then return false;
+    if s.queue.active then return false;
+    job := FDHook(run,s.hooks,false,NIL);
+    s.hooks <- job;
+    while defined(vars) do begin
+        if fdSubscribe(s,vars.item.cell,job) then begin end else return false;
+        vars := vars.next;
+    end;
+    return fdEnqueue(s.queue,job) & fdDrain(s);
+end;
+
 { A candidate binding records the base value, not the shifted view.
   Repeated occurrences of a cell must agree, even with different offsets. }
 class FDChoice;
@@ -129,7 +147,7 @@ begin
             begin return fdSupport(vars,FDChoice(p.item.cell,n,NIL),NIL,prefix,accept); end);
         if ~defined(d) then return false;
         if ~fdDomainSame(d,p.item.cell.domain) then begin
-            p.item.cell.domain <- d;
+            if fdSetDomain(p.item.cell,d) then begin end else return false;
             changed := true;
         end;
         p := p.next;
@@ -141,9 +159,8 @@ function fdGlobal(s : FDStore, vars : FDVars,
                   prefix, accept : function(FDValue)->boolean)->boolean;
 begin
     if ~fdValidVars(s,vars) | ~defined(accept) then return false;
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdGlobalPass(vars,prefix,accept,changed); end,s.hooks);
-    return fdPropagate(s);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdGlobalPass(vars,prefix,accept,changed); end);
 end;
 
 function fdDistinctPrefix(p : FDValue)->boolean;
@@ -236,7 +253,7 @@ begin
             begin return fdMatchSupport(vars,p.item,n); end);
         if ~defined(d) then return false;
         if ~fdDomainSame(d,p.item.cell.domain) then begin
-            p.item.cell.domain <- d;
+            if fdSetDomain(p.item.cell,d) then begin end else return false;
             changed := true;
         end;
         p := p.next;
@@ -259,9 +276,8 @@ begin
         end;
         p := p.next;
     end;
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdMatchPass(vars,changed); end,s.hooks);
-    return fdPropagate(s);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdMatchPass(vars,changed); end);
 end;
 
 { Exact native-word arithmetic, including wraparound as elsewhere in FD.
@@ -350,7 +366,8 @@ begin
         d := fdDomainPack(allowed);
         if ~defined(d) then return false;
         if ~fdDomainSame(d,p.item.cell.domain) then begin
-            p.item.cell.domain <- d; changed := true;
+            if fdSetDomain(p.item.cell,d) then begin end else return false;
+            changed := true;
         end;
         p := p.next;
     end;
@@ -367,9 +384,8 @@ begin
         if fdTupleSize(r.row) <> n then return false;
         r := r.next;
     end;
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
-        begin return fdTablePass(vars,rows,changed); end,s.hooks);
-    return fdPropagate(s);
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
+        begin return fdTablePass(vars,rows,changed); end);
 end;
 
 { 1-based selection from a constant list, implemented as a table. }
@@ -423,22 +439,20 @@ begin
     while defined(values) do begin
         p := fdInsert(p,values.number); values := values.next;
     end;
-    return FDInt(s,FDCell(fdDomainPack(p)),0);
+    return FDInt(s,FDCell(fdDomainPack(p),NIL,NIL,s.queue),0);
 end;
 
 function fdBind(x : FDInt, value : integer)->boolean;
 begin
     if ~x.contains(value) then return false;
-    return x.selectFrom(FDValue(value-x.offset,NIL));
+    return fdSetDomain(x.cell,fdDomainRange(value-x.offset,value-x.offset)) & fdDrain(x.store);
 end;
 
 function fdRestrict(x : FDInt, low,high : integer)->boolean;
 var d : FDDomain;
 begin
     d := fdDomainRestrict(x.cell.domain,x.offset,low,high);
-    if ~defined(d) then return false;
-    if ~cfunction Leda_object_equals(d,x.cell.domain)->boolean then x.cell.domain <- d;
-    return fdPropagate(x.store);
+    return fdSetDomain(x.cell,d) & fdDrain(x.store);
 end;
 
 function fdCompareVars(s : FDStore, a,b : FDInt, rel : integer)->boolean;
@@ -521,7 +535,8 @@ begin
             begin return possible(vars.item.cell,n); end);
         if ~defined(d) then return false;
         if ~cfunction Leda_object_equals(d,vars.item.cell.domain)->boolean then begin
-            vars.item.cell.domain <- d; changed := true;
+            if fdSetDomain(vars.item.cell,d) then begin end else return false;
+            changed := true;
         end;
         vars := vars.next;
     end;
@@ -635,7 +650,7 @@ begin
         d := fdDomainIntersect(vars.item.cell.domain,allowed,vars.item.offset);
         if ~defined(d) then return false;
         if ~cfunction Leda_object_equals(d,vars.item.cell.domain)->boolean then
-            vars.item.cell.domain <- d;
+            if fdSetDomain(vars.item.cell,d) then begin end else return false;
         vars := vars.next;
     end;
     return true;
@@ -656,14 +671,13 @@ begin
     end;
     if defined(k) | defined(c) | remaining <> 0 then return false;
     if n = 0 then return true;
-    if ~fdRestrictKeys(vars,keys) then return false;
+    if fdRestrictKeys(vars,keys) then begin end else return false;
     if fdIndependent(vars) then begin
-        s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        return fdPostHook(s,vars,function(var changed:boolean)->boolean;
             begin return fdCandidatePass(vars,
                 function(fixed:FDCell,base:integer)->boolean;
                 begin return fdCardinalityFlow(vars,slots,n,fixed,base); end,
-                changed); end,s.hooks);
-        return fdPropagate(s);
+                changed); end);
     end;
     { Repeated affine cells require exact tuple support. }
     return fdGlobal(s,vars,

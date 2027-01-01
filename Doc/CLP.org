@@ -257,9 +257,10 @@ end;
   industrial optimization solver.
 
 All these posts are persistent and participate with the original binary
-edges in the same monotone fixed-point loop. The store's new =hooks= list
-contains trailed closures; =newFDStore()= initializes it. Code using the
-raw FDStore constructor must now pass both list fields (NIL,NIL).
+edges in the same monotone fixed point. The store's =hooks= list contains
+trailed registrations; =newFDStore()= initializes the store and propagation
+queue. Use the factory instead of constructing FDStore/FDCell/FDHook
+records directly; their internal fields are not a stable API.
 The matching and table propagators remove values without support. Other
 global constraints use a reusable exact support search, checking aliases
 and affine offsets consistently. The advanced =fdGlobal(s,vars,prefix,accept)=
@@ -1754,10 +1755,64 @@ Exact support search and matching stream candidate values using a
 private cursor. Some flexible resource and cardinality checks still use
 =fdDomainValues= as an explicit-list adapter; arbitrary user predicates can require
 O(number of values) work. =asString= intentionally retains its full
-enumerated output. This change is not a general interval-consistency
-solver or an incremental propagation queue. Very wide domains should
+enumerated output. This representation is not a general interval-consistency solver. Very wide domains should
 be restricted by bounds/table constraints before expensive exact
 candidate checks. The new =clp-fd-compressed.led= regression uses
 two-billion-value runs and the full signed word, checks modular split
 and merge, equality, holes, rollback identity, search order, wide table
 projection and monotone prefix pruning on both backends.
+
+* Incremental propagation queue
+
+Binary equality/disequality edges and every built-in global propagator
+now register a job against the unique base FDCells they read. This
+includes repeated affine views, reification variables, capacity, presence,
+duration, demand, end times, successor and variable-setup/depot fields.
+Every effective domain narrowing wakes only subscribers to that cell.
+A new job always runs once, even when it has no variables. A queued job
+is coalesced with further notifications until its next execution; clearing
+its pending mark before dispatch permits self-rescheduling to a fixed point.
+Ordinary posting, exclusion, selection, restriction and branch-and-bound
+use the incremental drain rather than scanning the entire model.
+Equality-path and disequality-cycle validation at posting still scans
+the binary edge list.
+
+The queue uses reversible seed events outside propagation. Subscriptions,
+cell domains, the last notified domain identity, pending seed pointers
+and constraint-cache snapshots are trailed. While draining, FIFO links
+and queued marks are private scratch, not trailed: retaining every queue
+operation in the trail would increase live heap usage substantially over
+deep search. All normal and failed drains clear their scratch state.
+If a drain is undone, its original seed list is restored. Binary jobs
+store a traced edge payload instead of a capturing closure frame.
+A successful propagation that changes its own subscribed cell schedules
+itself again; no-op domain assignments preserve identity.
+
+The low-level =fdSetDomain(cell,d)= operation publishes a trailed domain
+change and schedules notifications; =fdDrain(s)= settles pending jobs.
+Deliberate raw assignments to =FDCell.domain= must be followed by the
+public =fdPropagate(s)= entry, which synchronizes the identities of all
+watched cells before draining. An unchecked raw domain expansion does not
+restore values pruned from other cells: use ordinary backtracking for that.
+The =fdPostHook(s,vars,run)= internal extension point requires the complete
+list of domain dependencies and a deterministic, monotone callback.
+Callbacks may narrow with fdSetDomain, but must not post constraints,
+perform search, invoke another drain or mutate other solver state. The
+existing fdGlobal prefix/accept predicates remain pure tuple predicates.
+
+All built-in updates are routed through fdSetDomain. In particular,
+state-changing scheduling cuts, circuit candidate filters and closed
+cardinality pre-restrictions are tested in committed positive conditionals,
+not CLP negation, which would undo their effects. Closed cardinality count
+and key cuts are accumulated before the new job is posted rather than
+draining once per count variable.
+
+=clp-fd-queue.led= observes deterministic job counts: duplicate alias
+subscriptions, local and coalesced raw wakes, no-op singleton binds,
+self-wake, temporary posting rollback, failure cleanup, reversible seed
+retry and one execution out of 64 disjoint jobs. It is also run under
+forced GC on both backends. The base FD/global regression static arena is
+now 2000 words (the added classes exceed the historical 800-word default);
+the higher-order revised four-queens example increases its heap from
+20000 to 25000 words for the retained subscription and trail state.
+The existing 10000-word FD GC regressions retain their heap limit.

@@ -292,8 +292,45 @@ begin
     return FDValue(p.number,rest);
 end;
 
+{ A hook is one job, even when multiple affine views subscribe it
+  to the same base cell. Only subscriptions and pending seeds are
+  trailed. The active FIFO is private scratch that is cleared on all
+  exits; trailing every pop and push would retain too much garbage
+  over deep labeling branches. }
+class FDHook;
+var run : function(byRef boolean)->boolean;
+    next : FDHook; { posted global hooks; edge jobs are not in this list }
+    queued : boolean; { scratch: true only in an active drain }
+    payload : object; { FDEdge for binary jobs, NIL for global hooks }
+end;
+
+class FDWorkLink;
+var job : FDHook;
+    next : FDWorkLink;
+end;
+
+class FDWatch;
+var job : FDHook;
+    next : FDWatch;
+end;
+
+class FDSeed;
+var watchers : FDWatch;
+    next : FDSeed;
+end;
+
+class FDQueue;
+var seeds : FDSeed; { reversible events before the next drain }
+    head : FDWorkLink;
+    tail : FDWorkLink;
+    active : boolean;
+end;
+
 class FDCell;
 var domain : FDDomain;
+    observed : FDDomain; { last notified domain, only for subscribed cells }
+    watchers : FDWatch;
+    queue : FDQueue;
 end;
 
 class FDEdge;
@@ -304,27 +341,197 @@ var left : FDCell;
     next : FDEdge;
 end;
 
-class FDHook;
-var run : function(byRef boolean)->boolean;
-    next : FDHook;
-end;
-
-class FDStore;
-var edges : FDEdge;
-    hooks : FDHook;
-end;
-
-function newFDStore()->FDStore;
-begin return FDStore(NIL,NIL); end;
-
-{ Detect contradictions implied by equality paths without enumerating
-  domains. The returned shift is target base value minus source base
-  value. Equality cycles are checked before adding a new edge. }
 class FDVisit;
 var cell : FDCell;
     next : FDVisit;
 end;
 
+class FDStore;
+var edges : FDEdge;
+    hooks : FDHook;
+    queue : FDQueue;
+    watched : FDVisit;
+end;
+
+function newFDStore()->FDStore;
+begin return FDStore(NIL,NIL,FDQueue(NIL,NIL,NIL,false),NIL); end;
+
+{ Active FIFO links and marks are ordinary private mutations. }
+function fdQueuePush(q : FDQueue, job : FDHook)->boolean;
+var link : FDWorkLink;
+begin
+    if job.queued then return true;
+    link := FDWorkLink(job,NIL);
+    if defined(q.tail) then q.tail.next := link else q.head := link;
+    q.tail := link;
+    job.queued := true;
+    return true;
+end;
+
+function fdScheduleWatches(q : FDQueue, p : FDWatch)->boolean;
+begin
+    if ~defined(p) then return true;
+    if ~q.active then begin
+        q.seeds <- FDSeed(p,q.seeds);
+        return true;
+    end;
+    while defined(p) do begin
+        if fdQueuePush(q,p.job) then begin end else return false;
+        p := p.next;
+    end;
+    return true;
+end;
+
+function fdEnqueue(q : FDQueue, job : FDHook)->boolean;
+begin return fdScheduleWatches(q,FDWatch(job,NIL)); end;
+
+{ Identity is enough because FDCell domains are immutable. Never
+  schedule a job for an unchanged domain. The observed pointer is
+  reversible too, so no event is lost when a sibling restores a cell. }
+function fdNotify(cell : FDCell)->boolean;
+begin
+    if ~defined(cell.domain) then return false;
+    if ~defined(cell.watchers) then return true;
+    if cfunction Leda_object_equals(cell.domain,cell.observed)->boolean then return true;
+    cell.observed <- cell.domain;
+    return fdScheduleWatches(cell.queue,cell.watchers);
+end;
+
+{ Every built-in narrowing operation uses this entry, including
+  changes made by a propagator while the queue is being drained. }
+function fdSetDomain(cell : FDCell, d : FDDomain)->boolean;
+begin
+    if ~defined(d) then return false;
+    if ~fdDomainSame(cell.domain,d) then cell.domain <- d;
+    return fdNotify(cell);
+end;
+
+{ One binary equality/disequality propagator. It uses the same
+  subscription queue as the global constraints. }
+function fdEdgePass(edge : FDEdge, var changed : boolean)->boolean;
+var a,b : FDDomain;
+begin
+    a := edge.left.domain; b := edge.right.domain;
+    if ~defined(a) | ~defined(b) then return false;
+    if edge.equal then begin
+        a := fdDomainIntersect(a,b,edge.shift);
+        b := fdDomainIntersect(b,a,-edge.shift);
+    end else begin
+        if fdDomainSingleton(a) then b := fdDomainRemove(b,a.low+edge.shift);
+        if ~defined(b) then return false;
+        if fdDomainSingleton(b) then a := fdDomainRemove(a,b.low-edge.shift);
+    end;
+    if ~defined(a) | ~defined(b) then return false;
+    if ~cfunction Leda_object_equals(a,edge.left.domain)->boolean then begin
+        if fdSetDomain(edge.left,a) then begin end else return false;
+        changed := true;
+    end;
+    if ~cfunction Leda_object_equals(b,edge.right.domain)->boolean then begin
+        if fdSetDomain(edge.right,b) then begin end else return false;
+        changed := true;
+    end;
+    return true;
+end;
+
+{ Avoid a capturing closure/frame for every binary edge.
+  The payload is a normal traced object, checked before dispatch. }
+function fdRunHook(job : FDHook, var changed : boolean)->boolean;
+var edge : FDEdge;
+begin
+    if defined(job.run) then return job.run(changed);
+    edge := typeTest[FDEdge](job.payload,FDEdge);
+    if ~defined(edge) then return false;
+    return fdEdgePass(edge,changed);
+end;
+
+function fdSubscribe(s : FDStore, cell : FDCell, job : FDHook)->boolean;
+var p : FDWatch;
+begin
+    if ~(cell.queue == s.queue) | ~defined(cell.domain) then return false;
+    { Recognize an outstanding raw update on a cell already watched. }
+    if fdNotify(cell) then begin end else return false;
+    p := cell.watchers;
+    while defined(p) do begin
+        if p.job == job then return true;
+        p := p.next;
+    end;
+    if ~defined(cell.watchers) then begin
+        s.watched <- FDVisit(cell,s.watched);
+        cell.observed <- cell.domain;
+    end;
+    cell.watchers <- FDWatch(job,cell.watchers);
+    return true;
+end;
+
+{ Reset ordinary scratch even when a job fails after waking other
+  jobs. No scratch state is allowed to survive a drain. The consumed
+  seed pointer is trailed, so a failed/retried drain sees its original
+  seeds. New domain writes and subscriptions are likewise reversible. }
+function fdQueueClear(q : FDQueue)->boolean;
+var link : FDWorkLink;
+begin
+    link := q.head;
+    while defined(link) do begin
+        link.job.queued := false;
+        link := link.next;
+    end;
+    q.head := NIL; q.tail := NIL; q.active := false;
+    return true;
+end;
+
+function fdDrain(s : FDStore)->boolean;
+var q : FDQueue;
+    link : FDWorkLink;
+    job : FDHook;
+    seed,ordered : FDSeed;
+    changed : boolean;
+begin
+    q := s.queue;
+    { Posted propagators are deterministic and must not invoke a new
+      search or post constraints while the active FIFO is running. }
+    if q.active then return false;
+    if ~defined(q.seeds) then return true;
+    seed := q.seeds; q.seeds <- NIL;
+    while defined(seed) do begin
+        ordered := FDSeed(seed.watchers,ordered); seed := seed.next;
+    end;
+    q.active := true;
+    while defined(ordered) do begin
+        if fdScheduleWatches(q,ordered.watchers) then begin end
+        else begin if fdQueueClear(q) then begin end; return false; end;
+        ordered := ordered.next;
+    end;
+    while defined(q.head) do begin
+        link := q.head; job := link.job;
+        q.head := link.next;
+        if ~defined(q.head) then q.tail := NIL;
+        job.queued := false;
+        changed := false;
+        if fdRunHook(job,changed) then begin end
+        else begin if fdQueueClear(q) then begin end; return false; end;
+    end;
+    q.active := false;
+    return true;
+end;
+
+{ The public synchronization entry supports deliberate raw domain
+  assignments followed by fdPropagate. Only watched cells are scanned;
+  ordinary posting, labeling and restrictions use fdDrain instead. }
+function fdPropagate(s : FDStore)->boolean;
+var p : FDVisit;
+begin
+    if s.queue.active then return false;
+    p := s.watched;
+    while defined(p) do begin
+        if fdNotify(p.cell) then begin end else return false;
+        p := p.next;
+    end;
+    return fdDrain(s);
+end;
+
+{ Detect contradictions implied by equality paths without enumerating
+  domains. The returned shift is target base value minus source base
+  value. Equality cycles are checked before adding a new edge. }
 class FDShift;
 var amount : integer;
 end;
@@ -377,53 +584,18 @@ begin
     return true;
 end;
 
-{ A monotone fixed-point solver for binary equality and disequality.
-  For equality, remove values without support in the opposite domain.
-  For disequality, remove the forbidden value if either domain is a
-  singleton. Each effective change removes at least one value. }
-function fdPropagate(store : FDStore)->boolean;
+function fdPostEdge(s : FDStore, left,right : FDCell, shift : integer,
+                    equal : boolean)->boolean;
 var edge : FDEdge;
-    hook : FDHook;
-    a : FDDomain;
-    b : FDDomain;
-    changed : boolean;
+    job : FDHook;
 begin
-    changed := true;
-    while changed do begin
-        changed := false;
-        edge := store.edges;
-        while defined(edge) do begin
-            a := edge.left.domain;
-            b := edge.right.domain;
-            if ~defined(a) | ~defined(b) then return false;
-            if edge.equal then begin
-                a := fdDomainIntersect(a, b, edge.shift);
-                b := fdDomainIntersect(b, a, -edge.shift);
-            end else begin
-                if fdDomainSingleton(a) then
-                    b := fdDomainRemove(b, a.low + edge.shift);
-                if ~defined(b) then return false;
-                if fdDomainSingleton(b) then
-                    a := fdDomainRemove(a, b.low - edge.shift);
-            end;
-            if ~defined(a) | ~defined(b) then return false;
-            if ~cfunction Leda_object_equals(a, edge.left.domain)->boolean then begin
-                edge.left.domain <- a;
-                changed := true;
-            end;
-            if ~cfunction Leda_object_equals(b, edge.right.domain)->boolean then begin
-                edge.right.domain <- b;
-                changed := true;
-            end;
-            edge := edge.next;
-        end;
-        hook := store.hooks;
-        while defined(hook) do begin
-            if hook.run(changed) then begin end else return false;
-            hook := hook.next;
-        end;
-    end;
-    return true;
+    if s.queue.active then return false;
+    edge := FDEdge(left,right,shift,equal,s.edges);
+    s.edges <- edge;
+    if equal then if ~fdCheckDisequalities(s) then return false;
+    job := FDHook(NIL,NIL,false,edge);
+    return fdSubscribe(s,left,job) & fdSubscribe(s,right,job) &
+           fdEnqueue(s.queue,job) & fdDrain(s);
 end;
 
 class FDInt;
@@ -450,10 +622,7 @@ var store : FDStore;
             if equal then return path.amount = shift;
             return path.amount <> shift;
         end;
-        store.edges <- FDEdge(cell, other.cell, shift, equal, store.edges);
-        if equal then
-            return fdCheckDisequalities(store) & fdPropagate(store);
-        return fdPropagate(store);
+        return fdPostEdge(store,cell,other.cell,shift,equal);
     end;
 
     function equals(other : FDInt)->boolean;
@@ -464,20 +633,19 @@ var store : FDStore;
 
     function exclude(n : integer)->boolean;
     begin
-        cell.domain <- fdDomainRemove(cell.domain, n - offset);
-        return defined(cell.domain) & fdPropagate(store);
+        return fdSetDomain(cell,fdDomainRemove(cell.domain,n-offset)) & fdDrain(store);
     end;
 
     function selectFrom(p : FDValue)->boolean;
     begin
         if ~defined(p) then return false;
-        return (cell.domain <- fdDomainRange(p.number,p.number)) & fdPropagate(store)
+        return fdSetDomain(cell,fdDomainRange(p.number,p.number)) & fdDrain(store)
             | selectFrom(p.next);
     end;
 
     function selectRun(n,last,step : integer)->boolean;
     begin
-        return (cell.domain <- fdDomainRange(n,n)) & fdPropagate(store)
+        return fdSetDomain(cell,fdDomainRange(n,n)) & fdDrain(store)
             | (n <> last & selectRun(n+step,last,step));
     end;
 
@@ -526,4 +694,4 @@ var store : FDStore;
 end;
 
 function fdInt(store : FDStore, low, high : integer)->FDInt;
-begin return FDInt(store,FDCell(fdDomainRange(low,high)),0); end;
+begin return FDInt(store,FDCell(fdDomainRange(low,high),NIL,NIL,store.queue),0); end;

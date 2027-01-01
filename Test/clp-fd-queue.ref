@@ -1,0 +1,19 @@
+parse ok, starting execution
+initial 1 1 1
+alias subscription deduplicated
+local wake 2 1 2
+unchanged 2 1 2
+raw coalesced 3 2 3
+singleton no-op 4 2 4
+temporary subscription
+posting rollback
+speculative drain
+pending restored
+retry drain 4 6
+failed wake cleaned
+sibling notification 1 2
+edge rollback
+self wake 2 2
+disjoint jobs 1 of 64
+
+execution ended normally

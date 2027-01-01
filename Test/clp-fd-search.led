@@ -22,8 +22,8 @@ begin
     end;
     if ~defined(d) then return false;
     if ~cfunction Leda_object_equals(d,objective.cell.domain)->boolean then begin
-        objective.cell.domain <- d;
-        return fdPropagate(objective.store);
+        if fdSetDomain(objective.cell,d) then begin end else return false;
+        return fdDrain(objective.store);
     end;
     return true;
 end;

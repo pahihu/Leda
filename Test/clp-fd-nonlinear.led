@@ -197,7 +197,7 @@ var store : FDStore;
         end;
         if ~fdValidVars(store,vars) then return false;
         lhs := self;
-        store.hooks <- FDHook(function(var changed:boolean)->boolean;
+        return fdPostHook(store,vars,function(var changed:boolean)->boolean;
         begin return fdNLPass(vars,
             function(bindings:FDChoice)->boolean;
             var a,b : FDInterval;
@@ -219,8 +219,7 @@ var store : FDStore;
                 t := fdLinLookup(vars,values,truth.cell)+truth.offset;
                 return (t = 1 & fdCompare(a,b,rel)) |
                        (t = 0 & fdCompare(a,b,fdOpposite(rel)));
-            end,changed); end,store.hooks);
-        return fdPropagate(store);
+            end,changed); end);
     end;
     function post(other : FDNonlinear, rel : integer)->boolean;
     begin return constrain(other,rel,NIL); end;

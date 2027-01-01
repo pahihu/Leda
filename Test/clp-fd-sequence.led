@@ -133,12 +133,11 @@ begin
     if n = 0 | n-1 <> fdArity(starts) | n-1 <> fdTupleSize(durations) then return false;
     if ~fdSetupValid(setups,n) then return false;
     if n = 1 then begin
-        s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        return fdPostHook(s,successors,function(var changed:boolean)->boolean;
             begin return fdCandidatePass(successors,
                 function(fixed:FDCell,base:integer)->boolean;
                 begin return fdActualContains(successors.item,fixed,base,1); end,
-                changed); end,s.hooks);
-        return fdPropagate(s);
+                changed); end);
     end;
     jobs := newArray[FDSetupJob](1,n);
     for i := 2 to n do begin
@@ -151,12 +150,11 @@ begin
     while defined(p) do begin
         vars := fdScheduleAddVar(s,vars,p.item); p := p.next;
     end;
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
         begin return fdCandidatePass(vars,
             function(fixed:FDCell,base:integer)->boolean;
             begin return fdSequencePossible(jobs,successors,setups,n,fixed,base); end,
-            changed); end,s.hooks);
-    return fdPropagate(s);
+            changed); end);
 end;
 
 { Optional jobs: successor i=i means job i is absent, and a
@@ -271,12 +269,11 @@ begin
     while defined(p) do begin
         vars := fdScheduleAddVar(s,vars,p.item); p := p.next;
     end;
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
         begin return fdCandidatePass(vars,
             function(fixed:FDCell,base:integer)->boolean;
             begin return fdOptionalSequencePossible(jobs,presence,successors,setups,n,fixed,base); end,
-            changed); end,s.hooks);
-    return fdPropagate(s);
+            changed); end);
 end;
 
 { Flexible sequence model. Unlike FDSetupArc, a variable delay can
@@ -729,7 +726,8 @@ begin
                     begin return defined(graph(vars.item.cell,value,common,dirty)); end);
             if ~defined(out) then return false;
             if ~cfunction Leda_object_equals(out,d)->boolean then begin
-                vars.item.cell.domain <- out; changed := true;
+                if fdSetDomain(vars.item.cell,out) then begin end else return false;
+            changed := true;
             end;
         end;
         vars := vars.next;
@@ -791,7 +789,7 @@ begin
         vars := fdScheduleAddVar(s,vars,arc.delay); arc := arc.next;
     end;
     state := FDSequenceState(NIL);
-    s.hooks <- FDHook(function(var changed:boolean)->boolean;
+    return fdPostHook(s,vars,function(var changed:boolean)->boolean;
         begin return fdSequenceVarsPass(vars,state,
             function(fixed:FDCell,base:integer,seed:FDSequenceGraph,dirty:FDVisit)->FDSequenceGraph;
             begin return fdSequenceVarsGraph(st,du,pr,successors,setups,index,departure,deadline,n,
@@ -799,8 +797,7 @@ begin
             function(cell:FDCell,low,high:integer)->boolean;
             begin return fdSequenceMonotone(st,du,pr,successors,setups,departure,deadline,n,
                                             cell,low,high); end,
-            changed); end,s.hooks);
-    return fdPropagate(s);
+            changed); end);
 end;
 
 { Cost of a successor path/circuit: one row of nonnegative arc costs

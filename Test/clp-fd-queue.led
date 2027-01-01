@@ -1,0 +1,105 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+
+{ Counters deliberately use ordinary, non-trailed assignments so the
+  tests can observe work that ran inside a rolled-back search branch. }
+var s,t : FDStore;
+    a,b,c,d : FDInt;
+    jobs : array[FDInt];
+    i,runs,other,commonRuns,failures : integer;
+    saved : FDHook;
+    old : FDDomain;
+    ok : boolean;
+
+function idle(s : FDStore)->boolean;
+var p : FDHook;
+begin
+    if defined(s.queue.seeds) | defined(s.queue.head) | defined(s.queue.tail) |
+       s.queue.active then return false;
+    p := s.hooks;
+    while defined(p) do begin
+        if p.queued then return false;
+        p := p.next;
+    end;
+    return true;
+end;
+
+begin
+    s := newFDStore(); a := fdInt(s,1,4); b := fdInt(s,1,4);
+    c := fdInt(s,1,4); d := fdInt(s,1,4);
+    runs := 0; other := 0; commonRuns := 0;
+    if fdPostHook(s,FDVars(a,FDVars(a+1,FDVars(a,NIL))),
+        function(var changed:boolean)->boolean;
+        begin runs := runs+1; return true; end) &
+       fdPostHook(s,FDVars(b,NIL),
+        function(var changed:boolean)->boolean;
+        begin other := other+1; return true; end) &
+       fdPostHook(s,FDVars(a,FDVars(b,NIL)),
+        function(var changed:boolean)->boolean;
+        begin commonRuns := commonRuns+1; return true; end) then begin
+        print("initial "+runs+" "+other+" "+commonRuns+"\n");
+        if ~defined(a.cell.watchers.next.next) & idle(s) then print("alias subscription deduplicated\n");
+        if fdRestrict(a,2,4) then print("local wake "+runs+" "+other+" "+commonRuns+"\n");
+        if fdRestrict(a,2,4) & fdPropagate(s) then print("unchanged "+runs+" "+other+" "+commonRuns+"\n");
+        if (a.cell.domain <- fdDomainRange(3,4)) & (b.cell.domain <- fdDomainRange(2,3)) &
+           fdPropagate(s) then print("raw coalesced "+runs+" "+other+" "+commonRuns+"\n");
+        if fdBind(a,3) & fdBind(a,3) then print("singleton no-op "+runs+" "+other+" "+commonRuns+"\n");
+        saved := s.hooks;
+        for fdPostHook(s,FDVars(c,NIL),function(var changed:boolean)->boolean;
+            begin return true; end) do begin
+            if defined(c.cell.watchers) & idle(s) then print("temporary subscription\n");
+        end;
+        if ~defined(c.cell.watchers) & (s.hooks == saved) & idle(s) then print("posting rollback\n");
+        { A committed seed must survive a speculative drain's rollback. }
+        if fdSetDomain(b.cell,fdDomainRange(2,2)) then begin
+            for fdDrain(s) do if idle(s) then print("speculative drain\n");
+            if defined(s.queue.seeds) & ~s.queue.active then print("pending restored\n");
+            if fdDrain(s) & idle(s) then print("retry drain "+other+" "+commonRuns+"\n");
+        end;
+    end;
+
+    s := newFDStore(); a := fdInt(s,1,3); b := fdInt(s,1,3);
+    c := fdInt(s,1,3); failures := 0; runs := 0;
+    if fdPostHook(s,FDVars(b,NIL),function(var changed:boolean)->boolean;
+            begin runs := runs+1; return true; end) &
+       fdPostHook(s,FDVars(a,FDVars(b,NIL)),function(var changed:boolean)->boolean;
+            begin
+                if a.singleton() & a.value() = 1 then begin
+                    failures := failures+1;
+                    if fdSetDomain(b.cell,fdDomainRange(1,1)) then begin end;
+                    return false;
+                end;
+                return true;
+            end) then begin
+        old := b.cell.domain;
+        if ~fdBind(a,1) then
+            if idle(s) & cfunction Leda_object_equals(old,b.cell.domain)->boolean &
+               a.size() = 3 then print("failed wake cleaned\n");
+        if fdBind(b,2) & idle(s) then print("sibling notification "+failures+" "+runs+"\n");
+    end;
+    { Failed posting must not retain an edge, subscription, or seed. }
+    s := newFDStore(); a := fdInt(s,1,1); b := fdInt(s,2,2);
+    if ~ (a=b) then
+        if ~defined(s.edges) & ~defined(a.cell.watchers) &
+           ~defined(b.cell.watchers) & ~defined(s.watched) & idle(s) then print("edge rollback\n");
+    { A successful propagator can wake itself; the second pass must
+      observe the new singleton before the queue reaches quiescence. }
+    s := newFDStore(); a := fdInt(s,1,3); runs := 0;
+    if fdPostHook(s,FDVars(a,NIL),function(var changed:boolean)->boolean;
+        begin
+            runs := runs+1;
+            return fdSetDomain(a.cell,fdDomainRange(2,2));
+        end) & idle(s) then print("self wake "+runs+" "+a.value()+"\n");
+
+    { One change in 64 independent constraints executes only one job.
+      This checks work counts, not noisy wall-clock timing. }
+    s := newFDStore(); jobs := newArray[FDInt](1,64); runs := 0; ok := true;
+    for i := 1 to 64 do begin
+        jobs.atPut(i,fdInt(s,1,100));
+        if fdPostHook(s,FDVars(jobs.at(i),NIL),function(var changed:boolean)->boolean;
+            begin runs := runs+1; return true; end) then begin end else ok := false;
+    end;
+    runs := 0;
+    if ok & fdRestrict(jobs.at(32),2,99) & idle(s) then print("disjoint jobs "+runs+" of 64\n");
+end;

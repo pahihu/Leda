@@ -114,13 +114,13 @@ begin
         k := k.next; l := l.next; h := h.next;
     end;
     if defined(k) | defined(l) | defined(h) then return false;
+    if fdRestrictKeys(vars,keys) then begin end else return false;
     if fdIndependent(vars) then begin
-        s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        return fdPostHook(s,vars,function(var changed:boolean)->boolean;
             begin return fdCandidatePass(vars,
                 function(fixed:FDCell,base:integer)->boolean;
                 begin return fdCardinalityBoundsFlow(vars,keys,lower,upper,n,fixed,base); end,
-                changed); end,s.hooks);
-        return fdPropagate(s);
+                changed); end);
     end;
     return fdGlobal(s,vars,
         function(p:FDValue)->boolean;
@@ -175,26 +175,27 @@ end;
 function fdCardinalityVars(s : FDStore, vars : FDVars, keys : FDValue,
                            counts : FDVars)->boolean;
 var all : FDVars;
+    d : FDDomain;
     n,k : integer;
 begin
     if ~fdValidVars(s,vars) | ~fdValidVars(s,counts) | ~fdKeyListValid(keys) then return false;
     k := fdTupleSize(keys);
     if fdArity(counts) <> k then return false;
     n := fdArity(vars);
-    if ~fdRestrictKeys(vars,keys) then return false;
+    if fdRestrictKeys(vars,keys) then begin end else return false;
     all := counts;
     while defined(all) do begin
-        if ~fdRestrict(all.item,0,n) then return false;
+        d := fdDomainRestrict(all.item.cell.domain,all.item.offset,0,n);
+        if fdSetDomain(all.item.cell,d) then begin end else return false;
         all := all.next;
     end;
     all := fdJoinVars(counts,vars);
     if fdIndependent(all) then begin
-        s.hooks <- FDHook(function(var changed:boolean)->boolean;
+        return fdPostHook(s,all,function(var changed:boolean)->boolean;
             begin return fdCandidatePass(all,
                 function(fixed:FDCell,base:integer)->boolean;
                 begin return fdCardinalityCountFlow(vars,counts,keys,n,fixed,base,NIL,NIL); end,
-                changed); end,s.hooks);
-        return fdPropagate(s);
+                changed); end);
     end;
     { Count/value aliases, including shifted views, require exact
       joint tuple support; the first k positions are count variables. }
