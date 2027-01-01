@@ -1,0 +1,17 @@
+parse ok, starting execution
+full word minimum and rollback
+full word maximum and rollback
+sparse descending 2 0 -3
+split optimal ties 3
+disjunctive schedules 12
+makespan 4
+optimal ties 2
+maximum 6 ties 12
+schedule rollback
+capacity oracle 1 0
+capacity oracle 2 25
+capacity oracle 3 36
+aliased starts 6
+wide schedule 0 2
+
+execution ended normally

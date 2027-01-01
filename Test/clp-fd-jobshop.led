@@ -5,11 +5,14 @@ include "clp-fd-global.led";
 include "clp-fd-expr.led";
 include "clp-fd-schedule.led";
 include "clp-fd-search.led";
+include "clp-fd-schedule-search.led";
 
 var s : FDStore;
     a,b,c,d,e,f,z : FDInt;
     vars : FDVars;
     best,count : integer;
+    m1,m2 : FDTask;
+    resources : FDSearchResource;
 begin
     s := newFDStore();
     a := fdInt(s,0,6); b := fdInt(s,0,7); { J1: M1 2, M2 1 }
@@ -17,8 +20,10 @@ begin
     e := fdInt(s,0,7); f := fdInt(s,0,6); { J3: M1 1, M2 2 }
     z := fdInt(s,0,8);
     vars := FDVars(a,FDVars(b,FDVars(c,FDVars(d,FDVars(e,FDVars(f,NIL))))));
-    if fdDisjunctive(s,FDVars(a,FDVars(d,FDVars(e,NIL))),FDValue(2,FDValue(1,FDValue(1,NIL)))) &
-       fdDisjunctive(s,FDVars(b,FDVars(c,FDVars(f,NIL))),FDValue(1,FDValue(2,FDValue(2,NIL)))) &
+    m1 := FDTask(a,2,1,FDTask(d,1,1,FDTask(e,1,1,NIL)));
+    m2 := FDTask(b,1,1,FDTask(c,2,1,FDTask(f,2,1,NIL)));
+    resources := FDSearchResource(m1,1,FDSearchResource(m2,1,NIL));
+    if fdCumulative(s,m1,1) & fdCumulative(s,m2,1) &
        fdExpr(a).shift(2) <= fdExpr(b) & fdExpr(c).shift(2) <= fdExpr(d) &
        fdExpr(e).shift(1) <= fdExpr(f) & fdExpr(b).shift(1) <= fdExpr(z) &
        fdExpr(d).shift(1) <= fdExpr(z) & fdExpr(f).shift(2) <= fdExpr(z) then begin
@@ -31,5 +36,9 @@ begin
                 print("one optimal schedule "+a.value()+" "+b.value()+" "+c.value()+" "+d.value()+" "+e.value()+" "+f.value()+"\n");
         end;
         print("optimal schedules "+count+"\n");
+        best := fdScheduleBranchBoundValue(s,vars,resources,z,true);
+        count := 0;
+        for fdScheduleBranchBound(s,vars,resources,z,true) do count := count+1;
+        print("schedule search makespan "+best+" ties "+count+"\n");
     end;
 end;

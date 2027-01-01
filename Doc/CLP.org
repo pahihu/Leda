@@ -1816,3 +1816,56 @@ now 2000 words (the added classes exceed the historical 800-word default);
 the higher-order revised four-queens example increases its heap from
 20000 to 25000 words for the retained subscription and trail state.
 The existing 10000-word FD GC regressions retain their heap limit.
+
+** Interval and resource-order search
+
+The optional =fdSplitLabel(s,vars,descending)= and
+=fdSplitBranchBoundValue(s,vars,objective,minimize)= /
+=fdSplitBranchBound(s,vars,objective,minimize)= in =clp-fd-search.led=
+partition a selected domain into two nonempty signed intervals at an
+overflow-safe midpoint. They operate on compressed runs, preserve holes,
+and order by the selected actual (possibly wrapping affine) view.
+First-fail still selects the smallest cardinality; a full native-word
+interval needs at most one word's worth of binary decisions to reach
+one endpoint. Incumbent pruning is repeated after each split, rather
+than waiting for the entire selected variable to be enumerated. Existing
+value-labeling and branch-and-bound entry points are unchanged.
+
+Include =clp-fd-schedule-search.led= after =clp-fd-schedule.led= and
+=clp-fd-search.led=. Supply a list of =FDSearchResource(tasks,capacity,next)=
+descriptors, referring to the *same mandatory fixed-duration task lists
+and capacity constants already posted using fdCumulative*. They are
+search hints, not a replacement for posting the resource constraints.
+For example, after posting =fdCumulative(s,machine,1)=, use
+=fdScheduleLabel(s,otherVars,FDSearchResource(machine,1,NIL))=.
+All resource starts are automatically included in the decision variables;
+include other variables needed for feasibility explicitly.
+
+For pairs whose positive demands cannot share capacity and whose
+durations are positive, the search tries the two exclusive precedence
+orientations (earliest release first). Temporary precedence propagators
+subscribe to the same reversible queue, use checked signed end times,
+and are removed on backtracking. The pair prepass is bounded to 64
+ambiguous pairs and 4096 pair inspections; additional orders remain
+implicit in the posted cumulative constraints. The remaining start
+variables are selected by smallest time-window width, earliest release
+and longest duration, then split earliest-first. Other supplied variables
+use first-fail interval splitting. This is a complete search for the
+supplied decision variables, not a polynomial scheduling algorithm.
+
+=fdScheduleBranchBoundValue(s,vars,resources,objective,minimize)=
+performs a nonmutating improving search, always labels the objective,
+and returns NIL on infeasibility. =fdScheduleBranchBound= with the same
+arguments binds the optimum after unwinding the probe and enumerates
+all ties. When only non-start decisions remain, the objective, if
+selected, is split in the improving direction.
+
+The resource-order heuristic intentionally does not infer disjunctions
+from flexible durations, optional activities, variable capacities or
+sequence setup times. These models can use the general interval search.
+The fixed-task cumulative propagator still has value-wise support
+filtering on large domains, so a logarithmic search depth does not imply
+a logarithmic total runtime. The job-shop example compares both search
+strategies, and the schedule-search regression covers signed-word
+extrema, sparse domains, aliases, capacity enumeration, optimal ties,
+rollback and a wide time window.

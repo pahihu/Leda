@@ -1,0 +1,209 @@
+{ Optional scheduling search. Include after clp-fd-schedule and
+  clp-fd-search. Resources are posted by the caller with fdCumulative;
+  the same task lists and capacities supply search hints here. }
+
+class FDSearchResource;
+var tasks : FDTask;
+    capacity : integer;
+    next : FDSearchResource;
+end;
+
+class FDSearchPair;
+var a : FDTask;
+    b : FDTask;
+    next : FDSearchPair;
+end;
+
+function fdSearchValid(s : FDStore, resources : FDSearchResource)->boolean;
+var t : FDTask;
+begin
+    while defined(resources) do begin
+        if resources.capacity < 0 then return false;
+        t := resources.tasks;
+        while defined(t) do begin
+            if t.duration < 0 | t.demand < 0 then return false;
+            if ~fdValidVars(s,FDVars(t.start,NIL)) then return false;
+            t := t.next;
+        end;
+        resources := resources.next;
+    end;
+    return true;
+end;
+
+function fdSearchVars(s : FDStore, vars : FDVars, resources : FDSearchResource)->FDVars;
+var t : FDTask;
+begin
+    while defined(resources) do begin
+        t := resources.tasks;
+        while defined(t) do begin
+            vars := fdScheduleAddVar(s,vars,t.start);
+            t := t.next;
+        end;
+        resources := resources.next;
+    end;
+    return vars;
+end;
+
+{ Minimum start-window width; ties prefer the earliest start and then
+  longer activities. Saturate a width that crosses the signed limit. }
+function fdSearchStart(resources : FDSearchResource)->FDInt;
+var t,best : FDTask;
+    r : FDInterval;
+    width,w,early : integer;
+begin
+    while defined(resources) do begin
+        t := resources.tasks;
+        while defined(t) do begin
+            if t.start.size() > 1 then begin
+                r := fdTaskRange(t,NIL,0);
+                if defined(r) then begin
+                    w := r.high-r.low;
+                    if w < 0 then w := fdDomainMinWord()-1;
+                    if ~defined(best) | w < width |
+                       (w = width & (r.low < early |
+                        (r.low = early & t.duration > best.duration))) then begin
+                        best := t; width := w; early := r.low;
+                    end;
+                end;
+            end;
+            t := t.next;
+        end;
+        resources := resources.next;
+    end;
+    if defined(best) then return best.start;
+    return NIL;
+end;
+
+{ A precedence propagator uses checked actual times, not wrapped
+  expression arithmetic. Its bound filtering is conservative for
+  sparse domains and shared base cells, exact at fixed starts. }
+function fdSearchPrecedePass(a,b : FDTask, var changed : boolean)->boolean;
+var x,y : FDInterval;
+    low,high,m : integer;
+    d : FDDomain;
+begin
+    x := fdTaskRange(a,NIL,0); y := fdTaskRange(b,NIL,0);
+    if ~defined(x) | ~defined(y) then return false;
+    low := x.low+a.duration;
+    high := fdCheckedAdd(y.high,-a.duration);
+    if ~defined(high) | low > y.high then return false;
+    m := fdDomainMinWord();
+    d := fdDomainRestrict(a.start.cell.domain,a.start.offset,m,high);
+    if ~defined(d) then return false;
+    if ~fdDomainSame(d,a.start.cell.domain) then changed := true;
+    if fdSetDomain(a.start.cell,d) then begin end else return false;
+    d := fdDomainRestrict(b.start.cell.domain,b.start.offset,low,m-1-b.duration);
+    if ~defined(d) then return false;
+    if ~fdDomainSame(d,b.start.cell.domain) then changed := true;
+    return fdSetDomain(b.start.cell,d);
+end;
+
+function fdSearchPrecede(s : FDStore, a,b : FDTask)->boolean;
+begin
+    return fdPostHook(s,FDVars(a.start,FDVars(b.start,NIL)),
+        function(var changed:boolean)->boolean;
+        begin return fdSearchPrecedePass(a,b,changed); end);
+end;
+
+{ Only pairs of positive-length, positive-demand mandatory tasks that
+  cannot share capacity require a precedence decision. Subtraction
+  avoids overflowing a sum of two demands. Already decided pairs
+  are skipped, including those ordered by earlier propagation. }
+function fdSearchPairs(resources : FDSearchResource)->FDSearchPair;
+var a,b : FDTask;
+    pairs : FDSearchPair;
+    x,y : FDInterval;
+    count,examined : integer;
+begin
+    count := 0; examined := 0;
+    while defined(resources) do begin
+        a := resources.tasks;
+        while defined(a) do begin
+            if a.duration > 0 & a.demand > 0 then begin
+                b := a.next;
+                while defined(b) do begin
+                    examined := examined+1;
+                    if examined > 4096 then return pairs;
+                    if b.duration > 0 & b.demand > 0 &
+                       a.demand > resources.capacity-b.demand then begin
+                        x := fdTaskRange(a,NIL,0); y := fdTaskRange(b,NIL,0);
+                        if defined(x) & defined(y) &
+                           x.high+a.duration > y.low & y.high+b.duration > x.low then begin
+                            pairs := FDSearchPair(a,b,pairs);
+                            count := count+1;
+                            if count = 64 then return pairs;
+                        end;
+                    end;
+                    b := b.next;
+                end;
+            end;
+            a := a.next;
+        end;
+        resources := resources.next;
+    end;
+    return pairs;
+end;
+
+function fdSearchSchedule(s : FDStore, vars : FDVars, resources : FDSearchResource,
+                          pairs : FDSearchPair, objective : FDInt,
+                          incumbent : FDIncumbent)->boolean;
+var x,y : FDInterval;
+    a,b,tmp : FDTask;
+    v : FDInt;
+    descending : boolean;
+begin
+    if defined(incumbent) then
+        if fdBBPrune(objective,incumbent) then begin end else return false;
+    while defined(pairs) do begin
+        a := pairs.a; b := pairs.b; pairs := pairs.next;
+        x := fdTaskRange(a,NIL,0); y := fdTaskRange(b,NIL,0);
+        if ~defined(x) | ~defined(y) then return false;
+        if x.high+a.duration > y.low & y.high+b.duration > x.low then begin
+            { Branch on order, preferring the earlier release. The
+              alternatives are disjoint because both lengths are positive. }
+            if x.low > y.low then begin tmp := a; a := b; b := tmp; end;
+            return (fdSearchPrecede(s,a,b) | fdSearchPrecede(s,b,a)) &
+                   fdSearchSchedule(s,vars,resources,pairs,objective,incumbent);
+        end;
+    end;
+    v := fdSearchStart(resources);
+    descending := false;
+    if ~defined(v) then begin
+        v := fdSplitFirstFail(vars);
+        if defined(incumbent) & defined(v) then
+            if v.cell == objective.cell then begin v := objective; descending := ~incumbent.minimize; end;
+    end;
+    if ~defined(v) then return true;
+    return fdSplitChoice(v,descending) &
+           fdSearchSchedule(s,vars,resources,NIL,objective,incumbent);
+end;
+
+function fdScheduleLabel(s : FDStore, vars : FDVars, resources : FDSearchResource)->boolean;
+begin
+    if ~fdValidVars(s,vars) | ~fdSearchValid(s,resources) then return false;
+    vars := fdSearchVars(s,vars,resources);
+    return fdSearchSchedule(s,vars,resources,fdSearchPairs(resources),NIL,NIL);
+end;
+
+function fdScheduleBranchBoundValue(s : FDStore, vars : FDVars, resources : FDSearchResource,
+                                   objective : FDInt, minimize : boolean)->integer;
+var incumbent : FDIncumbent;
+begin
+    vars := FDVars(objective,vars);
+    if ~fdValidVars(s,vars) | ~fdSearchValid(s,resources) then return NIL;
+    vars := fdSearchVars(s,vars,resources);
+    incumbent := FDIncumbent(NIL,minimize);
+    for fdSearchSchedule(s,vars,resources,fdSearchPairs(resources),objective,incumbent) do
+        incumbent.best := FDValue(objective.value(),NIL);
+    if defined(incumbent.best) then return incumbent.best.number;
+    return NIL;
+end;
+
+function fdScheduleBranchBound(s : FDStore, vars : FDVars, resources : FDSearchResource,
+                              objective : FDInt, minimize : boolean)->boolean;
+var best : integer;
+begin
+    best := fdScheduleBranchBoundValue(s,vars,resources,objective,minimize);
+    if ~defined(best) then return false;
+    return fdBind(objective,best) & fdScheduleLabel(s,vars,resources);
+end;

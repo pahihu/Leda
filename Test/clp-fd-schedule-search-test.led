@@ -1,0 +1,79 @@
+include "std.led";
+include "clp-fd.led";
+include "clp-fd-global.led";
+include "clp-fd-expr.led";
+include "clp-fd-schedule.led";
+include "clp-fd-search.led";
+include "clp-fd-schedule-search.led";
+
+var s : FDStore;
+    x,y,z : FDInt;
+    tasks : FDTask;
+    resources : FDSearchResource;
+    old : FDDomain;
+    m,h,best,n,i,j,k,expected : integer;
+    seen : string;
+begin
+    m := fdDomainMinWord(); h := m-1;
+    s := newFDStore(); x := fdInt(s,m,h); old := x.cell.domain;
+    best := fdSplitBranchBoundValue(s,NIL,x+1,true);
+    if best = m & cfunction Leda_object_equals(old,x.cell.domain)->boolean then
+        print("full word minimum and rollback\n");
+    best := fdSplitBranchBoundValue(s,NIL,x+1,false);
+    if best = h & cfunction Leda_object_equals(old,x.cell.domain)->boolean then
+        print("full word maximum and rollback\n");
+    s := newFDStore(); x := fdFromValues(s,FDValue(-3,FDValue(0,FDValue(2,NIL))));
+    seen := "";
+    for fdSplitLabel(s,FDVars(x,FDVars(x+1,NIL)),true) do seen := seen+x.value().asString()+" ";
+    print("sparse descending "+seen+"\n");
+    y := fdInt(s,-1,0); n := 0;
+    for fdSplitBranchBound(s,FDVars(x,NIL),y,false) do n := n+1;
+    print("split optimal ties "+n+"\n");
+    s := newFDStore(); x := fdInt(s,0,4); y := fdInt(s,0,4); z := fdInt(s,0,6);
+    tasks := FDTask(x,2,1,FDTask(y,2,1,NIL));
+    resources := FDSearchResource(tasks,1,NIL);
+    if fdCumulative(s,tasks,1) & fdExpr(x).shift(2) <= fdExpr(z) &
+       fdExpr(y).shift(2) <= fdExpr(z) then begin
+        old := x.cell.domain;
+        n := 0;
+        for fdScheduleLabel(s,NIL,resources) do n := n+1;
+        print("disjunctive schedules "+n+"\n");
+        best := fdScheduleBranchBoundValue(s,NIL,resources,z,true);
+        print("makespan "+best+"\n");
+        n := 0;
+        for fdScheduleBranchBound(s,NIL,resources,z,true) do n := n+1;
+        print("optimal ties "+n+"\n");
+        best := fdScheduleBranchBoundValue(s,NIL,resources,z,false);
+        n := 0;
+        for fdScheduleBranchBound(s,NIL,resources,z,false) do n := n+1;
+        print("maximum "+best+" ties "+n+"\n");
+        if cfunction Leda_object_equals(old,x.cell.domain)->boolean & z.size() > 1 then
+            print("schedule rollback\n");
+    end;
+    { Exhaustive count and independent arithmetic oracle for different
+      capacities, lengths, and shared cells. }
+    for k := 1 to 3 do begin
+        s := newFDStore(); x := fdInt(s,-2,3); y := fdInt(s,-2,3);
+        tasks := FDTask(x,2,1,FDTask(y,1,2,NIL));
+        resources := FDSearchResource(tasks,k,NIL);
+        n := 0; expected := 0;
+        if fdCumulative(s,tasks,k) then
+            for fdScheduleLabel(s,NIL,resources) do n := n+1;
+        for i := -2 to 3 do
+            for j := -2 to 3 do
+                if k >= 2 & (k >= 3 | i+2 <= j | j+1 <= i) then expected := expected+1;
+        if n = expected then print("capacity oracle "+k+" "+n+"\n");
+    end;
+    s := newFDStore(); x := fdInt(s,-2,3);
+    tasks := FDTask(x,2,1,FDTask(x+2,1,1,NIL));
+    resources := FDSearchResource(tasks,1,NIL);
+    n := 0;
+    if fdCumulative(s,tasks,1) then
+        for fdScheduleLabel(s,NIL,resources) do n := n+1;
+    print("aliased starts "+n+"\n");
+    s := newFDStore(); x := fdInt(s,0,1000); y := fdInt(s,0,1000);
+    tasks := FDTask(x,2,1,FDTask(y,3,1,NIL));
+    resources := FDSearchResource(tasks,1,NIL);
+    if fdCumulative(s,tasks,1) & fdScheduleLabel(s,NIL,resources) then
+        print("wide schedule "+x.value()+" "+y.value()+"\n");
+end;

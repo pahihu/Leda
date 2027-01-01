@@ -70,3 +70,75 @@ begin
     if ~defined(best) then return false;
     return fdBind(objective,best) & fdLabel(s,vars,true,false);
 end;
+
+{ Binary partition of the actual signed view, without materializing its
+  values. Opposite-sign endpoints can be added safely; same-sign
+  endpoints can be subtracted safely. Round a negative odd sum down
+  so the halves differ in numeric width by at most one. }
+function fdSplitChoice(x : FDInt, descending : boolean)->boolean;
+var d : FDDomain;
+    low,high,mid,total : integer;
+begin
+    d := fdDomainShift(x.cell.domain,x.offset);
+    low := d.low; high := fdDomainHigh(d);
+    if low = high then return true;
+    if low < 0 & high >= 0 then begin
+        total := low+high; mid := total/2;
+        if mid+mid > total then mid := mid-1;
+    end else mid := low+(high-low)/2;
+    if descending then
+        return fdRestrict(x,mid+1,high) | fdRestrict(x,low,mid);
+    return fdRestrict(x,low,mid) | fdRestrict(x,mid+1,high);
+end;
+
+function fdSplitFirstFail(vars : FDVars)->FDInt;
+var best : FDInt;
+    n,k : integer;
+begin
+    while defined(vars) do begin
+        k := vars.item.size();
+        if k > 1 then
+            if ~defined(best) | k < n then begin best := vars.item; n := k; end;
+        vars := vars.next;
+    end;
+    return best;
+end;
+
+function fdSplitSearch(vars : FDVars, objective : FDInt,
+                       incumbent : FDIncumbent, descending : boolean)->boolean;
+var x : FDInt;
+begin
+    if defined(incumbent) then
+        if fdBBPrune(objective,incumbent) then begin end else return false;
+    x := fdSplitFirstFail(vars);
+    if ~defined(x) then return true;
+    return fdSplitChoice(x,descending) & fdSplitSearch(vars,objective,incumbent,descending);
+end;
+
+function fdSplitLabel(s : FDStore, vars : FDVars, descending : boolean)->boolean;
+begin
+    if ~fdValidVars(s,vars) then return false;
+    return fdSplitSearch(vars,NIL,NIL,descending);
+end;
+
+function fdSplitBranchBoundValue(s : FDStore, vars : FDVars, objective : FDInt,
+                                minimize : boolean)->integer;
+var incumbent : FDIncumbent;
+begin
+    vars := FDVars(objective,vars);
+    if ~fdValidVars(s,vars) then return NIL;
+    incumbent := FDIncumbent(NIL,minimize);
+    for fdSplitSearch(vars,objective,incumbent,~minimize) do
+        incumbent.best := FDValue(objective.value(),NIL);
+    if defined(incumbent.best) then return incumbent.best.number;
+    return NIL;
+end;
+
+function fdSplitBranchBound(s : FDStore, vars : FDVars, objective : FDInt,
+                            minimize : boolean)->boolean;
+var best : integer;
+begin
+    best := fdSplitBranchBoundValue(s,vars,objective,minimize);
+    if ~defined(best) then return false;
+    return fdBind(objective,best) & fdSplitLabel(s,vars,false);
+end;
