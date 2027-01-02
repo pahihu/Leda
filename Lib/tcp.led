@@ -1,0 +1,46 @@
+{ Blocking text sockets; explicit close. NIL read means error; "" means EOF. }
+function tcpError()->string;
+begin return cfunction Leda_tcp_error()->string; end;
+
+class TcpSocket;
+var handle:integer;
+    function send(text:string)->boolean;
+    begin return cfunction Leda_tcp_send(handle,text)->boolean; end;
+    function receive(limit:integer)->string;
+    begin return cfunction Leda_tcp_read(handle,limit)->string; end;
+    function close()->boolean;
+    begin return cfunction Leda_tcp_close(handle)->boolean; end;
+end;
+class TcpListener;
+var handle:integer;
+    function port()->integer;
+    begin return cfunction Leda_tcp_port(handle)->integer; end;
+    function accept()->TcpSocket;
+    var h:integer;
+    begin
+        h:=cfunction Leda_tcp_accept(handle)->integer;
+        if h=0 then return NIL;
+        return TcpSocket(h);
+    end;
+    function close()->boolean;
+    begin return cfunction Leda_tcp_close(handle)->boolean; end;
+end;
+function tcpConnect(host:string,port:integer)->TcpSocket;
+var h:integer;
+begin
+    h:=cfunction Leda_tcp_open(host,port,false)->integer;
+    if h=0 then return NIL;
+    return TcpSocket(h);
+end;
+{ Explicit bind address; port zero chooses a free local port. }
+function tcpBind(host:string,port:integer)->TcpListener;
+var h:integer;
+begin
+    h:=cfunction Leda_tcp_open(host,port,true)->integer;
+    if h=0 then return NIL;
+    return TcpListener(h);
+end;
+
+{ Safe loopback convenience, used by the test server. }
+function tcpListen(port:integer)->TcpListener;
+begin return tcpBind("127.0.0.1",port); end;

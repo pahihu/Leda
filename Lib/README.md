@@ -45,3 +45,11 @@ separate C solver, package installer or runtime file loader.
 - `orm.led` adds explicit joined-table inheritance, single-level reads and
   transactional graph saves. Include it after db.led. See the
   [database and ORM reference](../Doc/DB.md). Build with DB=1.
+
+## JSON and networking
+
+- `json.led` provides JsonReader, JsonWriter and JsonValue for strict JSON text.
+- `tcp.led` provides synchronous text TCP connections and listeners.
+- `http.led` (after both modules) adds HTTP/1.1 and JSON REST requests.
+  See [JSON, TCP and HTTP REST](../Doc/NET.md). The test-only loopback server
+  is in Test/.

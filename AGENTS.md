@@ -158,3 +158,15 @@
   for emulated executables when needed. Retain the small-heap
   regression and verify that GC actually ran. Document unsupported
   behavior rather than silently falling back to interpreting the program.
+
+## Text network libraries
+
+- `Lib/json.led`, `tcp.led`, and `http.led` are independent of CLP and DB
+  build options. `Src/json.c` and `net.c` are shared primitives in both
+  backends; do not retain managed pointers in C, and use explicit socket
+  close with monotonic handles. Keep JSON number text lossless and never
+  silently truncate NUL-containing input.
+- Keep HTTP simple: synchronous, bounded text messages, one request per
+  connection. The test server belongs in Test and must remain loopback-only.
+  The independent Python peers in `make test-net` and
+  `make test-net-native` run without external services. See Doc/NET.md.

@@ -20,7 +20,7 @@ WORD_BYTES = $(shell $(RUNNER) $(OBJDIR)/lc$(EXE) --word-size)
 BOOK_REF = $(if $(filter 8,$(WORD_BYTES)),ref64,ref)
 GC_REF = $(if $(filter 8,$(WORD_BYTES)),amd64-64.ref,amd64.ref)
 
-regression: $(OBJDIR)/lc$(EXE) std-collections db-regression
+regression: $(OBJDIR)/lc$(EXE) std-collections db-regression net-regression
 	@$(LC) chap2a.led > log
 	@$(LC) chap2b.led >> log
 	@$(LC) chap2c.led >> log
@@ -491,12 +491,12 @@ include $(P_DIR)/Make/Makefile.build
 ###-----------------------------------------------------------------------------
 
 # Reuse the interpreter suite and reference outputs, including input redirection.
-NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
+NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) $(NET_LDLIBS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
 .PHONY: native-regression
 native-regression:
-	$(CC) $(CFLAGS) -I../Src native-gc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-gc-runtime$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-gc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) $(NET_LDLIBS) -o $(OBJDIR)/native-gc-runtime$(EXE)
 	$(RUNNER) $(OBJDIR)/native-gc-runtime$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-string-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-string-runtime$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-string-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) $(NET_LDLIBS) -o $(OBJDIR)/native-string-runtime$(EXE)
 	@sh ./native-string-primitives.sh $(RUNNER) $(OBJDIR)/native-string-runtime$(EXE)
 	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
 	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
@@ -505,11 +505,11 @@ native-regression:
 	@sh ./native-arrays.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
 	@sh ./native-fields.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
 	@sh ./native-interproc.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
-	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-array-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) $(NET_LDLIBS) -o $(OBJDIR)/native-array-storage$(EXE)
 	$(RUNNER) $(OBJDIR)/native-array-storage$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-field-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) $(NET_LDLIBS) -o $(OBJDIR)/native-field-storage$(EXE)
 	$(RUNNER) $(OBJDIR)/native-field-storage$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-interproc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-interproc-runtime$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-interproc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) $(NET_LDLIBS) -o $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(RUNNER) $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
 	$(NATIVE_ENV) $(MAKE) std-collections-gc LC="sh ./native-run.sh"
@@ -791,7 +791,7 @@ PYTHON ?= python3
 BENCH_ARGS ?=
 .PHONY: benchmark-native
 benchmark-native:
-	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)
+	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) $(NET_LDLIBS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)
 
 TOCLEAN += clp-revised-enum-loops.log clp-revised-enum-loops-stress.log clp-revised-enum-loops-stress-expected.log clp-revised-enum-loops-stress-result.log
 TOCLEAN += clp-revised-enum-local.log clp-revised-enum-local-stress.log clp-revised-enum-local-stress-expected.log clp-revised-enum-local-stress-result.log
@@ -894,3 +894,18 @@ db-regression-native:
 db-postgres-native:
 	$(NATIVE_ENV) $(MAKE) db-postgres LC="sh ./native-run.sh"
 TOCLEAN += db-orm.log db-postgres.log db-disabled.log
+
+# Text JSON and loopback TCP/HTTP, with independent Python peers.
+.PHONY: net-regression net-regression-native
+net-regression:
+	$(LC) --clp -s 4000 -m 10000 json-http.led > json-http.log
+	diff --ignore-space-change json-http.ref json-http.log
+	LEDA_GC_TRACE=1 LEDA_GC_STRESS=1 $(LC) --clp -s 4000 -m 10000 json-http.led > json-http-gc.log
+	grep -q '^finished gc$$' json-http-gc.log
+	grep -Ev '^(doing gc|finished gc|space one .*|gc reserved bytes .*|$$)' json-http-gc.log > json-http-gc-result.log
+	grep -Ev '^$$' json-http.ref > json-http-gc-expected.log
+	diff --ignore-space-change json-http-gc-expected.log json-http-gc-result.log
+	$(PYTHON) http-regression.py $(LC)
+net-regression-native:
+	$(NATIVE_ENV) $(MAKE) net-regression LC="sh ./native-run.sh"
+TOCLEAN += json-http.log json-http-gc.log json-http-gc-result.log json-http-gc-expected.log

@@ -1,0 +1,54 @@
+include "std.led";
+include "json.led";
+include "tcp.led";
+include "http.led";
+function check(ok:boolean,labelText:string);
+begin
+    if ok then print("PASS "+labelText+"\n")
+    else print("FAIL "+labelText+"\n");
+end;
+var v,w:JsonValue; a,o:JsonWriter; ok:boolean;
+    listener:TcpListener; client,peer:TcpSocket; request,response:HttpMessage;
+    chunk,piece:string; i:integer;
+begin
+    v:=jsonRead("  {\"x\":[null,true,-12.5e+4,\"\\uD83D\\uDE00\"],\"a\\u0062\":\"a\\nb\"}  ");
+    check(defined(v),"parse");
+    w:=v.get("x");
+    check(v.size()=2 & v.keyAt(1)="ab" & w.size()=4 & ~defined(w.keyAt(0)),"enumeration");
+    check(w.kind()="array" & w.at(0).kind()="null" & w.at(1).write()="true","array types");
+    check(w.at(2).write()="-12.5e+4" & w.at(3).asText().length()=4,"number and Unicode");
+    check(w.at(1).asBoolean() & ~defined(w.at(2).asInteger()) &
+        jsonInteger(-42).asInteger()=-42 & ~defined(jsonNumber("999999999999999999999").asInteger()),"typed scalars");
+    check(v.get("ab").asText()="a\nb" & ~defined(v.get("missing")),"escaped key");
+    check(~defined(jsonRead("01")) & ~defined(jsonRead("[1,]")) &
+          ~defined(jsonRead("true false")) & ~defined(jsonRead("\"\\uD800\"")),"invalid JSON");
+    check(~defined(jsonRead("\"\\u0000\"").asText()),"NUL cannot decode");
+    a:=jsonArray(); ok:=a.add(jsonInteger(42)); ok:=ok & a.add(jsonBoolean(false));
+    o:=jsonObject(); ok:=ok & o.put("value",a.finish()); ok:=ok & o.put("quoted",jsonString("a\"b\\c"));
+    v:=o.finish();
+    check(ok & v.get("value").at(0).write()="42" & v.get("quoted").asText()="a\"b\\c","writer");
+    listener:=tcpListen(0);
+    check(defined(listener) & listener.port()>0,"listen");
+    client:=tcpConnect("127.0.0.1",listener.port()); peer:=listener.accept();
+    check(defined(client) & defined(peer),"connect and accept");
+    ok:=client.send("hello");
+    chunk:="";
+    for i:=1 to 5 do
+        if chunk.length()<5 then begin
+            piece:=peer.receive(2);
+            if defined(piece) then chunk:=chunk+piece;
+        end;
+    check(ok & chunk="hello","partial text");
+    ok:=client.send(httpEncode("POST /echo HTTP/1.1","Host: localhost\r\n",v.write()));
+    request:=httpReceive(peer,false);
+    check(ok & request.startLine()="POST /echo HTTP/1.1" & request.header("host")="localhost" &
+        request.json().get("value").at(0).write()="42","HTTP request");
+    ok:=httpRespond(peer,"201 Created","Content-Type: application/json\r\n",request.body());
+    response:=httpReceive(client,true);
+    check(ok & response.status()=201 & response.header("CONTENT-TYPE")="application/json" &
+        response.json().get("quoted").asText()="a\"b\\c","HTTP response");
+    check(~defined(httpEncode("GET / HTTP/1.1","Content-Length: 5\r\n","")),"reject framing override");
+    ok:=peer.close();
+    check(ok & client.receive(10)="" & client.close() & listener.close(),"EOF and close");
+    check(~client.send("closed"),"stale handle");
+end;

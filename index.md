@@ -54,7 +54,7 @@ native pointer width: signed 32-bit integers and single-precision reals on 32-bi
 signed 64-bit integers and double-precision reals on 64-bit targets.
 
 On Debian or Ubuntu, install the build dependencies:
-`sudo apt install build-essential bison flex`
+`sudo apt install build-essential bison flex m4 python3`
 
 - Build the Leda interpreter: `make` (or `make lc`).
 - Run the regression suite, including a small-heap GC test: `make test`.
@@ -68,6 +68,10 @@ On Debian or Ubuntu, install the build dependencies:
   Pandoc and LaTeX).
 - To override the compiler, use e.g. `make CC="clang -std=c99 -D_GNU_SOURCE"`. Clean
   the previous build before changing compiler or architecture.
+
+JSON, TCP/IP and HTTP REST are available without external runtime dependencies.
+See [JSON, TCP and HTTP REST](Doc/NET.md) for APIs, limits and a loopback test server.
+Run `make test-net` and `make test-net-native` (Python 3 for independent HTTP peers).
 
 ## Native C backend
 
@@ -86,7 +90,7 @@ cc -std=c99 -O2 -I../Src hello.c ../platforms/linux/opt/libleda.a -o hello
 ```
 
 On macOS, substitute `darwin` for `linux`; on MSYS, use `make BUILDENV=msys`, substitute `msys`,
-and use `lc.exe` and `hello.exe`. `-I directory`, `-m heap-words` and `-s static-words` retain
+and use `lc.exe` and `hello.exe`. MinGW-targeting builds also link with `-lws2_32`. `-I directory`, `-m heap-words` and `-s static-words` retain
 their normal meanings; the memory sizes are embedded in generated C. The executable needs
 neither lc nor the source/includes at runtime. Generate C using an lc of the same word width as
 the target runtime. `lc --word-size` reports 4 or 8 (bytes). Integer operations wrap at the

@@ -109,3 +109,8 @@ cycle-safe graph writes, rollback, hooks and single-level reads.
 Use `make DB=1 test-db` and `make DB=1 test-db-native` from the root
 for SQLite; see [DB.md](../Doc/DB.md) for running against a disposable
 PostgreSQL database.
+
+JSON, TCP and HTTP REST: `json-http.led` covers the source APIs;
+`http-regression.py` checks `http-client.led` and the loopback-only
+`http-test-server.led` using independent HTTP peers. Run `make test-net`
+and `make test-net-native` from the root. See [NET.md](../Doc/NET.md).

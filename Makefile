@@ -106,3 +106,9 @@ clean:
 	$H $(MAKE) -C Test distclean
 
 ###-----------------------------------------------------------------------------
+
+.PHONY: test-net test-net-native
+test-net: lc$(EXE)
+	$M $(MAKE) -C Test net-regression
+test-net-native: lc$(EXE)
+	$M $(MAKE) -C Test net-regression-native

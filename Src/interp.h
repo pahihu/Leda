@@ -327,7 +327,8 @@ struct expressionRecord* generateForRelation
 enum { fixedArrayAllocate = 31, fixedArrayReference = 32,
        characterAsInteger = 33, characterAsString = 34, characterStep = 35,
        stringHash = 36, dbAvailable, dbOpen, dbClose, dbError, dbExec,
-       dbCount, dbCell, dbRelease, dbTransaction };
+       dbCount, dbCell, dbRelease, dbTransaction, jsonOp, tcpOpen, tcpAccept,
+       tcpPort, tcpClose, tcpSend, tcpRead, tcpError, httpEncode, httpRead, httpPart, jsonIntegerValue };
 struct expressionRecord* generateFixedArrayReference(struct expressionRecord*,
                                                       struct expressionRecord*);
 struct expressionRecord* generateArrayLiteral

@@ -22,6 +22,10 @@
 #include <math.h>
 #include "memory.h"
 #include "db.h"
+#include "json.h"
+#include <inttypes.h>
+#include <errno.h>
+#include "net.h"
 #ifdef LEDA_NATIVE_RUNTIME
 #include "native_runtime.h"
 #endif
@@ -165,6 +169,9 @@ char* specialFunctionNames[] =
     "Leda_db_available", "Leda_db_open", "Leda_db_close", "Leda_db_error",
     "Leda_db_exec", "Leda_db_count", "Leda_db_cell", "Leda_db_release",
     "Leda_db_transaction",
+    "Leda_json", "Leda_tcp_open", "Leda_tcp_accept", "Leda_tcp_port",
+    "Leda_tcp_close", "Leda_tcp_send", "Leda_tcp_read", "Leda_tcp_error",
+    "Leda_http_encode", "Leda_http_read", "Leda_http_part", "Leda_json_integer",
     0
 };
 
@@ -950,6 +957,73 @@ static struct ledaValue* evaluateSpecial
                 else {
                     const char *s = leda_db_cell(integerValue(a), integerValue(b), integerValue(c));
                     if (s) result = newStringConstant(s);
+                }
+            }
+            break;
+
+        case jsonIntegerValue:
+            a = EVAL_ARG();
+            if (a) {
+                const char *p = stringText(a);
+                char *end;
+                intmax_t n;
+                errno = 0;
+                n = strtoimax(p, &end, 10);
+                if (p != end && !*end && !errno && n >= INTPTR_MIN && n <= INTPTR_MAX)
+                    result = newIntegerConstant((LedaInt)n);
+            }
+            break;
+        case jsonOp:
+        case httpEncode:
+        case tcpOpen:
+            {
+                struct ledaValue *c;
+                char *s = NULL;
+                a = EVAL_ARG(); gc_push_root(a); NEXT_ARG();
+                b = EVAL_ARG(); gc_push_root(b); NEXT_ARG();
+                c = EVAL_ARG(); b = gc_pop_root(); a = gc_pop_root();
+                if (!a || !b || !c) {
+                    if (index == tcpOpen) result = newIntegerConstant(0);
+                    break;
+                }
+                if (index == tcpOpen)
+                    result = newIntegerConstant(leda_tcp_open(stringText(a),
+                        integerValue(b), c == trueObject));
+                else {
+                    s = index == jsonOp ? leda_json(stringText(a), stringText(b), stringText(c)) :
+                        leda_http_encode(stringText(a), stringText(b), stringText(c));
+                    if (s) { result = newStringConstant(s); free(s); }
+                }
+            }
+            break;
+        case tcpAccept:
+        case tcpPort:
+        case tcpClose:
+            a = EVAL_ARG();
+            if (index == tcpClose)
+                result = a && leda_tcp_close(integerValue(a)) ? trueObject : falseObject;
+            else result = newIntegerConstant(!a ? 0 : index == tcpAccept ?
+                leda_tcp_accept(integerValue(a)) : leda_tcp_port(integerValue(a)));
+            break;
+        case tcpError:
+            result = newStringConstant(leda_tcp_error());
+            break;
+        case tcpSend:
+        case tcpRead:
+        case httpRead:
+        case httpPart:
+            {
+                char *s = NULL;
+                a = EVAL_ARG(); gc_push_root(a); NEXT_ARG();
+                b = EVAL_ARG(); a = gc_pop_root();
+                if (index == tcpSend) {
+                    result = a && b && leda_tcp_send(integerValue(a),stringText(b)) ?
+                        trueObject : falseObject;
+                } else if (a && b) {
+                    if (index == tcpRead) s = leda_tcp_read(integerValue(a),integerValue(b));
+                    else if (index == httpRead) s = leda_http_read(integerValue(a),integerValue(b));
+                    else s = leda_http_part(stringText(a),stringText(b));
+                    if (s) { result = newStringConstant(s); free(s); }
                 }
             }
             break;

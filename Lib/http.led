@@ -1,0 +1,91 @@
+{ HTTP/1.1 text requests and JSON REST. Include json.led and tcp.led first. }
+class HttpMessage;
+var wire:string;
+    function part(name:string)->string;
+    begin return cfunction Leda_http_part(wire,name)->string; end;
+    function startLine()->string;
+    begin return part("@start"); end;
+    function body()->string;
+    begin return part("@body"); end;
+    function header(name:string)->string;
+    begin return part(name); end;
+    function status()->integer;
+    var s:string; a,b,c:integer;
+    begin
+        s:=startLine();
+        if s.length()<12 then return 0;
+        if s.subString(0,5)<>"HTTP/" then return 0;
+        a:="0123456789".index(s.subString(9,1));
+        b:="0123456789".index(s.subString(10,1));
+        c:="0123456789".index(s.subString(11,1));
+        if ~defined(a) | ~defined(b) | ~defined(c) then return 0;
+        return a*100+b*10+c;
+    end;
+    function json()->JsonValue;
+    begin return jsonRead(body()); end;
+end;
+function httpEncode(start,headers,body:string)->string;
+begin return cfunction Leda_http_encode(start,headers,body)->string; end;
+function httpReceiveMode(socket:TcpSocket,mode:integer)->HttpMessage;
+var s:string;
+begin
+    if ~defined(socket) then return NIL;
+    s:=cfunction Leda_http_read(socket.handle,mode)->string;
+    if ~defined(s) then return NIL;
+    return HttpMessage(s);
+end;
+function httpReceive(socket:TcpSocket,response:boolean)->HttpMessage;
+begin
+    if response then return httpReceiveMode(socket,1);
+    return httpReceiveMode(socket,0);
+end;
+function httpRespond(socket:TcpSocket,statusLine,headers,body:string)->boolean;
+var wire:string;
+begin
+    wire:=httpEncode("HTTP/1.1 "+statusLine,headers,body);
+    if ~defined(wire) then return false;
+    return socket.send(wire);
+end;
+class HttpClient;
+var host:string;
+    port:integer;
+    headers:string;
+    function request(verb,path,body:string)->HttpMessage;
+    var socket:TcpSocket; wire,hostHeader:string; response:HttpMessage; closed:boolean;
+    begin
+        socket:=tcpConnect(host,port);
+        if ~defined(socket) then return NIL;
+        hostHeader:=host;
+        if defined(host.index(":")) then hostHeader:="["+host+"]";
+        wire:=httpEncode(verb+" "+path+" HTTP/1.1",
+            "Host: "+hostHeader+":"+port+"\r\n"+headers,body);
+        if defined(wire) then
+            if socket.send(wire) then begin
+                if verb="HEAD" then response:=httpReceiveMode(socket,2)
+                else response:=httpReceive(socket,true);
+            end;
+        closed:=socket.close();
+        return response;
+    end;
+    function get(path:string)->HttpMessage;
+    begin return request("GET",path,""); end;
+    function head(path:string)->HttpMessage;
+    begin return request("HEAD",path,""); end;
+    function delete(path:string)->HttpMessage;
+    begin return request("DELETE",path,""); end;
+    function sendJson(verb,path:string,value:JsonValue)->HttpMessage;
+    var client:HttpClient;
+    begin
+        if ~defined(value) then return NIL;
+        client:=HttpClient(host,port,headers+"Content-Type: application/json\r\n");
+        return client.request(verb,path,value.write());
+    end;
+    function post(path:string,value:JsonValue)->HttpMessage;
+    begin return sendJson("POST",path,value); end;
+    function put(path:string,value:JsonValue)->HttpMessage;
+    begin return sendJson("PUT",path,value); end;
+    function patch(path:string,value:JsonValue)->HttpMessage;
+    begin return sendJson("PATCH",path,value); end;
+end;
+function httpClient(host:string,port:integer)->HttpClient;
+begin return HttpClient(host,port,"Accept: application/json\r\n"); end;

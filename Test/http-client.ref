@@ -1,0 +1,10 @@
+parse ok, starting execution
+PASS chunked
+PASS POST
+PASS PUT
+PASS PATCH
+PASS DELETE and close framing
+PASS HEAD
+PASS truncated response
+
+execution ended normally

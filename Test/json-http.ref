@@ -1,0 +1,20 @@
+parse ok, starting execution
+PASS parse
+PASS enumeration
+PASS array types
+PASS number and Unicode
+PASS typed scalars
+PASS escaped key
+PASS invalid JSON
+PASS NUL cannot decode
+PASS writer
+PASS listen
+PASS connect and accept
+PASS partial text
+PASS HTTP request
+PASS HTTP response
+PASS reject framing override
+PASS EOF and close
+PASS stale handle
+
+execution ended normally

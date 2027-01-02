@@ -1,0 +1,123 @@
+{ JSON values preserve number spelling and distinguish JSON null from NIL.
+  Include once after std.led. }
+function jsonPrimitive(op,text,key:string)->string;
+begin return cfunction Leda_json(op,text,key)->string; end;
+
+class JsonValue;
+var text:string;
+    function write()->string;
+    begin return text; end;
+    function kind()->string;
+    var c:string;
+    begin
+        c:=text.subString(0,1);
+        if c="{" then return "object";
+        if c="[" then return "array";
+        if c="\"" then return "string";
+        if c="n" then return "null";
+        if c="t" | c="f" then return "boolean";
+        return "number";
+    end;
+    function asText()->string;
+    begin return jsonPrimitive("string",text,""); end;
+    { Exact word-sized integer only; other JSON numbers retain their spelling. }
+    function asInteger()->integer;
+    begin
+        if kind()<>"number" then return NIL;
+        return cfunction Leda_json_integer(text)->integer;
+    end;
+    function asBoolean()->boolean;
+    begin return text="true"; end;
+    function size()->integer;
+    var n:string;
+    begin
+        n:=jsonPrimitive("size",text,"");
+        if ~defined(n) then return NIL;
+        return cfunction Leda_json_integer(n)->integer;
+    end;
+    function keyAt(index:integer)->string;
+    begin
+        if index<0 then return NIL;
+        return jsonPrimitive("key",text,index.asString());
+    end;
+    function get(key:string)->JsonValue;
+    var s:string;
+    begin
+        s:=jsonPrimitive("get",text,key);
+        if ~defined(s) then return NIL;
+        return JsonValue(s);
+    end;
+    function at(index:integer)->JsonValue;
+    var s:string;
+    begin
+        if index<0 then return NIL;
+        s:=jsonPrimitive("at",text,index.asString());
+        if ~defined(s) then return NIL;
+        return JsonValue(s);
+    end;
+end;
+
+class JsonReader;
+    function read(text:string)->JsonValue;
+    var s:string;
+    begin
+        s:=jsonPrimitive("parse",text,"");
+        if ~defined(s) then return NIL;
+        return JsonValue(s);
+    end;
+end;
+function jsonRead(text:string)->JsonValue;
+begin return JsonReader().read(text); end;
+function jsonString(text:string)->JsonValue;
+var s:string;
+begin
+    s:=jsonPrimitive("quote",text,"");
+    if ~defined(s) then return NIL;
+    return JsonValue(s);
+end;
+function jsonNumber(text:string)->JsonValue;
+var v:JsonValue;
+begin
+    v:=jsonRead(text);
+    if defined(v) & v.kind()="number" then return v;
+    return NIL;
+end;
+function jsonInteger(n:integer)->JsonValue;
+begin return jsonNumber(n.asString()); end;
+function jsonBoolean(b:boolean)->JsonValue;
+begin
+    if b then return JsonValue("true");
+    return JsonValue("false");
+end;
+function jsonNull()->JsonValue;
+begin return JsonValue("null"); end;
+
+class JsonWriter;
+var objectMode:boolean;
+    items:string;
+    function put(key:string,value:JsonValue)->boolean;
+    var k:JsonValue;
+    begin
+        if ~objectMode | ~defined(value) then return false;
+        k:=jsonString(key);
+        if ~defined(k) then return false;
+        if items.length()>0 then items:=items+",";
+        items:=items+k.write()+":"+value.write();
+        return true;
+    end;
+    function add(value:JsonValue)->boolean;
+    begin
+        if objectMode | ~defined(value) then return false;
+        if items.length()>0 then items:=items+",";
+        items:=items+value.write(); return true;
+    end;
+    function finish()->JsonValue;
+    begin
+        if objectMode then return jsonRead("{"+items+"}");
+        return jsonRead("["+items+"]");
+    end;
+end;
+function jsonObject()->JsonWriter;
+begin return JsonWriter(true,""); end;
+function jsonArray()->JsonWriter;
+begin return JsonWriter(false,""); end;

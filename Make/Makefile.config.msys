@@ -31,3 +31,8 @@ CXXFLAGS_debug = -g -Wall -Wno-unused-function -fno-inline -Wno-self-assign -Wno
 CXXFLAGS_opt = -O2 -Wall -Wno-unused-function
 
 ###-----------------------------------------------------------------------------
+
+# Networking primitives are linked into both interpreter and native runtime.
+ifneq ($(findstring mingw,$(shell $(CC) -dumpmachine)),)
+NET_LDLIBS = -lws2_32
+endif
