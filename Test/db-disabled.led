@@ -1,0 +1,7 @@
+include "std.led";
+include "db.led";
+include "orm.led";
+begin
+    if ~dbAvailable() & ~defined(dbOpen("sqlite",":memory:")) & dbOpenError().length()>0 then
+        print("PASS database disabled\n");
+end;

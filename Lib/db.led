@@ -1,0 +1,103 @@
+{ Synchronous parameterized SQL, for SQLite and PostgreSQL.
+  Include once after std.led. Results and connections are explicitly closed. }
+function dbAvailable()->boolean;
+begin return cfunction Leda_db_available()->boolean; end;
+
+{ Byte-length framing also supports embedded serialized objects and NIL. }
+function dbField(value:string)->string;
+begin
+    if ~defined(value) then return "-1:";
+    return ""+value.length()+":"+value;
+end;
+
+class DbReader;
+var source:string;
+    offset:integer;
+    valid:boolean;
+
+    function next()->string;
+    var n,d,digit:integer; c:string;
+    begin
+        if ~valid then return NIL;
+        if offset>=source.length() then begin valid:=false; return NIL; end;
+        if source.subString(offset,3)="-1:" then begin
+            offset:=offset+3; return NIL;
+        end;
+        n:=0; d:=0;
+        while offset<source.length() do begin
+            c:=source.subString(offset,1);
+            if c=":" then begin
+                offset:=offset+1;
+                if d=0 | n>source.length()-offset then begin valid:=false; return NIL; end;
+                if n=0 then return "";
+                c:=source.subString(offset,n); offset:=offset+n; return c;
+            end;
+            digit:="0123456789".index(c);
+            if ~defined(digit) then begin valid:=false; return NIL; end;
+            if n>(source.length()-digit)/10 then begin valid:=false; return NIL; end;
+            n:=n*10+digit; d:=d+1; offset:=offset+1;
+        end;
+        valid:=false; return NIL;
+    end;
+
+    function done()->boolean;
+    begin return valid & offset=source.length(); end;
+end;
+
+function dbReader(value:string)->DbReader;
+begin
+    if ~defined(value) then return DbReader("",0,false);
+    return DbReader(value,0,true);
+end;
+
+class DbResult;
+var handle:integer;
+    function rows()->integer;
+    begin return cfunction Leda_db_count(handle,0)->integer; end;
+    function columns()->integer;
+    begin return cfunction Leda_db_count(handle,1)->integer; end;
+    function affected()->integer;
+    begin return cfunction Leda_db_count(handle,2)->integer; end;
+    function at(row,col:integer)->string;
+    begin return cfunction Leda_db_cell(handle,row,col)->string; end;
+    function close();
+    var discarded:boolean;
+    begin discarded:=cfunction Leda_db_release(handle)->boolean; end;
+end;
+
+class DbConnection;
+var handle:integer;
+    driver:string;
+    { 0 idle, 1 active (including failed), -1 invalid/unusable. }
+    function transactionState()->integer;
+    begin return cfunction Leda_db_transaction(handle)->integer; end;
+    function error()->string;
+    begin return cfunction Leda_db_error(handle)->string; end;
+    function query(sql,encoded:string)->DbResult;
+    var r:integer;
+    begin
+        r:=cfunction Leda_db_exec(handle,sql,encoded)->integer;
+        if r=0 then return NIL;
+        return DbResult(r);
+    end;
+    function execute(sql,encoded:string)->boolean;
+    var r:DbResult;
+    begin
+        r:=query(sql,encoded);
+        if ~defined(r) then return false;
+        r.close(); return true;
+    end;
+    function close()->boolean;
+    begin return cfunction Leda_db_close(handle)->boolean; end;
+end;
+
+function dbOpen(driver,dsn:string)->DbConnection;
+var h:integer;
+begin
+    h:=cfunction Leda_db_open(driver,dsn)->integer;
+    if h=0 then return NIL;
+    return DbConnection(h,driver);
+end;
+
+function dbOpenError()->string;
+begin return cfunction Leda_db_error(0)->string; end;

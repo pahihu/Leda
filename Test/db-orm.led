@@ -1,0 +1,201 @@
+include "std.led";
+include "db.led";
+include "orm.led";
+
+function check(ok:boolean,labelText:string);
+begin
+    if ok then print("PASS "+labelText+"\n")
+    else print("FAIL "+labelText+"\n");
+end;
+
+class Address;
+var town:string;
+    street:string;
+    function getdata()->string;
+    begin return dbField(town)+dbField(street); end;
+end;
+
+class Person of OrmObject;
+var name:string;
+    spouseId:string;
+    address:Address;
+    spouse:OrmObject;
+    asleep,awoken,reject:boolean;
+    displayName:string;
+
+    function kind()->string;
+    begin return "person"; end;
+
+    function sleep()->boolean;
+    begin
+        asleep:=true;
+        if defined(spouse) then spouseId:=spouse.id;
+        return ~reject;
+    end;
+    function awake()->boolean;
+    begin awoken:=true; displayName:=name+"!"; return true; end;
+
+    function personData()->string;
+    var embedded:string;
+    begin
+        embedded:=NIL;
+        if defined(address) then embedded:=address.getdata();
+        return dbField(name)+dbField(spouseId)+dbField(embedded);
+    end;
+
+    function getdata()->string;
+    begin return personData(); end;
+    function rootdata()->string;
+    begin return personData(); end;
+
+    function restorePerson(value:string)->boolean;
+    var r,embedded:DbReader; payload,town,street:string;
+    begin
+        r:=dbReader(value); name:=r.next(); spouseId:=r.next(); payload:=r.next();
+        address:=NIL; spouse:=NIL;
+        if defined(payload) then begin
+            embedded:=dbReader(payload); town:=embedded.next(); street:=embedded.next();
+            if ~embedded.done() then return false;
+            address:=Address(town,street);
+        end;
+        return r.done();
+    end;
+    function restore(layer,value:string)->boolean;
+    begin return layer="" & restorePerson(value); end;
+end;
+
+class Employee of Person;
+var salary:string;
+    function kind()->string;
+    begin return "employee"; end;
+    function layers()->string;
+    begin return dbField("employee"); end;
+    function partdata(layer:string)->string;
+    begin
+        if layer="employee" then return dbField(salary);
+        return NIL;
+    end;
+    function getdata()->string;
+    begin return dbField(personData())+dbField(partdata("employee")); end;
+    function restore(layer,value:string)->boolean;
+    var r:DbReader;
+    begin
+        if layer="employee" then begin
+            r:=dbReader(value); salary:=r.next(); return r.done();
+        end;
+        return layer="" & restorePerson(value);
+    end;
+end;
+
+function newPerson(name:string)->Person;
+begin return Person(NIL,NIL,NIL,NIL,name,NIL,NIL,NIL,false,false,false,NIL); end;
+function newEmployee(name,salary:string)->Employee;
+begin return Employee(NIL,NIL,NIL,NIL,name,NIL,NIL,NIL,false,false,false,NIL,salary); end;
+
+class Manager of Employee;
+var department:string;
+    function kind()->string;
+    begin return "manager"; end;
+    function layers()->string;
+    begin return dbField("employee")+dbField("manager"); end;
+    function partdata(layer:string)->string;
+    begin
+        if layer="employee" then return dbField(salary);
+        if layer="manager" then return dbField(department);
+        return NIL;
+    end;
+    function restore(layer,value:string)->boolean;
+    var r:DbReader;
+    begin
+        if layer="" then return restorePerson(value);
+        r:=dbReader(value);
+        if layer="employee" then salary:=r.next()
+        else if layer="manager" then department:=r.next()
+        else return false;
+        return r.done();
+    end;
+    function getdata()->string;
+    begin return dbField(personData())+dbField(partdata("employee"))+dbField(partdata("manager")); end;
+end;
+
+function newManager()->Manager;
+begin return Manager(NIL,NIL,NIL,NIL,"",NIL,NIL,NIL,false,false,false,NIL,"",""); end;
+
+var driver,dsn,personId,employeeId:string;
+    db:DbConnection; store:OrmStore; r:DbResult; reader:DbReader;
+    p,p2,bad:Person; e,e2:Employee; m,m2:Manager; count:integer; ok:boolean;
+begin
+    check(dbAvailable(),"database enabled");
+    check(~defined(dbOpen("invalid","")) & dbOpenError().length()>0,"open error");
+    if readLine(driver) & readLine(dsn) then begin
+        driver:=driver.subString(0,driver.length()-1); dsn:=dsn.subString(0,dsn.length()-1);
+        db:=dbOpen(driver,dsn);
+        check(defined(db),"open");
+        if defined(db) then begin
+            check(db.execute("CREATE TABLE sample (id INTEGER PRIMARY KEY, value TEXT, nullable TEXT)",""),"create");
+            check(db.execute("INSERT INTO sample VALUES ($1,$2,$3)",
+                dbField("1")+dbField("O'Reilly:; 雪")+dbField(NIL)),"bound insert");
+            r:=db.query("UPDATE sample SET value=$1 WHERE id=$2",dbField("O'Reilly:; 雪")+dbField("1"));
+            check(defined(r) & r.affected()=1,"affected rows"); r.close();
+            r:=db.query("SELECT value,nullable FROM sample WHERE id=$1",dbField("1"));
+            check(defined(r) & r.rows()=1 & r.columns()=2 & r.at(0,0)="O'Reilly:; 雪" &
+                ~defined(r.at(0,1)), "text and NULL"); r.close();
+            r:=db.query("SELECT CAST($2 AS TEXT), CAST($1 AS TEXT), CAST($2 AS TEXT)",
+                dbField("first")+dbField("second"));
+            check(defined(r) & r.at(0,0)="second" & r.at(0,1)="first" & r.at(0,2)="second",
+                "out-of-order repeated parameters"); r.close();
+            check(r.rows() = -1,"released handle");
+            check(~defined(db.query("SELECT * FROM no_such_table","")) & db.error().length()>0,"SQL error");
+            check(~defined(db.query("SELECT 1; SELECT 2","")),"single statement");
+            reader:=dbReader(dbField("")+dbField(NIL)+dbField("abc:xyz"));
+            check(reader.next()="" & ~defined(reader.next()) & reader.next()="abc:xyz" & reader.done(),"serialization");
+            store:=ormStore(db); check(store.init(),"root schema");
+            check(store.createLayer("employee",""),"inheritance schema");
+            check(~store.createLayer("bad;DROP",""),"identifier validation");
+            p:=newPerson("Alice"); e:=newEmployee("Bob","1234");
+            p.address:=Address("Budapest","Main: 1");
+            p.spouse:=e; e.spouse:=p; p.attach(e); e.link(p);
+            check(db.execute("BEGIN","") & ~store.save(p) & ~defined(p.id) &
+                db.transactionState()=1 & db.execute("ROLLBACK",""),"nested transaction rejected");
+            check(store.save(p),"save cyclic graph");
+            if store.message.length()>0 then print(store.message+"\n");
+            personId:=p.id; employeeId:=e.id;
+            check(defined(personId) & defined(employeeId) & p.asleep & e.asleep &
+                p.spouseId=employeeId & e.spouseId=personId & e.parentId=personId,"IDs before sleep");
+            e2:=newEmployee("",""); p2:=newPerson("");
+            check(store.load(e2,employeeId),"joined read");
+            check(e2.name="Bob" & e2.salary="1234" & e2.awoken & e2.displayName="Bob!" & e2.parentId=personId &
+                ~defined(e2.parent) & ~defined(e2.spouse) & e2.spouseId=personId,"single level read");
+            check(store.load(p2,personId) & p2.address.town="Budapest" &
+                p2.address.street="Main: 1","embedded object");
+            r:=store.children(personId);
+            check(defined(r) & r.rows()=1 & r.at(0,0)=employeeId & r.at(0,1)="employee","children IDs"); r.close();
+            e.salary:="2000"; check(store.save(e) & store.load(e2,employeeId) &
+                e2.salary="2000" & e.id=employeeId,"update graph");
+            bad:=newPerson("bad"); bad.reject:=true; p.attach(bad); p.name:="not committed";
+            check(~store.save(bad) & ~defined(bad.id) & ~defined(bad.parentId) &
+                store.message="sleep rejected object" & p.id=personId & e.id=employeeId &
+                e.parentId=personId,"rollback identities");
+            check(store.load(p2,personId) & p2.name="Alice","rollback stored update");
+            check(~store.load(p2,employeeId),"wrong concrete type");
+            r:=db.query("SELECT id FROM leda_object","");
+            check(r.rows()=2,"rollback new rows"); r.close();
+            check(store.remove(p),"delete root");
+            check(store.load(e2,employeeId) & ~defined(e2.parentId),"parent FK set null");
+            check(store.remove(e2),"delete employee");
+            r:=db.query("SELECT id FROM leda_part_employee","");
+            check(r.rows()=0,"inheritance cascade"); r.close();
+            check(store.createLayer("manager","employee"),"second inheritance layer");
+            m:=newManager(); m.name:="Chris"; m.salary:="3000"; m.department:="Engineering";
+            m2:=newManager();
+            check(store.save(m) & store.load(m2,m.id) & m2.name="Chris" &
+                m2.salary="3000" & m2.department="Engineering","three-level joined inheritance");
+            check(store.remove(m),"delete three-level object");
+            r:=db.query("SELECT id FROM leda_part_manager","");
+            check(r.rows()=0,"deep inheritance cascade"); r.close();
+            check(~defined(db.query("SELECT CAST($1 AS TEXT)","999999999999999999999999:x")),"malformed parameter encoding");
+            r:=db.query("SELECT 1","");
+            check(db.close() & r.rows() = -1,"close invalidates results");
+        end else print(dbOpenError()+"\n");
+    end;
+end;

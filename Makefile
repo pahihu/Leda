@@ -33,6 +33,16 @@ test-picat: lc$(EXE)
 test-picat-native: lc$(EXE)
 	$M $(MAKE) -C Test picat-native-regression
 
+.PHONY: test-db test-db-native test-db-postgres test-db-postgres-native
+test-db: lc$(EXE)
+	$M $(MAKE) -C Test db-regression
+test-db-native: lc$(EXE)
+	$M $(MAKE) -C Test db-regression-native
+test-db-postgres: lc$(EXE)
+	$M $(MAKE) -C Test db-postgres
+test-db-postgres-native: lc$(EXE)
+	$M $(MAKE) -C Test db-postgres-native
+
 .PHONY: native-runtime test-native test-native-sanitize
 native-runtime: lc$(EXE)
 

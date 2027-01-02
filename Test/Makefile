@@ -20,7 +20,7 @@ WORD_BYTES = $(shell $(RUNNER) $(OBJDIR)/lc$(EXE) --word-size)
 BOOK_REF = $(if $(filter 8,$(WORD_BYTES)),ref64,ref)
 GC_REF = $(if $(filter 8,$(WORD_BYTES)),amd64-64.ref,amd64.ref)
 
-regression: $(OBJDIR)/lc$(EXE) std-collections
+regression: $(OBJDIR)/lc$(EXE) std-collections db-regression
 	@$(LC) chap2a.led > log
 	@$(LC) chap2b.led >> log
 	@$(LC) chap2c.led >> log
@@ -491,12 +491,12 @@ include $(P_DIR)/Make/Makefile.build
 ###-----------------------------------------------------------------------------
 
 # Reuse the interpreter suite and reference outputs, including input redirection.
-NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS) $(GC_LDLIBS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
+NATIVE_ENV = LEDA_LC="$(OBJDIR)/lc$(EXE)" LEDA_RUNNER="$(RUNNER)" LEDA_CC="$(CC)" LEDA_CFLAGS="$(CFLAGS)" LEDA_LDFLAGS="$(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS)" LEDA_EXE="$(EXE)" LEDA_RUNTIME="$(OBJDIR)/libleda.a"
 .PHONY: native-regression
 native-regression:
-	$(CC) $(CFLAGS) -I../Src native-gc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-gc-runtime$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-gc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-gc-runtime$(EXE)
 	$(RUNNER) $(OBJDIR)/native-gc-runtime$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-string-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-string-runtime$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-string-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-string-runtime$(EXE)
 	@sh ./native-string-primitives.sh $(RUNNER) $(OBJDIR)/native-string-runtime$(EXE)
 	@sh ./native-real-bits.sh $(WORD_BYTES) $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
 	@sh ./native-unbox.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
@@ -505,11 +505,11 @@ native-regression:
 	@sh ./native-arrays.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
 	@sh ./native-fields.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
 	@sh ./native-interproc.sh $(RUNNER) $(OBJDIR)/lc$(EXE) -I../Lib
-	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-array-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-array-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-array-storage$(EXE)
 	$(RUNNER) $(OBJDIR)/native-array-storage$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-field-storage$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-field-storage.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-field-storage$(EXE)
 	$(RUNNER) $(OBJDIR)/native-field-storage$(EXE)
-	$(CC) $(CFLAGS) -I../Src native-interproc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) -o $(OBJDIR)/native-interproc-runtime$(EXE)
+	$(CC) $(CFLAGS) -I../Src native-interproc-runtime.c $(OBJDIR)/libleda.a $(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS) -o $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(RUNNER) $(OBJDIR)/native-interproc-runtime$(EXE)
 	$(NATIVE_ENV) $(MAKE) regression LC="sh ./native-run.sh"
 	$(NATIVE_ENV) $(MAKE) std-collections-gc LC="sh ./native-run.sh"
@@ -791,7 +791,7 @@ PYTHON ?= python3
 BENCH_ARGS ?=
 .PHONY: benchmark-native
 benchmark-native:
-	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS) $(GC_LDLIBS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)
+	$(PYTHON) native-benchmark.py --build-dir "$(OBJDIR)" --cc "$(CC)" --cflags="$(CFLAGS)" --ldflags="$(LDFLAGS) $(GC_LDLIBS) $(DB_LDLIBS)" --runner="$(RUNNER)" --exe="$(EXE)" --interpreter-gc $(BENCH_ARGS)
 
 TOCLEAN += clp-revised-enum-loops.log clp-revised-enum-loops-stress.log clp-revised-enum-loops-stress-expected.log clp-revised-enum-loops-stress-result.log
 TOCLEAN += clp-revised-enum-local.log clp-revised-enum-local-stress.log clp-revised-enum-local-stress-expected.log clp-revised-enum-local-stress-result.log
@@ -871,3 +871,26 @@ std-collections-gc:
 	diff --ignore-space-change std-collections-gc-expected.log std-collections-gc-result.log
 
 TOCLEAN += std-collections.log std-collections-legacy.log std-collections-characters.log std-collections-gc.log std-collections-gc-result.log std-collections-gc-expected.log
+
+# Optional SQL regression. PostgreSQL uses a caller-provided, EMPTY test DB.
+.PHONY: db-regression db-postgres db-regression-native db-postgres-native
+ifeq ($(DB),1)
+db-regression:
+	printf 'sqlite\n:memory:\n' | $(LC) --clp -s 4000 -m 10000 db-orm.led > db-orm.log
+	diff --ignore-space-change db-orm.ref db-orm.log
+db-postgres:
+	@test -n "$$LEDA_PG_DSN" || { echo "Set LEDA_PG_DSN to an empty disposable database"; exit 1; }
+	printf 'postgresql\n%s\n' "$$LEDA_PG_DSN" | $(LC) --clp -s 4000 -m 10000 db-orm.led > db-postgres.log
+	diff --ignore-space-change db-orm.ref db-postgres.log
+else
+db-regression:
+	$(LC) --clp db-disabled.led > db-disabled.log
+	diff --ignore-space-change db-disabled.ref db-disabled.log
+db-postgres:
+	@echo "PostgreSQL requires DB=1"; exit 1
+endif
+db-regression-native:
+	$(NATIVE_ENV) $(MAKE) db-regression LC="sh ./native-run.sh"
+db-postgres-native:
+	$(NATIVE_ENV) $(MAKE) db-postgres LC="sh ./native-run.sh"
+TOCLEAN += db-orm.log db-postgres.log db-disabled.log

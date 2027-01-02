@@ -38,3 +38,10 @@ syntax, predicate and reversible assignment semantics.
 Include the required modules explicitly, once each, after std.led and in
 dependency order. The library modules are pure source includes, with no
 separate C solver, package installer or runtime file loader.
+
+## Database access and object persistence
+
+- `db.led` is the optional parameterized SQL interface and text framing codec.
+- `orm.led` adds explicit joined-table inheritance, single-level reads and
+  transactional graph saves. Include it after db.led. See the
+  [database and ORM reference](../Doc/DB.md). Build with DB=1.

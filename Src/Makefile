@@ -23,6 +23,7 @@ SOURCES =	\
     gen.c       \
     interp.c	\
     native.c    \
+    db.c        \
     types.c	\
     $(GC_SOURCE)
 
@@ -52,10 +53,10 @@ NATIVE_LIBRARY = $(OBJDIR)/libleda.a
 native-runtime: $(NATIVE_LIBRARY)
 postbuild: native-runtime
 
-$(OBJDIR)/native-runtime.o: interp.c interp.h lc.h memory.h native_runtime.h numeric.h | $(OBJDIR)
+$(OBJDIR)/native-runtime.o: interp.c interp.h lc.h memory.h native_runtime.h numeric.h db.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -DLEDA_NATIVE_RUNTIME -c interp.c -o $@
 
-$(NATIVE_LIBRARY): $(OBJDIR)/native-runtime.o $(OBJDIR)/$(GC_SOURCE).o
+$(NATIVE_LIBRARY): $(OBJDIR)/native-runtime.o $(OBJDIR)/$(GC_SOURCE).o $(OBJDIR)/db.c.o
 	$(AR) rcs $@ $^
 	$(RANLIB) $@
 

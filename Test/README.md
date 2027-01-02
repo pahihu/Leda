@@ -100,3 +100,12 @@ wall-clock performance measurement.
 ## Library includes and CLP examples
 
 Reusable Leda code lives in [Lib/](../Lib/README.md). The Makefile passes `-I../Lib` automatically to both backends. For manual interpreter runs and Python oracles from this directory, pass `../platforms/linux/opt/lc -I../Lib` as the compiler command. See the [CLP reference](../Doc/CLP.md) for a guide to the regression models.
+
+## SQL and ORM
+
+`db-disabled.led` checks the optional binding's disabled path.
+`db-orm.led` tests both SQL drivers, joined inheritance, embedded objects,
+cycle-safe graph writes, rollback, hooks and single-level reads.
+Use `make DB=1 test-db` and `make DB=1 test-db-native` from the root
+for SQLite; see [DB.md](../Doc/DB.md) for running against a disposable
+PostgreSQL database.

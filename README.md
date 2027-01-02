@@ -43,6 +43,9 @@ and Ada.
 - [Multiparadigm Programming in Leda
   (slides)](http://web.engr.oregonstate.edu/~budd/Books/leda/info/pldi95.ps)
 
+- [SQL and object persistence](Doc/DB.md): optional PostgreSQL/SQLite binding,
+  explicit joined-table ORM, serialization and transactional graph saves.
+
 ## Build and Test
 
 On Linux, the default compiler is the system GCC and the executable uses the native architecture

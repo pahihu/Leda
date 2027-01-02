@@ -21,6 +21,7 @@
 #include <limits.h>
 #include <math.h>
 #include "memory.h"
+#include "db.h"
 #ifdef LEDA_NATIVE_RUNTIME
 #include "native_runtime.h"
 #endif
@@ -161,6 +162,9 @@ char* specialFunctionNames[] =
     "Leda_character_asString", // 34
     "Leda_character_step",     // 35
     "Leda_string_hash",        // 36
+    "Leda_db_available", "Leda_db_open", "Leda_db_close", "Leda_db_error",
+    "Leda_db_exec", "Leda_db_count", "Leda_db_cell", "Leda_db_release",
+    "Leda_db_transaction",
     0
 };
 
@@ -903,6 +907,50 @@ static struct ledaValue* evaluateSpecial
                 LedaUInt hash = 0;
                 while (*p) hash = hash * 31 + *p++;
                 result = newIntegerConstant(wrappedInteger(hash));
+            }
+            break;
+
+        case dbAvailable:
+            result = leda_db_available() ? trueObject : falseObject;
+            break;
+        case dbOpen:
+        case dbCount:
+            a = EVAL_ARG(); gc_push_root(a); NEXT_ARG();
+            b = EVAL_ARG(); a = gc_pop_root();
+            undefCheck(1, a, "database argument");
+            undefCheck(2, b, "database argument");
+            result = newIntegerConstant(index == dbOpen ?
+                leda_db_open(stringText(a), stringText(b)) :
+                leda_db_count(integerValue(a), integerValue(b)));
+            break;
+        case dbClose:
+        case dbRelease:
+        case dbError:
+        case dbTransaction:
+            a = EVAL_ARG(); undefCheck(1, a, "database handle");
+            if (index == dbError)
+                result = newStringConstant(leda_db_error(integerValue(a)));
+            else if (index == dbTransaction) result = newIntegerConstant(leda_db_transaction(integerValue(a)));
+            else result = (index == dbClose ? leda_db_close(integerValue(a)) :
+                leda_db_release(integerValue(a))) ? trueObject : falseObject;
+            break;
+        case dbExec:
+        case dbCell:
+            {
+                struct ledaValue *c;
+                a = EVAL_ARG(); gc_push_root(a); NEXT_ARG();
+                b = EVAL_ARG(); gc_push_root(b); NEXT_ARG();
+                c = EVAL_ARG(); b = gc_pop_root(); a = gc_pop_root();
+                undefCheck(1, a, "database handle");
+                undefCheck(2, b, "database argument");
+                undefCheck(3, c, "database argument");
+                if (index == dbExec)
+                    result = newIntegerConstant(leda_db_exec(integerValue(a),
+                        stringText(b), stringText(c)));
+                else {
+                    const char *s = leda_db_cell(integerValue(a), integerValue(b), integerValue(c));
+                    if (s) result = newStringConstant(s);
+                }
             }
             break;
 

@@ -1,0 +1,40 @@
+parse ok, starting execution
+PASS database enabled
+PASS open error
+PASS open
+PASS create
+PASS bound insert
+PASS affected rows
+PASS text and NULL
+PASS out-of-order repeated parameters
+PASS released handle
+PASS SQL error
+PASS single statement
+PASS serialization
+PASS root schema
+PASS inheritance schema
+PASS identifier validation
+PASS nested transaction rejected
+PASS save cyclic graph
+PASS IDs before sleep
+PASS joined read
+PASS single level read
+PASS embedded object
+PASS children IDs
+PASS update graph
+PASS rollback identities
+PASS rollback stored update
+PASS wrong concrete type
+PASS rollback new rows
+PASS delete root
+PASS parent FK set null
+PASS delete employee
+PASS inheritance cascade
+PASS second inheritance layer
+PASS three-level joined inheritance
+PASS delete three-level object
+PASS deep inheritance cascade
+PASS malformed parameter encoding
+PASS close invalidates results
+
+execution ended normally
